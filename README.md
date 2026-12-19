@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/forager-couch.svg" width="960" alt="Forager Couch"></h1>
 
 <p align="center">
-  <strong>Two-player local co-op for Forager on one PC and one TV.</strong><br>
+  <strong>Two-player local co-op for Forager on one PC and one TV/monitor.</strong><br>
   Share a screen when you’re close. Explore in split-screen when you’re apart.
 </p>
 
