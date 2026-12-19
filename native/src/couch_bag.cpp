@@ -69,13 +69,13 @@ bool Snapshot(CInstance* first, Counts& out) {
     Free(&inventory);
     if (!(grid>=0) || !CallReal(first,"ds_exists",{grid,kGrid})) return false;
     const double n = CallReal(first,"ds_grid_width",{grid});
-    if (!(n>=1 && n<=512) || CallReal(first,"ds_grid_height",{grid})!=2) return false;
+    if (!(n>=1 && n<=512 && n==std::floor(n)) || CallReal(first,"ds_grid_height",{grid})!=2) return false;
     out.clear();
     for (int i=0; i<n; ++i) {
         const double item=CallReal(first,"ds_grid_get",{grid,double(i),0});
         if (!(item>=0 && item<65536 && item==std::floor(item))) continue;
         const double qty=CallReal(first,"ds_grid_get",{grid,double(i),1});
-        if (!(qty>=1 && qty<=kMaxCount)) continue;
+        if (!(qty>=1 && qty<=kMaxCount && qty==std::floor(qty))) continue;
         int& count = out[int(item)];
         count = (std::min)(kMaxCount, count + int(qty));
     }
@@ -116,8 +116,11 @@ bool Consume(CInstance* first, std::initializer_list<int> ids,int owner=2) {
         const int share = Amount(home::Data().items,id);
         if (home::Config().bags && (owner==1 ? share>=Amount(bag,id) : share<=0)) continue;
         const double count = CallItem(first,kCount,id);
-        if (!(count>=1 && count<=kMaxCount)) continue;
+        if (!(count>=1 && count<=kMaxCount && count==std::floor(count))) continue;
+        const int actor=int(GetBuiltinReal(first,va::YYVar_id));
+        if(actor<=0 || FindInstance(actor)!=first || IsDeactivated(first)) return false;
         CallItem(first,script::RemoveItem,id);
+        if(FindInstance(actor)!=first || IsDeactivated(first)) return false;
         const double after = CallItem(first,kCount,id);
         Log("couch: P%d consume item=%d before=%.0f after=%.0f",owner,id,count,after);
         if (after != count-1) return false;
@@ -140,7 +143,8 @@ int Length(CInstance* first, RValue& array) {
     if ((array.kind & kKindMask)!=kArray) return 0;
     RValue len{};
     CallBuiltin("array_length_1d",first,1,&array,&len);
-    const int size=int(ToReal(len));
+    const auto value=IsNumber(len)?ToReal(len):0;
+    const int size=value>=0 && value<=65536 && std::floor(value)==value?int(value):0;
     Free(&len);
     return size;
 }
@@ -203,35 +207,130 @@ void DrawIcon(CInstance* world,int item,double x,double y,double size) {
 }
 
 bool Eat(CInstance* first) { return Consume(first,{54,55,56,64,69,82,83}); }
-bool Food(CInstance* first,int item) {
-    for(int id : {54,55,56,64,69,82,83}) if(item==id) return true;
-    // Let P2 opt in to spending cooked dishes. Automatic eating only uses
-    // the original basics. Do not rely solely on a row number for new food.
-    static const char* names[]={"pizza","cookies","sushi","soup","sandwich","fruit salad","ice cream","meat skewer"};
-    if(item<70 || item>77 || !first) return false;
-    auto label=Label(first,item);
-    for(char& c:label) if(c>='A' && c<='Z') c=char(c+('a'-'A'));
-    return label==names[item-70];
+// In this Steam build UseConsume obtains hearts and energy from fields
+// 4 and 5 of the installed item table. Its Gluttony award is based on
+// the full boosted energy, before capping at the player's maximum.
+namespace {
+constexpr int kCalciverous=42,kGluttony=45;
+constexpr uint32_t kGainXp=0x00730600;
+bool Learned(CInstance* first,int skill) {
+    auto* global=GlobalVar(slot::skillUnlocked);
+    if(!global || (global->kind & kKindMask)!=kArray) return false;
+    auto tree=*global;
+    const int size=Length(first,tree);
+    if(size<64 || size>512) return false;
+    const auto value=ArrayElement(&tree,skill);
+    return IsNumber(value) && ToReal(value)==2;
+}
+}
+static bool ReadMeal(CInstance* first,int item,MealEffect* effect,bool fairy=false) {
+    if(effect) *effect={};
+    if(!first || item<1 || item>83) return false;
+    // Explicit supplies only. Bottled milk, bottled fairies, rare finds,
+    // buffs and reusable containers need their own native side effects.
+    const bool mineral=(item>=1 && item<=4) || item==16 || (item>=31 && item<=34);
+    if(fairy) {
+        if(item!=63) return false;
+    } else if(mineral) {
+        if(!Learned(first,kCalciverous)) return false;
+    } else if(!((item>=54 && item<=77 && item!=61 && item!=63) || item>=82)) return false;
+    const auto data=CallReal(first,"instance_find",{2,0});
+    if(!(data>0 && data<2147483647 && std::floor(data)==data)) return false;
+    RValue items{};
+    MealEffect meal;
+    if(GetVar(int(data),0x5CC,&items) && item<Length(first,items)) {
+        auto row=ArrayElement(&items,item);
+        if(Length(first,row)>5) {
+            const auto hp=ArrayElement(&row,4),energy=ArrayElement(&row,5);
+            if(IsNumber(hp) && IsNumber(energy)) {
+                meal.hearts=ToReal(hp);
+                meal.energy=ToReal(energy);
+            }
+        }
+    }
+    Free(&items);
+    if(!(meal.hearts>=0 && meal.hearts<=20 && meal.energy>=0 && meal.energy<=1000 &&
+         (meal.hearts>0 || meal.energy>0))) return false;
+    if(effect) {
+        meal.mineral=mineral;
+        if(!fairy && Learned(first,kGluttony)) {
+            meal.energy+=meal.energy*20./100.;
+            meal.xp=int(std::ceil(meal.energy/3.));
+        }
+        *effect=meal;
+    }
+    return true;
+}
+bool Food(CInstance* first,int item,MealEffect* effect) { return ReadMeal(first,item,effect); }
+
+// Automatic rescue is intentionally separate from eating. A fairy won't
+// appear as selectable food, receive Gluttony or award any extra XP.
+bool TryFairy(CInstance* first) {
+    static bool busy=false;
+    auto& p=home::Data();
+    if(!first || busy || p.hp!=0 || !(p.hpMax>0 && p.energyMax>0)) return false;
+    const int actor=int(GetBuiltinReal(first,va::YYVar_id));
+    if(actor<=0 || FindInstance(actor)!=first || IsDeactivated(first) ||
+       GetBuiltinReal(first,va::YYVar_object_index)!=obj::player) return false;
+    if(home::Config().bags && Amount(p.items,63)<=0) return false;
+    struct Unlock { bool& flag; ~Unlock(){flag=false;} } unlock{busy};
+    busy=true;
+    MealEffect fairy;
+    if(!ReadMeal(first,63,&fairy,true) || !(fairy.hearts>=1) || !Consume(first,{63},2)) return false;
+    p.hp=(std::min)(p.hpMax,float(fairy.hearts));
+    p.energy=(std::min)(p.energyMax,p.energy+float(fairy.energy));
+    home::Dirty();
+    return true;
+}
+namespace {
+void MealXp(CInstance* first,const MealEffect& meal) {
+    if(meal.xp>0) CallItem(first,kGainXp,meal.xp); // normal team pace and bonuses
+}
+// Quick meals keep the original short list. Never eat a mineral, a gem
+// or a prepared meal automatically. Skip food that cannot help right now.
+bool PayForMeal(CInstance* first,int owner,int chosen,double missingHp,double missingEnergy,MealEffect& meal) {
+    Counts stock;
+    if(!first || !Snapshot(first,stock)) return false;
+    Clamp(stock);
+    auto tryOne=[&](int item) {
+        const int count=Amount(stock,item),share=Amount(home::Data().items,item);
+        if(count<=0 || (home::Config().bags && (owner==1?share>=count:share<=0))) return false;
+        if(!Food(first,item,&meal)) return false;
+        return (meal.hearts>0 && missingHp>0) || (meal.energy>0 && missingEnergy>0);
+    };
+    if(chosen>=0) return tryOne(chosen) && Consume(first,{chosen},owner);
+    // At low health, a berry for a fraction of missing energy should
+    // not hide a heart-restoring meal in the same player's share.
+    if(missingHp>0) {
+        for(int id:{82,83,69}) if(tryOne(id) && meal.hearts>0) return Consume(first,{id},owner);
+    }
+    for(int id:{54,55,56,64,69,82,83}) if(tryOne(id)) return Consume(first,{id},owner);
+    return false;
+}
 }
 static const char* EatSelected(CInstance* first,int chosen) {
     auto& p=home::Data();
     if(p.hp<=0) return "down";
-    if(p.energy>p.energyMax-10.f && p.hp>=p.hpMax) return "already full";
-    const bool success=chosen<0?Eat(first):Food(first,chosen) && Consume(first,{chosen});
-    if(!success) return "need food in your bag";
-    p.energy=(std::min)(p.energyMax,p.energy+30.f);
-    p.hp=(std::min)(p.hpMax,p.hp+1.f);
+    if(p.energy>=p.energyMax && p.hp>=p.hpMax) return "already full";
+    MealEffect meal;
+    if(!PayForMeal(first,2,chosen,p.hpMax-p.hp,p.energyMax-p.energy,meal))
+        return chosen<0?"try food in supplies":"check share or vitals";
+    p.energy=(std::min)(p.energyMax,p.energy+float(meal.energy));
+    p.hp=(std::min)(p.hpMax,p.hp+float(meal.hearts));
     home::Dirty();
+    MealXp(first,meal);
     return "ate food";
 }
 const char* Meal(CInstance* first) {return EatSelected(first,-1);}
 namespace {
-// The host remains the only owner of the vanilla player stats. Never
-// guess energy slots. Builds without the named accessors can heal only.
+// The host remains the only owner of the vanilla player stats. If the
+// named YYC helpers are absent, use the same validated energy fields
+// as the supported build's ItemCanBeConsumed and UseConsume scripts.
+constexpr int kEnergy=0x1DF,kEnergyMax=0x1E2;
 struct HostStats {
     int id=-1;
     double hp=0,maxHp=0,energy=0,maxEnergy=0;
-    bool hasEnergy=false;
+    bool hasEnergy=false,direct=false;
 };
 bool ReadEnergy(CInstance* first,int id,const char* key,double& value) {
     RValue args[]={Real(id),String(key)},r{};
@@ -259,6 +358,17 @@ bool ReadStats(CInstance* first,HostStats& stats) {
         ReadEnergy(first,stats.id,"energy",stats.energy) &&
         ReadEnergy(first,stats.id,"energyMax",stats.maxEnergy) &&
         stats.energy>=0 && stats.energy<=stats.maxEnergy && stats.maxEnergy>=10 && stats.maxEnergy<=100000;
+    if(!stats.hasEnergy) {
+        RValue energy{},limit{};
+        if(GetVar(stats.id,kEnergy,&energy) && IsNumber(energy) &&
+           GetVar(stats.id,kEnergyMax,&limit) && IsNumber(limit)) {
+            stats.energy=ToReal(energy);
+            stats.maxEnergy=ToReal(limit);
+            stats.direct=stats.hasEnergy=stats.energy>=0 && stats.energy<=stats.maxEnergy &&
+                stats.maxEnergy>=10 && stats.maxEnergy<=100000;
+        }
+        Free(&energy);Free(&limit);
+    }
     return true;
 }
 }
@@ -272,23 +382,28 @@ const char* HostMeal(CInstance* first,int chosen) {
     HostStats s;
     if(!ReadStats(first,s)) return "p1 unavailable";
     if(s.hp>=s.maxHp && !s.hasEnergy) return "full hearts";
-    if(s.hp>=s.maxHp && s.energy>s.maxEnergy-10) return "already full";
-    if(chosen>=0 && !Food(first,chosen)) return "choose food";
-    const bool paid=chosen<0?Consume(first,{54,55,56,64,69,82,83},1):Consume(first,{chosen},1);
-    if(!paid) return "need food in your bag";
+    if(s.hp>=s.maxHp && s.energy>=s.maxEnergy) return "already full";
+    MealEffect meal;
+    if(!PayForMeal(first,1,chosen,s.maxHp-s.hp,s.hasEnergy?s.maxEnergy-s.energy:0.,meal))
+        return chosen<0?"try food in supplies":"check share or vitals";
     // Reread after the native item call. Never write into a replaced actor.
     HostStats now;
     if(FindInstance(s.id)!=first || !ReadStats(first,now)) return "check p1";
-    if(now.hp<now.maxHp) {
-        auto value=Real((std::min)(now.maxHp,now.hp+1.));
+    if(meal.hearts>0 && now.hp<now.maxHp) {
+        auto value=Real((std::min)(now.maxHp,now.hp+meal.hearts));
         SetVar(now.id,slot::hp,&value);
     }
-    if(now.hasEnergy && now.energy<now.maxEnergy) {
-        RValue args[]={Real(now.id),String("energy"),Real((std::min)(now.maxEnergy,now.energy+30.))},r{};
-        CallBuiltin("variable_instance_set",first,3,args,&r);
-        Free(&r);Free(&args[1]);
+    if(meal.energy>0 && now.hasEnergy && now.energy<now.maxEnergy) {
+        auto value=Real((std::min)(now.maxEnergy,now.energy+meal.energy));
+        if(now.direct) SetVar(now.id,kEnergy,&value);
+        else {
+            RValue args[]={Real(now.id),String("energy"),value},r{};
+            CallBuiltin("variable_instance_set",first,3,args,&r);
+            Free(&r);Free(&args[1]);
+        }
     }
-    return now.hasEnergy?"ate food":"healed one heart";
+    MealXp(first,meal);
+    return now.hasEnergy?"ate food":"healed";
 }
 const char* SupplyAction(CInstance* first,int owner,int item,int total,int second,unsigned action) {
     Counts bag;
@@ -312,9 +427,10 @@ bool ConsumeArrow(CInstance* first) { return Consume(first,{84}); }
 
 void Pickup(CInstance* drop, CInstance* owner, EventFn collect) {
     Counts before,after;
-    const bool track = home::Config().bags && Snapshot(owner,before);
+    const int actor=owner?int(GetBuiltinReal(owner,va::YYVar_id)):-1;
+    const bool track = home::Config().bags && actor>0 && Snapshot(owner,before);
     collect(drop,owner);
-    if (!track || !Snapshot(owner,after)) return;
+    if (!track || FindInstance(actor)!=owner || IsDeactivated(owner) || !Snapshot(owner,after)) return;
     Clamp(before);
     for (const auto& entry : after) {
         const int delta = entry.second - Amount(before,entry.first);
@@ -385,7 +501,16 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
     const bool showTools=!opening && (tools.open || (pressed & XINPUT_GAMEPAD_LEFT_THUMB));
     if(showTools) {
         tips=false;
-        couch_loadout::Update(tools,first,owner,pad,totals);
+        auto input=pad;
+        // The supply and request submenus use digital edges. Offer the
+        // same left-stick movement as the rest of the private inventory.
+        if(tools.supplies.open || tools.quests.open) {
+            const int axis=pad.y<-.6f?-1:pad.y>.6f?1:0;
+            if(axis!=bagAxis || pressed) {bagAxis=axis;bagHold=0;}
+            if(axis && !pressed && (++bagHold==1 || (bagHold>=21 && (bagHold-21)%6==0)))
+                input.pressed=axis<0?XINPUT_GAMEPAD_DPAD_UP:XINPUT_GAMEPAD_DPAD_DOWN;
+        } else bagAxis=bagHold=0;
+        couch_loadout::Update(tools,first,owner,input,totals);
     }
     const bool changeFilter=!opening && !tips && !showTools && home::Config().bags &&
         (pressed & couch_input::kLT);
@@ -672,8 +797,8 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
             text(18,77+i*36,rows[i],.76,white);
         }
         text(18,335,"lb   "+std::to_string(tips)+" / 4   rb",.81,aqua);
-        text(18,364,tips==2 && bags?"hold left give   right take":"personal menus stay live",.73,aqua);
-        text(18,391,tips==2?"lt in supplies   eat":"full menus pause both",.74,gold);
+        text(18,364,tips==1?"in play hold both l3 to swap":tips==2 && bags?"hold left give   right take":"personal menus stay live",.73,aqua);
+        text(18,391,tips==1?"repeat to swap back":tips==2?"lt in supplies   eat":"full menus pause both",.74,gold);
         return;
     }
     // Keep the transfer axis independent of navigation. The grid follows

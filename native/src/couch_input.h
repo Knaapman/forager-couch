@@ -20,7 +20,13 @@ void Title();    // once per title tick, game thread
 // Pass the guest panel/menu state at the beginning of each game tick.
 // On exit, its last held gestures stay consumed until released. Pass false
 // for guestJoined only when an idle pad may take P2 by pressing Start.
-Pad Poll(bool guestPanelOpen=false, bool guestJoined=true);
+// Include native menus in guestPanelOpen and mark them separately for
+// the L3 tap guard. Private Tools still needs L3 on the press edge.
+Pad Poll(bool guestPanelOpen=false, bool guestJoined=true, bool nativeMenu=false);
+// Once immediately after Poll on the game thread. Pass false when the
+// party is busy or unsafe. 0 idle, 1..99 charging, 100 exchanged. Both
+// players must hold L3 alone, then both must release before a repeat.
+int Exchange(bool allowed);
 const Pad& Primary(); // raw player 1 report, refreshed by Poll (including during handoff)
 unsigned FocusEpoch();
 void GuardGuestExit();

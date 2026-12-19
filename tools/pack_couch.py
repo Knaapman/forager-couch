@@ -6,7 +6,7 @@ import sys
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-output = Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-0.8.0.zip'
+output = Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-1.0.0.zip'
 names = set("""
 COUCH.md START.md TESTS.md Deploy.ps1 Install.cmd Uninstall.cmd Rollback.cmd LICENSE
 tools/gametest/deploy_test/run.ps1 tools/gametest/deploy_test/README.md tools/gametest/couch_save_test/Recover.ps1
@@ -47,7 +47,7 @@ for pattern in ('native/third_party/minhook/include/*',
             names.add(path.relative_to(root).as_posix())
 for folder in ('couch_input_test','couch_backup_test','couch_bag_test','couch_save_test',
                'couch_actor_test','couch_view_test','couch_craft_test','couch_place_test',
-               'couch_learn_test','couch_xp_test'):
+               'couch_learn_test','couch_xp_test','couch_dig_test','couch_meals_test'):
     names.update('tools/gametest/'+folder+'/'+n for n in ('run.cmd','test.cpp') if n!='test.cpp' or folder!='couch_input_test')
     for name in ('run.cmd','README.md','test.cpp','menu.cpp','flow.cpp','.gitignore'):
         path = root / 'tools' / 'gametest' / folder / name

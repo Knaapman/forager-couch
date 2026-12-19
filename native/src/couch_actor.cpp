@@ -1,4 +1,5 @@
 #include "couch_actor.h"
+#include "couch_dig.h"
 #include "couch_tools.h"
 #include "couch.h"
 #include "couch_home.h"
@@ -18,6 +19,9 @@ using namespace couch_tools;
 Tool current{yyc::kNoOne, Pick, 1, "melee"};
 struct Shot { double x=0, y=0, tx=0, ty=0; int frames=0; };
 Shot shot;
+std::array<Shot,2> flanks{};
+int period=27;
+bool quiver=false, wings=false;
 struct Arc { double x=0, y=0, ax=0, ay=0; int frames=0; };
 Arc arc;
 bool swinging = false;
@@ -48,17 +52,74 @@ void FriendlyHit(CInstance* p1) {
 
 // Native objPlayer Step_2 adds Combat to dmg before User 0 reads it.
 // P2 skips that step and supplies its own tool damage for this strike.
-int CombatBonus(CInstance* p1) {
+struct Perks {
+    bool combat=false, ballistics=false, renewal=false;
+};
+Perks Skills(CInstance* p1) {
     auto* global=GlobalVar(slot::skillUnlocked);
-    if(!global || (global->kind & kKindMask)!=kArray) return 0;
+    if(!global || (global->kind & kKindMask)!=kArray) return {};
     auto skills=*global; // Borrowed from the current save.
     RValue len{};
     const bool ok=CallBuiltin("array_length_1d",p1,1,&skills,&len) && IsNumber(len);
     const double n=ok?ToReal(len):0;
     Free(&len);
-    if(!(n>=64 && n<=512 && n==std::floor(n))) return 0;
-    const auto combat=ArrayElement(&skills,52);
-    return IsNumber(combat) && ToReal(combat)==2 ? 1 : 0;
+    if(!(n>=64 && n<=512 && n==std::floor(n))) return {};
+    const auto learned=[&](int i) {
+        const auto v=ArrayElement(&skills,i);
+        return IsNumber(v) && ToReal(v)==2;
+    };
+    return {learned(52),learned(40),learned(56)};
+}
+
+// SpiritOrbAllocation raises the saved player's wrath by a quarter.
+// The live dmg field also includes the active tool and temporary effects,
+// which must not transfer just because P1 changes their selection.
+double Wrath(CInstance* p1) {
+    RValue stat{};
+    const int id=int(GetBuiltinReal(p1,va::YYVar_id));
+    const double n=GetVar(id,0x903,&stat) && IsNumber(stat)?ToReal(stat):0.;
+    Free(&stat);
+    return n>=0 && n<=1.e6?n:0.;
+}
+
+// Player Step_2 asks ItemGet(ToolSelected(),8) for base damage.
+// P2's tool can differ, so ask the same read-only item table directly.
+double ToolDamage(CInstance* p1) {
+    if(current.id==kNoOne) return 1.;
+    RValue item=Real(current.id),field=Real(8),out{};
+    RValue* args[]={&item,&field};
+    At<ScriptFn>(0x006C5F10)(p1,p1,&out,2,args);
+    const double n=IsNumber(out)?ToReal(out):0.;
+    Free(&out);
+    if(n>0 && n<=10000) return n;
+    // Unknown or missing field: use conservative starter values.
+    return current.id==115?1.5:1.;
+}
+
+int ReadPeriod(int first,int gloves) {
+    // ItemGet Step_1 changes the *saved* atkSpd as each glove is made.
+    // The permanent stat already accounts for gloves, never apply twice.
+    RValue stat{};
+    const double n=GetVar(first,0x7d,&stat) && IsNumber(stat)?ToReal(stat):0.;
+    Free(&stat);
+    if(n>=1 && n<=120) return int(std::ceil(n-1.e-6));
+    return int(std::ceil(27.-2.7*std::clamp(gloves,0,8)));
+}
+
+void OnKill(CInstance* p2,bool renewal) {
+    auto& p=home::Data();
+    if(p.hp<=0 || puppet::Instance(couch::kPeer)!=p2) return;
+    // parEnemy Destroy uses 10% of max energy for Renewal. PlayerFind
+    // points at a drawing puppet during the native event. P2's persistent
+    // health and energy are separate from that instance's dummy values.
+    const auto hp=p.hp,energy=p.energy;
+    if(renewal && p.energy<p.energyMax)
+        p.energy=(std::min)(p.energyMax,p.energy+.1f*p.energyMax);
+    if(wings && p.hp<p.hpMax) {
+        const double roll=CallReal(p2,"random",{100});
+        if(roll>=0 && roll<30) p.hp=(std::min)(p.hpMax,p.hp+1);
+    }
+    if(p.hp!=hp || p.energy!=energy) home::Dirty();
 }
 
 void NativeHit(CInstance* p2, CInstance* target, int actorId, RValue* prior) {
@@ -72,12 +133,15 @@ void NativeHit(CInstance* p2, CInstance* target, int actorId, RValue* prior) {
 }
 
 // Match sync_hits::ApplyHit's native User 0, without the network side effects.
-void Damage(CInstance* p2, int id, double amount) {
+void Damage(CInstance* p2, int id, double amount, bool renewal=false) {
     CInstance* target = FindInstance(id);
     if (!target || IsDeactivated(target)) return;
     const double before = Health(id);
     if (before <= 0) return;
     const double x=GetBuiltinReal(target,va::YYVar_x), y=GetBuiltinReal(target,va::YYVar_y);
+    const double object=GetBuiltinReal(target,va::YYVar_object_index);
+    const bool reward=(renewal || wings) &&
+        (object==obj::parEnemy || CallReal(p2,"object_is_ancestor",{object,obj::parEnemy})==1);
     RValue timer = Real(GetBuiltinReal(target, kRoomSpeed)), dmg = Real(amount);
     const int actorId=static_cast<int>(GetBuiltinReal(p2,va::YYVar_id));
     RValue prior{};
@@ -89,7 +153,10 @@ void Damage(CInstance* p2, int id, double amount) {
     const bool present = FindInstance(id) != nullptr;
     const double after = present ? Health(id) : 0;
     if (after < before) couch_input::Vibrate(2,.32f,58);
-    if (after <= 0) couch_items::Harvest(x,y);
+    if (after <= 0) {
+        couch_items::Harvest(x,y);
+        if(reward && FindInstance(actorId)==p2) OnKill(p2,renewal);
+    }
     // Personal progression is a partner-only track. Keep the vanilla XP
     // reward untouched, and never award a level for hitting an immune target.
     if (!home::Config().progression && after < before) {
@@ -198,9 +265,19 @@ struct Impact {
     int enemy;
     bool blocked;
 };
+struct Flight {
+    std::array<SwingTarget,8> hits{};
+    int count=0;
+    bool pierce=false;
+    void Add(SwingTarget t) {
+        if(count>=int(hits.size())) return;
+        for(int i=0;i<count;++i) if(hits[i].id==t.id) return;
+        hits[count++]=t;
+    }
+};
 // Aiming samples the same short segments as firing, without spending
 // ammunition. Never use a cached prediction to apply actual damage.
-Impact Trace(CInstance* p2,double x,double y,double ax,double ay) {
+Impact Trace(CInstance* p2,double x,double y,double ax,double ay,Flight* path=nullptr) {
     for(int d=4;d<=144;d+=4) {
         const double sx=x+ax*d, sy=y+ay*d-5;
         // Test the segment *before* accepting a radius hit. Otherwise a
@@ -211,7 +288,11 @@ Impact Trace(CInstance* p2,double x,double y,double ax,double ay) {
         auto* e=id>0?FindInstance(id):nullptr;
         if(e && !IsDeactivated(e) && Health(id)>0) {
             const auto ex=GetBuiltinReal(e,va::YYVar_x),ey=GetBuiltinReal(e,va::YYVar_y)-5;
-            if(Clear(p2,sx,sy,ex,ey,id,true)) return {sx,sy,double(d),id,false};
+            if(Clear(p2,sx,sy,ex,ey,id,true)) {
+                if(path) path->Add({id,int(GetBuiltinReal(e,va::YYVar_object_index)),double(d),ex,ey+5.});
+                if(!path || !path->pierce || path->count==int(path->hits.size()))
+                    return {sx,sy,double(d),id,false};
+            }
         }
     }
     return {x+144*ax,y+144*ay-5,145.,0,false};
@@ -242,6 +323,13 @@ void DrawAim() {
             gui::Fill({x1,y1,x2,y2},color);
         }
     };
+    if(current.kind==Shovel) {
+        for(double direction:{-1.,1.}) for(double side:{-1.,1.}) {
+            mark(x+direction*4,y+side*7,x+direction*7,y+side*7);
+            mark(x+direction*7,y+side*4,x+direction*7,y+side*7);
+        }
+        return;
+    }
     if (preview.target>0 || current.kind==Bow) {
         mark(x-6,y,x-3,y); mark(x+3,y,x+6,y);
         mark(x,y-6,x,y-3); mark(x,y+3,x,y+6);
@@ -253,6 +341,9 @@ void DrawAim() {
 void Reset() {
     current = {kNoOne, Pick, 1, "melee"};
     shot = {};
+    flanks={};
+    period=27;
+    quiver=wings=false;
     arc = {};
     preview = {};
     host = 0;
@@ -263,7 +354,11 @@ void Reset() {
 void Equip(CInstance* p1, int direction) {
     auto& p = home::Data();
     host=int(GetBuiltinReal(p1,va::YYVar_id));
-    auto available=couch_tools::Read(p1,false).best;
+    auto owned=couch_tools::Read(p1,false);
+    period=ReadPeriod(host,owned.gloves);
+    quiver=owned.quiver;
+    wings=owned.wings;
+    const auto& available=owned.best;
     int index = Pick, count = 0;
     for (auto& t : tools) if (t.id == p.tool) index = t.kind;
     for (auto& t : available) count += t.tier > 0;
@@ -273,7 +368,8 @@ void Equip(CInstance* p1, int direction) {
         return;
     }
     if (!available[index].tier || direction) {
-        do { index = (index + (direction < 0 ? 2 : 1)) % 3; } while (!available[index].tier);
+        const int kinds=int(available.size());
+        do { index=(index+(direction<0?kinds-1:1))%kinds; } while (!available[index].tier);
     }
     current = available[index];
     if (p.tool != current.id) {
@@ -281,7 +377,7 @@ void Equip(CInstance* p1, int direction) {
         home::Dirty();
         Log("couch: partner equipped %s (%d)", current.name, current.id);
     }
-    if (direction) home::Notify(count > 1 ? current.name : "craft a sword or bow first");
+    if (direction) home::Notify(count > 1 ? current.name : "craft another tool first");
 }
 
 void FriendlySwing(CInstance* p1, float dx, float dy) {
@@ -319,6 +415,7 @@ void EnemyContact(CInstance* attacker,CInstance* partner,int argc,RValue** args)
 
 void Step() {
     if (shot.frames > 0) --shot.frames;
+    for(auto& arrow:flanks) if(arrow.frames>0) --arrow.frames;
     if (arc.frames > 0) --arc.frames;
     if (warning > 0) --warning;
     if (retryAmmo>0) --retryAmmo;
@@ -329,7 +426,14 @@ void Aim(CInstance* p2,float x,float y,float ax,float ay,bool aiming) {
     const bool refresh=!preview.updated || now-preview.updated>90 || preview.tool!=current.id ||
         preview.delay<=0 || std::abs(ax-preview.ax)+std::abs(ay-preview.ay)>.5f ||
         std::abs(x-preview.x)+std::abs(y-preview.y)>6;
-    if (current.kind==Bow) {
+    if(current.kind==Shovel) {
+        // Native controller digging targets the tile beneath the player.
+        // Outline that tile as a location aid, not a legality prediction.
+        preview={};
+        if(GetBuiltinReal(p2,va::YYVar_room)!=kRoomGame) return;
+        preview.cx=std::floor(x/16.)*16.+8.;
+        preview.cy=std::floor(y/16.)*16.+8.;
+    } else if (current.kind==Bow) {
         if(refresh || std::abs(ax-preview.ax)+std::abs(ay-preview.ay)>.12f) {
             const auto hit=Trace(p2,x,y,ax,ay);
             preview.delay=6;
@@ -404,14 +508,22 @@ void DrawShot() {
                 (i>=2 && i<=5 && arc.frames>2)?2.:1.,double(home::Color(home::Config().color2)),gui::kWhite});
         }
     }
-    if (shot.frames > 0)
-        gui::Call("draw_line_width_color", {shot.x, shot.y, shot.tx, shot.ty, 1,
-                                             gui::Rgb(255,244,170), gui::Rgb(245,165,85)});
+    auto draw=[](const Shot& s){
+        if(s.frames>0)
+            gui::Call("draw_line_width_color",{s.x,s.y,s.tx,s.ty,1,
+                      gui::Rgb(255,244,170),gui::Rgb(245,165,85)});
+    };
+    draw(shot);
+    for(const auto& arrow:flanks) draw(arrow);
 }
-int Period() { return current.kind == Bow ? 28 : current.kind == Sword ? 15 : 20; }
+int Period() { return current.kind==Shovel?(std::max)(20,period):period; }
+float AttackEnergy() {
+    // The digging action accounts for its own cost on success.
+    return current.kind==Pick?.35f:current.kind==Sword?.25f:0.f;
+}
 
 bool AttackReady(CInstance* p1) {
-    if(current.kind!=Bow) return true;
+    if(current.kind!=Bow || quiver) return true;
     if(retryAmmo) return false;
     if (!couch_items::ConsumeArrow(p1)) {
         if (!warning) {
@@ -425,50 +537,80 @@ bool AttackReady(CInstance* p1) {
 }
 
 void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) {
-    const bool ranged = current.kind == Bow;
-    const bool sword = current.kind == Sword;
-    double best=23;
-    int selected=0;
-    SwingHits hits;
-    if(ranged) {
-        const auto hit=Trace(p2,x,y,ax,ay);
-        selected=hit.enemy;
-        best=hit.distance;
-        shot={x,y-6.,hit.x,hit.y,6};
-    } else {
-        hits=MeleeTargets(p2,x,y,ax,ay);
-        selected=hits.list[0].id;
-        if(sword) arc={x,y,ax,ay,5};
+    if(current.kind==Shovel) {
+        if(GetBuiltinReal(p2,va::YYVar_room)==kRoomGame) couch_dig::Use(p1,p2,current.id);
+        return;
     }
-    if (home::Config().friendly && !couch::P1Down()) {
-        const double dx = GetBuiltinReal(p1,va::YYVar_x)-x, dy = GetBuiltinReal(p1,va::YYVar_y)-y;
-        const double along = ax*dx + ay*dy;
-        const double lift=ranged?5:2;
-        if (along > 0 && along < (ranged ? best : 23) && std::abs(ax*dy - ay*dx) < 7 &&
-            Clear(p2,x,y-lift,x+dx,y+dy-lift,0,ranged)) {
-            if(ranged) { shot.tx=x+dx;shot.ty=y+dy-5; }
-            FriendlyHit(p1);
-            return;
-        }
-    }
-    if (!selected) return;
-    const int damage = current.tier + (sword ? 2 : ranged ? 1 : 0) + CombatBonus(p1);
-    if(!sword) { Damage(p2,selected,damage); return; }
+    const bool ranged=current.kind==Bow;
+    const bool sword=current.kind==Sword;
+    const auto perks=Skills(p1);
+    const double damage=ToolDamage(p1)+perks.combat+Wrath(p1);
     const int hostId=int(GetBuiltinReal(p1,va::YYVar_id));
     const auto room=GetBuiltinReal(p2,va::YYVar_room);
-    for(int i=0;i<hits.count;++i) {
-        // A native hit can remove another object or start a transition.
-        // Reacquire by id and reject replaced or moved candidates.
-        if(FindInstance(hostId)!=p1 || IsDeactivated(p1) ||
-           puppet::Instance(couch::kPeer)!=p2 || GetBuiltinReal(p2,va::YYVar_room)!=room ||
-           home::Data().hp<=0 || (i && couch_items::NativeUI(p1))) break;
-        const auto& t=hits.list[i];
+    auto active=[&]{
+        return FindInstance(hostId)==p1 && !IsDeactivated(p1) &&
+            puppet::Instance(couch::kPeer)==p2 && GetBuiltinReal(p2,va::YYVar_room)==room &&
+            home::Data().hp>0 && !couch_items::NativeUI(p1);
+    };
+    auto apply=[&](const SwingTarget& t) {
+        // A previous hit can move a target or remove it entirely.
         auto* target=FindInstance(t.id);
         if(!target || IsDeactivated(target) || GetBuiltinReal(target,va::YYVar_object_index)!=t.object ||
             GetBuiltinReal(target,va::YYVar_x)!=t.x || GetBuiltinReal(target,va::YYVar_y)!=t.y ||
-            !Clear(p2,x,y-2,t.x,t.y-2,t.id)) continue;
-        Damage(p2,t.id,damage);
+            !Clear(p2,x,y-(ranged?5:2),t.x,t.y-(ranged?5:2),t.id,ranged)) return;
+        Damage(p2,t.id,damage,perks.renewal);
+    };
+    const bool friendly=home::Config().friendly && !couch::P1Down();
+    const double dx=GetBuiltinReal(p1,va::YYVar_x)-x,dy=GetBuiltinReal(p1,va::YYVar_y)-y;
+    auto intercepted=[&](double u,double v,double limit){
+        const double along=u*dx+v*dy;
+        const double lift=ranged?5:2;
+        return friendly && along>0 && along<limit && std::abs(u*dy-v*dx)<7 &&
+               Clear(p2,x,y-lift,x+dx,y+dy-lift,0,ranged);
+    };
+    if(!ranged) {
+        if(sword) arc={x,y,ax,ay,5};
+        if(intercepted(ax,ay,23)) { FriendlyHit(p1); return; }
+        const auto hits=MeleeTargets(p2,x,y,ax,ay);
+        for(int i=0;i<hits.count;++i) {
+            if(i && !active()) return;
+            apply(hits.list[i]);
+        }
+        return;
     }
+
+    // Ballistics costs one shot. Trace the entire volley against the
+    // same world before applying any hits. A wide target can intercept
+    // multiple rays but is damaged only once per volley.
+    flanks={};
+    Flight lanes[3]{};
+    bool teamHit=false;
+    const int count=perks.ballistics?3:1;
+    for(int i=0;i<count;++i) {
+        const double angle=i==0?0:(i==1?-.2617993878:.2617993878);
+        const double u=ax*std::cos(angle)-ay*std::sin(angle);
+        const double v=ay*std::cos(angle)+ax*std::sin(angle);
+        auto& lane=lanes[i];
+        lane.pierce=current.id==287;
+        const auto hit=Trace(p2,x,y,u,v,&lane);
+        auto& arrow=i?flanks[i-1]:shot;
+        arrow={x,y-6.,hit.x,hit.y,6};
+        if(intercepted(u,v,hit.distance)) {
+            const double along=u*dx+v*dy;
+            while(lane.count && lane.hits[lane.count-1].score>=along) --lane.count;
+            arrow.tx=x+dx;arrow.ty=y+dy-5;
+            teamHit=true;
+        }
+    }
+    int struck[24]{},n=0;
+    for(int i=0;i<count;++i) for(int j=0;j<lanes[i].count;++j) {
+        const auto& t=lanes[i].hits[j];
+        if(std::find(struck,struck+n,t.id)!=struck+n) continue;
+        if(n && !active()) return;
+        struck[n++]=t.id;
+        apply(t);
+    }
+    if(teamHit && (!n || active())) FriendlyHit(p1);
 }
 } // namespace coop::actor
 

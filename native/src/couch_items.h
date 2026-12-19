@@ -40,7 +40,13 @@ const char* Meal(yyc::CInstance* first);
 const char* HostMeal(yyc::CInstance* first,int chosen=-1);
 std::string HostVitals(yyc::CInstance* first);
 bool Eat(yyc::CInstance* first);
-bool Food(yyc::CInstance* first,int item);
+struct MealEffect {
+    double hearts=0,energy=0;
+    int xp=0;
+    bool mineral=false;
+};
+bool Food(yyc::CInstance* first,int item,MealEffect* effect=nullptr);
+bool TryFairy(yyc::CInstance* first);
 const char* SupplyAction(yyc::CInstance* first,int owner,int item,int total,int second,unsigned action);
 bool ConsumeArrow(yyc::CInstance* first);
 std::string Label(yyc::CInstance* first, int item);

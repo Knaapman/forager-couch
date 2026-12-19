@@ -224,9 +224,10 @@ std::string Station(CInstance* target) {
     return entry==actions.end()?std::string{}:entry->second;
 }
 
-// Both quick station shortcuts use the same search. Search away from an
-// obstructing bridge or non-interactive structure only on a deliberate LT+A.
-CInstance* QuickStation(CInstance* p,const couch_input::Pad& pad) {
+// A bridge or floor can be the nearest structure to every step on a
+// crowded island. Probe the surrounding tiles, deduplicate actors and
+// keep the best unobstructed candidate for this particular player.
+CInstance* QuickStation(CInstance* p,const couch_input::Pad& pad,bool quickOnly=true) {
     if(!p || GetBuiltinReal(p,va::YYVar_room)!=kRoomGame) return nullptr;
     const double mag=std::hypot(pad.rx,pad.ry);
     const bool aimed=mag>.25;
@@ -241,7 +242,7 @@ CInstance* QuickStation(CInstance* p,const couch_input::Pad& pad) {
         const int id=Id(candidate);
         if(std::find(seen,seen+count,id)!=seen+count) return;
         seen[count++]=id;
-        if(!couch_craft::Supports(candidate)) return;
+        if(quickOnly?!couch_craft::Supports(candidate):Station(candidate).empty()) return;
         const double dx=GetBuiltinReal(candidate,va::YYVar_x)-x;
         const double dy=GetBuiltinReal(candidate,va::YYVar_y)-y;
         if(aimed && ax*dx+ay*dy < -4) return;
@@ -353,7 +354,9 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         std::string title;
         Interaction type=Interaction::Station;
         if(station) {
-            title=(id==focusId && focusKind==Interaction::Station)?focusText:Station(candidate);
+            // A station can be replaced without moving the player.
+            // Resolve its current class again before dispatching User 1.
+            title=Station(candidate);
             if(title.empty()) continue;
         } else if(parent==47) {
             if(inside && object!=kArchaeologist) continue;
@@ -396,6 +399,12 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         kind=type;
         best=candidate;
         score=distance;
+    }
+    if(!best && outside) {
+        if(auto* station=QuickStation(actor,pad,false)) {
+            label=Station(station);
+            if(!label.empty()) {best=station;kind=Interaction::Station;}
+        }
     }
     focusId=best?Id(best):kNoOne;
     focusKind=kind;
@@ -773,12 +782,12 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
         }
         if (CInstance* structure = Focus(second,pad)) {
             const bool interior=couch::IsInterior(int(GetBuiltinReal(second,va::YYVar_room)));
-            if(interior && (pad.pressed!=XINPUT_GAMEPAD_A || (pad.down & ~unsigned(XINPUT_GAMEPAD_A)) ||
+            const bool confirmation=interior || focusKind==Interaction::Treasure || focusKind==Interaction::Talk;
+            if(confirmation && (pad.pressed!=XINPUT_GAMEPAD_A || (pad.down & ~unsigned(XINPUT_GAMEPAD_A)) ||
                GetBuiltinReal(first,va::YYVar_room)!=GetBuiltinReal(second,va::YYVar_room))) {
                 pendingUse={};
                 return true;
             }
-            const bool confirmation=interior || focusKind==Interaction::Treasure || focusKind==Interaction::Talk;
             if(confirmation) {
                 if(!ConfirmEvent(first,structure)) return true;
             } else if (!Ready(structure)) return true;
@@ -813,7 +822,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
 bool BorrowedMenu() { return automatic; }
 std::string Prompt() {
     auto* station=focusId>0?FindInstance(focusId):nullptr;
-    if (focusText.empty() || !station) return {};
+    if (focusText.empty() || !station || IsDeactivated(station)) return {};
     if(focusKind!=Interaction::Station) return "a "+focusText;
     return "a "+focusText+(couch_craft::Supports(station)?"   quick":"");
 }

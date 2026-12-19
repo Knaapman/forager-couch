@@ -20,7 +20,7 @@ struct Panel {
     int pos=0, axis=0, hold=0, worn=-1, arrows=0, level=0, points=-1;
     unsigned refresh=0, flash=0;
     std::string message;
-    bool open=false;
+    bool open=false,quiver=false;
     void Note(const std::string& msg) {message=msg; flash=90;}
 };
 // P1 selects an existing toolbar position. P2 selects the strongest owned
@@ -89,6 +89,7 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
     if(opening || confirm || !ui.refresh) {
         ui.refresh=20;
         const auto owned=Read(first,owner==1);
+        ui.quiver=owned.quiver;
         std::vector<Entry> fresh;
         ui.worn=owner==1?-1:home::Data().tool;
         if(owner==1) {
@@ -174,7 +175,7 @@ void Draw(const Panel& ui,yyc::CInstance* world,int owner,double x,double y,doub
     }
     if(ui.rows.empty()) text(18,115,"no tools available",.8,white);
     bar(287,2,gui::Rgb(46,66,92));
-    text(18,311,std::string(home::Config().bags?"arrow share ":"arrows ")+std::to_string(ui.arrows),.68,white);
+    text(18,311,ui.quiver?"quiver   unlimited":std::string(home::Config().bags?"arrow share ":"arrows ")+std::to_string(ui.arrows),.68,white);
     if(owner==2) {
         auto& p=home::Data();
         text(408,311,"energy "+std::to_string(int(p.energy)),.75,tint,gui::kAlignRight);

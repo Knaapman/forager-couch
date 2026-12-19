@@ -7,6 +7,7 @@
 #include "couch_place.h"
 #include "couch_home.h"
 #include "couch_input.h"
+#include "couch_meals.h"
 namespace coop {
 namespace couch_skills {bool Install();}
 namespace {
@@ -77,7 +78,8 @@ bool InstallLocal() {
     SetEnvironmentVariableW(L"COOP_DEBUG_PORT",L"1");
     debugport::Start();
 #endif
-    if(!couch_input::Install() || !couch::InstallViews() || !couch_place::Install() || !couch_skills::Install()) return false;
+    if(!couch_input::Install() || !couch::InstallViews() || !couch_place::Install() ||
+       !couch_skills::Install() || !couch_meals::Install()) return false;
     return MH_CreateHook(yyc::At<void*>(0x00E95C80), reinterpret_cast<void*>(&MenuStep),
                          reinterpret_cast<void**>(&originalMenu))==MH_OK &&
         puppet::InstallHooks(&OnStep,nullptr) && InstallLocalEvents();

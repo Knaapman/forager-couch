@@ -1,32 +1,31 @@
-# Forager Couch 0.8.0
+# Forager Couch 1.0.0
 
-A Windows prototype for **one Steam instance, two XInput controllers and one TV**. Start with the [TV guide](Quick%20start.html) or [full controls](START.md). See [test results](TESTS.md) for what has run in Steam Forager 4.1.9, what uses simulated game objects and what still needs physical controllers.
+A Windows community mod for **one Steam instance, two XInput controllers and one TV**. Start with the [TV guide](Quick%20start.html) or [full controls](START.md). See [test results](TESTS.md) for what has run in Steam Forager 4.1.9, what uses simulated game objects and what still needs physical controllers.
 
 ## Install or remove
 
-Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same release or the exact supported 0.7.0 DLL. During an upgrade it keeps a verified copy in **Forager-Couch-0.7.0.rollback** in the extracted folder. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same release or the verified Forager Couch 0.8.0 DLL. During an upgrade it keeps a verified copy in **Forager-Couch-0.8.0.rollback** in the extracted folder. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
 
 The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the new DLL beside Forager.exe and writes an installation receipt in the package folder. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
 
 Launch Forager normally through Steam. Start a new Classic world without other mods or load your existing Classic co-op world. Once P1 can walk, press **Start** on the second pad. For solo play, leave P2 unjoined. This design uses a single game license and Steam session.
 
-## Changes in 0.8.0
+## Changes in 1.0.0
 
-- Either player can buy adjacent land from a private map. Both players spend the same coins.
-- Each player has a cursor in **Team skills**. Either player can learn a skill for both from a private panel in the overworld. Forager’s full tree remains available.
-- **Team XP pace** adjusts shared experience while both players are joined. The default adds 80% to the work needed for the same XP. Solo play keeps the ordinary rate.
-- A running station can have one follow-up order while its owner stays nearby with the panel open. The mod can also recognise eligible recipes after two separate single crafts.
-- P2 can follow P1 through dungeon and interior transitions, use a private backpack and attempt a rescue. Support covers rooms 14–24. The whole party shares one camera there.
-- Matching 0.7.0 partner profiles carry over without conversion. The mod clears indoor coordinates before saving an overworld position on return.
+- **One meal feeds one player.** Eating from Supplies or the original Items menu uses one item and restores only the eater’s health or stamina. In Items, check the P1 or P2 control indicator before confirming. Forager’s quick toolbar still belongs to P1.
+- **Shared upgrades, separate meters.** By default, P2’s maximum hearts and stamina follow P1’s permanent upgrades. Damage and energy use stay personal. P2 spends energy for walking based on distance travelled and can stand still or browse a pack without a movement cost.
+- **More equipment for P2.** Cycle with LB or RB. Stand on a diggable tile in the overworld and press X or RT to dig with any unlocked shovel tier. P2 benefits from boots, gloves, Evasion, shield, Quiver, Wings and Fairy Aura. Weapon damage uses the game’s item stats and supported bonuses.
+- **Swap controllers during play.** Close all menus and return any borrowed controls. With both characters up and idle, both players click and hold the left stick buttons for 1.2 seconds without tilting. Release and repeat to switch back. Health, gear selections and item shares stay on the characters. P2 can still briefly tap the left stick button alone to borrow P1’s controls.
+- **Same team progression.** Both players keep the shared tree, land and unlocks. The default Team XP pace still requires 80% more work in co-op. Existing pace settings carry over.
 
 ## Supported actions and limits
 
 - P2 uses A for private crafting at supported stations. Both players can use LT + A in the overworld. Four early furnace recipes are supported. Another 36 candidates depend on English labels, IDs, stock, unlocks and native fields. A busy station shows progress when available and X toggles its reminder. Y triggers the game's own station action, which may interrupt a job. [Crafting notes](tools/gametest/couch_craft_test/README.md) list the conditions and sources.
-- P2 can try nearby NPCs and ordinary treasure chests. A second press needs a displayed prompt and unchanged target and cost. Native dialogue and reward screens may still pause both players. Unsupported requests, frozen chests, gates requiring a scene change, blood altars and inventory-funded puzzles may need P1. Ten free puzzle interactions include mirrors, braziers, terminals, pillars, bells, lanterns and cubes. These were tested primarily with synthetic events. One live check targeted an already lit lantern.
-- P2 can dodge, hit several enemies with a sword and return for a revive if stranded. The shared-level option uses the host's permanent heart upgrades as a minimum. When both fall, the game handles P1's death. P2 still needs help after P1 returns. Mod weapon effects, cooldowns, meals and levelling can differ from vanilla.
+- P2 can try nearby NPCs and ordinary treasure chests. A second press needs a displayed prompt and unchanged target and cost. Native dialogue and reward screens may still pause both players. Unsupported requests, frozen chests, gates requiring a scene change, blood altars and inventory-funded puzzles may need P1. Ten free puzzle interactions include mirrors, braziers, terminals, pillars, bells, lanterns and cubes. Most checks used simulated events. A live test included a Crystal Cave mirror.
+- P2 can dodge, hit several enemies with a sword and return for a revive if stranded. A bottled fairy in P2’s share can automatically save P2 on defeat. When both fall, the game handles P1's death. P2 still needs help after P1 returns. Mod weapon effects, cooldowns, meals and levelling can differ from vanilla.
 - Both players have their own 4 × 2 inventory grid, supplies, tools, filters, build tracking, four controller help pages, island pins and nearby request lists. Browse with the stick or Up and Down. D-pad Left gives one and Right takes one. X in Tools or LT in Supplies lets either player eat. Spending from the backpack on a P2 quick craft, placement or immediate NPC/chest action draws on P2's allocation first. Native actions and storage still use shared totals.
 - The inactive controller can sort shares in a small backpack while a native menu is open. An interrupted personal panel can return with new data. Building cursors never confirm themselves on return. World actors are kept in the camera bounds during map handoff where possible. Both status indicators show portraits and island codes when Extra HUD is on. The compact layout leaves room for the native settings on a 4K screen.
-- The full skill screen uses a separate avatar in room 9. Return to the same world slot and release both pads so P2 can resume. Press Start again if needed. A saved pad swap only applies to joined play.
+- The full skill screen uses a separate avatar in room 9. Return to the same world slot and release both pads so P2 can resume. Press Start again if needed. A saved pad swap only applies to joined play. A temporary swap ends on disconnect, leaving co-op, returning to the title or changing the saved controller preference.
 
 ## What runs independently
 
@@ -38,14 +37,14 @@ Launch Forager normally through Steam. Start a new Classic world without other m
 - **D-pad Right → X** opens a private land map in the overworld. Choose a tile sharing an edge with owned land. Release the stick, tap **A** to review and **A again** to spend from the actual shared wallet. **B** cancels the offer. The game supplies the price. Confirmation checks the current offer, biome, ownership, adjacency and funds again. A purchase invalidates both players’ previous offers. If the private offer is unavailable, **Y** opens the shared map. Check the highlighted sign and price before buying there.
 - **D-pad Up → click left stick (L3) → RT** opens your skill panel. Both players see the same point count and unlocks. Browse with the D-pad or stick. In the overworld, choose an available skill, release other controls and hold **A alone** for 75 steps. A change to the shared tree can cancel the hold. Check for **Learned** and a decrease of one point. To use the original tree, including for Pet, press **Y → LB** for **Gear → Skills**. Select the skill, tap A to inspect, then hold A to learn. B returns to Tools on the private panel.
 - The full inventory, full Build and land map, save screen, full skill tree and most station screens can pause both players. A full menu suspends eligible panels and cancels placement cursors and follow-up orders. The shared map can pan away from characters. Click P2’s left stick to return borrowed controls manually.
-- P2 has separate health, energy, a tool selection, colour and decoration. The main bar shows Team XP. By default P2 follows that level. In Personal mode the extra cyan bar tracks P2’s progress from damaging enemies and harvesting resources. A hit grants one personal XP, or three for a finishing blow. The threshold is ten times the current level, capped at level 100. The partner level affects P2’s maximum health and stamina. It grants no separate skill points. Skills, gear and world unlocks remain shared. Friendly fire starts off. P2 can switch unlocked weapon classes without changing P1's active selection. Some special tools, advanced gear effects, enemy interactions and foods are unsupported. P2 arrows use a line trace.
-- Item allocations divide the real backpack. A stack is never duplicated into a second save. Both players' materials remain available to native crafting and host actions. P2’s share is capped against current totals. Vault stock stays shared.
+- P2 has separate health, energy, a tool selection, colour and decoration. The main bar shows Team XP. By default P2 follows that level. In Personal mode the extra cyan bar tracks P2’s progress from damaging enemies and harvesting resources. A hit grants one personal XP, or three for a finishing blow. The threshold is ten times the current level, capped at level 100. The partner level affects P2’s maximum health and stamina. It grants no separate skill points. Skills, gear and world unlocks remain shared. Friendly fire starts off. P2 can switch unlocked weapon classes without changing P1's active selection. Leave rods, special tools and unsupported interactions to P1. P2 cannot use every potion or rare food. Some advanced gear effects and enemy interactions still differ. P2 arrows use a line trace.
+- Item allocations divide the real backpack. A stack is never duplicated into a second save. Both players' materials remain available to native crafting and host actions. P2’s share is capped against current totals. Vault stock stays shared. With P2 share enabled, use D-pad Left in the backpack to send one food to your partner. In Tools → Supplies, tap LT to eat one highlighted food. With Calciverous, tap LT twice on an eligible mineral to confirm. Quick meals skip minerals and gems.
 
 ## Team XP pace
 
-On controller 2 tap **View**. Find **Team XP pace** on the first page, one row below **Co-op**. Use Left or Right and save with A or B. **Normal** credits the full amount. **50% more effort** credits two thirds, and **80% more effort** credits five ninths. The last option is the default for fresh installations and upgrades.
+On controller 2 tap **View**. Find **Team XP pace** on the first page, one row below **Co-op**. Use Left or Right and save with A or B. **Normal** credits the full amount. **50% more effort** credits two thirds, and **80% more effort** credits five ninths. The last option is the default unless you previously saved another pace.
 
-If each player does as much work as a solo player, the default credits 10/9 as much XP in the same time, about 11% faster than solo. The pace changes future team gains. Forager still applies bonuses and rounds individual awards. The optional cyan P2 bar is controlled separately under **P2 level** on page two.
+If each player does as much work as a solo player, the default credits 10/9 as much XP in the same time, about 11% faster than solo. The pace changes future team gains. The mod carries fractional XP between awards at the same pace. Forager still applies bonuses. The optional cyan P2 bar is controlled separately under **P2 level** on page two.
 
 ## Rooms and rescues
 
@@ -59,7 +58,7 @@ P2 can try the tower bookcase, P1’s wardrobe, museum bundles, the archaeologis
 
 Forager owns world objects, shared stock, currency, active crafting jobs and the P1 save. The mod stores `controls.txt` and the partner record under `%LOCALAPPDATA%\ForagerCouch\Profiles`. Controls are shared on this Windows login. Changing Team XP pace creates `xp-pace.txt` in the same folder so the controls file stays readable after a rollback. The partner record stores stats, location, tool, cosmetic, personal level and item shares. It stays on this PC. Steam Cloud can sync the world separately. A rejoin tries the previous nearby walkable position or regroups by P1.
 
-**Upgrading from 0.7.0** uses the existing profile format. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
+**Upgrading from 0.8.0 or 0.7.0** preserves the profile format. For 0.7.0, use its uninstaller before installing 1.0.0. The installer upgrades the supported 0.8.0 DLL directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
 
 The mod checks the active Steam account and the local Auto-Cloud marker when present. An unverified account suspends P2 saving. It matches records by account, slot, folder creation time and a stamp of `Data.cin`. Existing records can follow normal solo saves after a match. An old unstamped record, a different world in the same slot or changes made elsewhere can cause a new P2 profile to appear. The old copy is preserved. Identical world contents cannot be distinguished. Replacing files while Forager is running can look like a normal autosave.
 
@@ -77,12 +76,13 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-0.8.0 -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.0.0 -Jobs 1
     .\tools\GamepadCheck\Build.cmd
+    .\tools\GamepadCheck\ControllerCheck.exe --self-test
 
-The second command builds the optional standalone controller checker with the .NET Framework x86 compiler. The first builds native\build\version.dll and the accompanying checksum. Compiler timestamps can change hashes. Compiling and running the offline checks in TESTS.md do not need game files, a running Steam client or controllers. Use the original installation folder to remove a previously installed custom build before switching to a new custom build.
+The first command builds native\build\version.dll and its checksum. The next two build the optional standalone controller checker with the .NET Framework x86 compiler and run its self-test. Compiler timestamps can change hashes. Compiling and running the offline checks in TESTS.md do not need game files, a running Steam client or controllers. Use the original installation folder to remove a previously installed custom build before switching to a new custom build.
 
-Run the eleven offline suites and the separate recovery check from the same directory.
+Run the thirteen offline suites and the separate recovery check from the same directory.
 
     powershell.exe -NoProfile -File tools\gametest\offline.ps1
     powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -SelfTest

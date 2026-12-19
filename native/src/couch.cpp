@@ -2,6 +2,8 @@
 // rendering. Its normal Step stays suppressed to avoid double-consuming P1 input.
 #include "couch.h"
 #include "couch_xp.h"
+#include "couch_tools.h"
+#include "couch_perks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,6 +61,9 @@ struct Local {
     double previousHp=-1;
     unsigned frames = 0;
     Dodge dodge;
+    couch_perks::Abilities perks;
+    int aura=0,exchange=0;
+    bool starving=false;
     bool returnAfterDeath=false;
     int recall=0,statMode=-1;
     Rescue rescue;
@@ -202,11 +207,22 @@ void Move(CInstance* p2, const couch_input::Pad& pad, const Limits& view) {
         g.stride = 0;
         return;
     }
-    const float speed = ((pad.down & XINPUT_GAMEPAD_B) && home::Data().energy > 0 ? 2.0f : 1.35f) / (std::max)(1.f, len);
-    const float x = g.x + speed*pad.x, y = g.y + speed*pad.y;
-    if (x != g.x && view.Contains(x,g.y) && Walkable(p2,x,g.y)) g.x = x;
-    if (y != g.y && view.Contains(g.x,y) && Walkable(p2,g.x,y)) g.y = y;
-    g.stride += 0.32f * speed;
+    const bool run=(pad.down&XINPUT_GAMEPAD_B) && home::Data().energy>0;
+    const float speed = g.perks.Speed()*(run?1.18f:1.f)/(std::max)(1.f,len);
+    const float oldX=g.x, oldY=g.y;
+    // A fully upgraded pair of boots can cross a thin lip of water,
+    // a closed door or the view edge in a frame. Probe every pixel.
+    const int steps=(std::max)(1,int(std::ceil(speed*len)));
+    for(int i=1;i<=steps;++i) {
+        const float tx=g.x+speed*pad.x/steps,ty=g.y+speed*pad.y/steps;
+        if(tx!=g.x && view.Contains(tx,g.y) && Walkable(p2,tx,g.y)) g.x=tx;
+        if(ty!=g.y && view.Contains(g.x,ty) && Walkable(p2,g.x,ty)) g.y=ty;
+    }
+    const float distance=std::hypot(g.x-oldX,g.y-oldY);
+    if(distance>0) {
+        g.stride+=.29f*distance;
+        Spend(couch_perks::WalkCost(distance,run));
+    } else g.stride=0;
 }
 
 void Pose(CInstance* p1, float py) {
@@ -263,46 +279,53 @@ void KeepInView(CInstance* p1,float x,float y,const Limits& view) {
     Pose(p1,y);
 }
 
+bool Evasion(CInstance* first) {
+    using namespace yyc;
+    const auto* v=GlobalVar(slot::skillUnlocked);
+    if(!v || (v->kind&kKindMask)!=kArray) return false;
+    auto arr=*v;
+    RValue len{};
+    const auto count=CallBuiltin("array_length_1d",first,1,&arr,&len) && IsNumber(len)?ToReal(len):0.;
+    Free(&len);
+    if(!(count>=64 && count<=512 && count==std::floor(count))) return false;
+    const auto unlocked=ArrayElement(&arr,53);
+    return IsNumber(unlocked) && ToReal(unlocked)==2;
+}
 void Stats(CInstance* p1) {
     auto& p = home::Data();
-    float sharedHearts=0;
+    const auto kit=couch_tools::Read(p1,false);
+    g.perks={kit.boots,Evasion(p1),kit.shield,kit.fairy};
+    if(!kit.fairy) g.aura=0;
     const int mode=home::Config().progression;
-    if (mode) {
-        // sync_progress.cpp kProgressSlots. Vanilla owns shared progression.
-        const int id = static_cast<int>(GetBuiltinReal(p1, yyc::va::YYVar_id));
-        yyc::RValue level{}, xp{};
-        if (yyc::GetVar(id, 0x603, &level) && yyc::IsNumber(level)) {
-            if(auto n=yyc::ToReal(level);std::isfinite(n)) p.level=int(std::clamp(n,1.,100.));
-        }
-        if (yyc::GetVar(id, 0x90E, &xp) && yyc::IsNumber(xp)) {
-            if(auto n=yyc::ToReal(xp);std::isfinite(n)) p.xp=int(std::clamp(n,0.,10000000.));
-        }
-        yyc::Free(&level);
-        yyc::Free(&xp);
-        // Same hpMax field as session.cpp. Mirror permanent upgrades as
-        // a floor, without copying lost hearts or reducing level rewards.
-        yyc::RValue hpMax{};
-        if(yyc::GetVar(id,0x576,&hpMax) && yyc::IsNumber(hpMax)) {
-            const auto n=yyc::ToReal(hpMax);
-            if(n>=1 && n<=20 && n==std::floor(n)) sharedHearts=float(n);
-        }
-        yyc::Free(&hpMax);
-        // A transiently unreadable field should not lower and then
-        // re-award capacity (and health) on successive refreshes.
-        if(!sharedHearts && p.hpMax<=20) sharedHearts=p.hpMax;
+    const int id=int(GetBuiltinReal(p1,yyc::va::YYVar_id));
+    const auto number=[&](int slot) {
+        yyc::RValue v{};
+        const double n=yyc::GetVar(id,slot,&v) && yyc::IsNumber(v)?yyc::ToReal(v):-1;
+        yyc::Free(&v);
+        return n;
+    };
+    g.perks.nativeSpeed=number(0x63A);
+    float hp,energy;
+    if(mode) {
+        const auto level=number(0x603),xp=number(0x90E);
+        if(level>=1 && level<=10000) p.level=int(level);
+        if(xp>=0 && xp<=10000000) p.xp=int(xp);
+        hp=couch_perks::Capacity(number(0x576),p.hpMax,3,1,20);
+        energy=couch_perks::Capacity(number(0x1E2),p.energyMax,72,10,100000);
+    } else {
+        hp=3.f+(std::min)(7,(p.level-1)/5);
+        energy=100.f+(std::min)(100,(p.level-1)*2);
     }
-    const float hp = (std::max)(sharedHearts,3.f + (std::min)(7,(p.level-1)/5));
-    const float energy = 100.f + (std::min)(100,(p.level-1)*2);
-    if(g.statMode>=0 && g.statMode!=mode && p.hpMax>0) {
-        // Switching repeatedly between personal and shared levels must
-        // not heal an injured partner.
-        p.hp=hp*(p.hp/p.hpMax);
-    } else if (hp > p.hpMax && p.hp > 0) p.hp += hp - p.hpMax;
+    const bool switched=g.statMode>=0 && g.statMode!=mode;
+    if(p.hpMax!=hp || p.energyMax!=energy || switched) home::Dirty();
+    p.hp=couch_perks::Current(p.hp,p.hpMax,hp,switched);
+    p.energy=couch_perks::Current(p.energy,p.energyMax,energy,switched);
+    p.hpMax=hp;
+    p.energyMax=energy;
     g.statMode=mode;
-    p.hpMax = hp;
-    p.hp = std::clamp(p.hp,0.f,hp);
-    p.energyMax = energy;
-    p.energy = std::clamp(p.energy,0.f,energy);
+#ifdef COUCH_INPUT_TEST
+    if(g.frames%120==0) Log("partner upgrades boots %d evade %d aura %d max %.1f/%.1f",kit.boots,g.perks.Dodge(),kit.fairy,hp,energy);
+#endif
 }
 
 void Spend(float energy) {
@@ -316,12 +339,26 @@ void Survive(CInstance* p1, const couch_input::Pad& pad) {
     if (pad.pressed & XINPUT_GAMEPAD_DPAD_DOWN) {
         home::Notify(couch_items::Meal(p1));
     }
-    if ((g.frames % 60) == 0) Spend(g.stride != 0 && (pad.down & XINPUT_GAMEPAD_B) ? 1.f : .2f);
+    // objPlayer normally schedules its fairy alarm every 150 game
+    // seconds. The companion skips that event, so run its own timer.
+    if(p.hp>0 && g.perks.fairy && ++g.aura>=9000) {
+        g.aura=0;
+        const auto oldHP=p.hp,oldEnergy=p.energy;
+        p.hp=(std::min)(p.hpMax,p.hp+1);
+        p.energy=(std::min)(p.energyMax,p.energy+24);
+        if(p.hp!=oldHP || p.energy!=oldEnergy) home::Dirty();
+    }
     if (p.energy > 0) g.exhaust = 0;
     else if (++g.exhaust >= 300) {
         g.exhaust = 0;
+        g.starving=true;
         Hurt(0,nullptr);
-        home::Notify("hungry  down to eat");
+        g.starving=false;
+        if(p.hp>0 && p.energy<=0) {
+            p.energy=(std::min)(6.f,p.energyMax);
+            home::Dirty();
+            home::Notify("hungry  down to eat");
+        }
     }
 }
 
@@ -513,6 +550,11 @@ void Draw(CInstance* p2) {
             gui::Fill({u-1,v-1,u+1,v+1},home::Color(home::Config().color2),1.-.25*i);
         }
     }
+    if(g.exchange>0 && g.exchange<100) {
+        gui::Fill({x-36,y-34,x+36,y-20},gui::Rgb(15,26,44));
+        gui::Text(x,y-28,"swap controls",.32,gui::kWhite,gui::kAlignCenter);
+        gui::Fill({x-35,y-23,x-35+.70*g.exchange,y-21},home::Color(home::Config().color2));
+    }
     const int gold=gui::Rgb(255,210,90);
     if (p.cosmetic==1) {
         gui::Fill({x-5,y-2,x+5,y},gold);
@@ -546,11 +588,25 @@ void Hurt(int argc, yyc::RValue** args) {
     const float amount = argc && args && args[0] && yyc::IsNumber(*args[0])
                              ? static_cast<float>(yyc::ToReal(*args[0])) : 1.f;
     if (amount > 0 && std::isfinite(amount)) {
+        auto* first=g.player>0?yyc::FindInstance(g.player):nullptr;
+        if(!g.starving && first && g.perks.Dodge() && g.perks.Avoid(CallReal(first,"random",{100}))) {
+            g.invulnerable=45;
+            home::Notify("dodged");
+            return;
+        }
         const int diff=home::Config().difficulty;
         p.hp = (std::max)(0.f,p.hp-amount*(diff==0 ? .5f : diff==2 ? 1.5f : 1.f));
         if(couch_items::BagOpen(2)) home::Alert(2);
         couch_input::Vibrate(2,.6f,120);
         g.invulnerable = diff==0 ? 90 : diff==2 ? 45 : 60;
+        if(!p.hp && first && !puppet::IsActing() && !yyc::IsDeactivated(first) &&
+           int(GetBuiltinReal(first,yyc::va::YYVar_room))==g.room && couch_items::TryFairy(first)) {
+            g.invulnerable=120;
+            g.exhaust=0;
+            home::Notify("fairy saved p2");
+            Log("couch: P2 revived by bottled fairy");
+            return;
+        }
         if (!p.hp) {
             g.dodge.frames=g.revive=g.recall=0;
             puppet::SetEnemiesSeeAll(false);
@@ -567,8 +623,22 @@ void Tick(CInstance* p1) {
     const int player=int(GetBuiltinReal(p1,yyc::va::YYVar_id));
     const int world=IsPartyRoom(room) ? WorldSlot() : -1;
     const bool arriving=g.joined && (g.room!=room || g.player!=player);
-    auto pad = couch_input::Poll(couch_items::BagOpen(2) || home::SettingsOpen() ||
-                                 (g.joined && !arriving && couch_items::NativeUI(p1)),g.joined || returning.pad>=0);
+    const bool native=g.joined && !arriving && couch_items::NativeUI(p1);
+    auto pad=couch_input::Poll(couch_items::BagOpen(2) || home::SettingsOpen() || native,
+                               g.joined || returning.pad>=0,native);
+    // Both sticks must be held intentionally in open play. This exchanges
+    // who drives the two actors, leaving health, inventory and saves alone.
+    const bool safe=g.joined && !arriving && g.room==room && world==g.world &&
+        IsPartyRoom(room) && !g.rescue.failed && !P1Down() && home::Data().hp>0 &&
+        !g.recoil && !g.dodge.frames && !g.recall && !home::SettingsOpen() &&
+        !couch_items::BagOpen(1) && !couch_items::BagOpen(2) &&
+        !couch_input::SharedMenu() && !native;
+    g.exchange=couch_input::Exchange(safe);
+    if(g.exchange==100) {
+        home::Notify("controls swapped   hold both l3 to return");
+        couch_input::Vibrate(1,.4f,140);
+        couch_input::Vibrate(2,.4f,140);
+    }
     const bool start = (pad.pressed & XINPUT_GAMEPAD_START) != 0;
     if (g.joined && world>=0 && g.world>=0 && world!=g.world) {
         StopViews(p1);
@@ -804,7 +874,7 @@ void Tick(CInstance* p1) {
     if (attack) {
         g.cooldown = actor::Period() * (p.energy <= 0 ? 2 : 1);
         g.recoil = 8;
-        Spend(.5f);
+        if(const auto cost=actor::AttackEnergy();cost>0) Spend(cost);
     }
     Pose(p1,py);
     actor::Aim(p2,g.x,g.y,g.aimX,g.aimY,p.hp>0 && !dodging && !g.rescue.progress && home::Config().hud &&

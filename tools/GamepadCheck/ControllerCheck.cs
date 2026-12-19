@@ -35,10 +35,20 @@ static class Input {
 
 class Pad {
     public Input.Report State;
-    public bool Online, Seen;
+    public bool Online, Seen, Show;
     public long Change, Probe, Hold = -1;
+    // Match XInput's radial dead zones and trigger threshold used by
+    // the in-game control panels. Squaring two -32768 axes exceeds int.
+    static bool Outside(short x, short y, int radius) {
+        return (long)x*x+(long)y*y > (long)radius*radius;
+    }
+    public bool Left { get { return Outside(State.LX,State.LY,7849); } }
+    public bool Right { get { return Outside(State.RX,State.RY,8689); } }
+    public bool Active { get { return Left || Right || State.LT>30 || State.RT>30 ||
+        (State.Buttons & 0xf3ff)!=0; } }
     public void Update(bool connected, Input.Report report, long now, bool focused) {
         if (!Online || State.Packet != report.Packet) Change = now;
+        Show=connected && focused && (report.Buttons & 0xf3ff)==16 && (State.Buttons & 16)==0;
         Online = connected;
         Seen |= connected;
         State = connected ? report : new Input.Report();
@@ -56,7 +66,7 @@ class Dashboard {
     public readonly Pad[] Pads = {new Pad(),new Pad(),new Pad(),new Pad()};
     public readonly int[] Card = {-1,-1};
     public bool Missing, Preview;
-    int count;
+    int count, nextSide;
     long held;
     Graphics g;
     const int White=0xf2f6ff, Muted=0xb3c3d6, Ground=0x0d1523, Panel=0x192639, Off=0x293950;
@@ -78,6 +88,20 @@ class Dashboard {
                 break;
             }
         }
+        // A Steam Input duplicate or virtual pad can occupy one of the
+        // first two slots. Let the player inspect either extra, preserving
+        // the most recently requested panel if two pads are selected.
+        for(int i=0;i<4;i++) {
+            if(!Pads[i].Show) continue;
+            Pads[i].Show=false;
+            if(count<=2) continue;
+            if(Card[0]==i || Card[1]==i) {
+                nextSide=Card[0]==i?1:0;
+                continue;
+            }
+            Card[nextSide]=i;
+            nextSide=1-nextSide;
+        }
         return held>=1500;
     }
     void Box(int x,int y,int w,int h,int color) {
@@ -92,7 +116,7 @@ class Dashboard {
             g.DrawString(s,face,b,x,y,fmt);
         }
     }
-    void Stick(string name,int x,short h,short v,int tint) {
+    void Stick(string name,int x,short h,short v,int tint,bool active) {
         const int y=322;
         using (var b=new SolidBrush(Ink(Ground))) g.FillEllipse(b,x-75,y-75,150,150);
         using (var pen=new Pen(Ink(0x415572),2)) {
@@ -103,11 +127,11 @@ class Dashboard {
         double divisor=Math.Max(32768,Math.Sqrt((double)h*h+(double)v*v));
         float sx=x+(float)(h*60/divisor), sy=y-(float)(v*60/divisor);
         using (var b=new SolidBrush(Ink(tint))) g.FillEllipse(b,sx-14,sy-14,28,28);
-        Text(name,x,426,21,Muted,true,true);
+        Text(name+(active?" ACTIVE":" STICK"),x,426,21,active?tint:Muted,true,true);
     }
     void Trigger(string name,int x,int y,byte value,int tint) {
         Text(name,x,y,23,White,false,true);
-        Text((int)Math.Round(value*100.0/255)+"%",x+105,y,22,tint,true,true);
+        Text((int)Math.Round(value*100.0/255)+"%",x+105,y,22,value>30?tint:Muted,true,true);
         Box(x,y+21,144,11,Off);
         Box(x,y+21,(int)Math.Round(value*144.0/255),11,tint);
     }
@@ -128,8 +152,8 @@ class Dashboard {
             return;
         }
         var r=p.State;
-        Stick("LEFT STICK",x+137,r.LX,r.LY,tint);
-        Stick("RIGHT STICK",x+523,r.RX,r.RY,tint);
+        Stick("LEFT",x+137,r.LX,r.LY,tint,p.Left);
+        Stick("RIGHT",x+523,r.RX,r.RY,tint,p.Right);
         Trigger("LT",x+258,279,r.LT,tint);
         Trigger("RT",x+258,355,r.RT,tint);
         for(int k=0;k<Names.Length;k++) {
@@ -150,8 +174,8 @@ class Dashboard {
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
         Text("Controller check",46,53,43,White,false,true);
-        string info=count>2?"Extra slots detected. Disconnect unused pads or check for duplicate input.":
-                    "Move one controller at a time. Only its panel should respond.";
+        string info=count>2?"Tap Start on each pad you want to see. Look for duplicate responses below.":
+                    "Move one pad at a time. Both sticks should stop showing ACTIVE when released.";
         Text(info,48,105,24,Muted);
         Text(Preview?"SIMULATED":count+" / 4 CONNECTED",1248,56,25,count>2?Gold:Mint,true,true);
         DrawCard(0,now); DrawCard(1,now);
@@ -159,7 +183,8 @@ class Dashboard {
             bool extra=Pads[i].Online && Card[0]!=i && Card[1]!=i;
             int x=48+i*340;
             Text("Slot "+i,x,680,23,Muted,false,true);
-            Text((extra?"Extra / ":"")+Pads[i].Status(now),x+92,680,23,extra?Gold:White);
+            bool active=Pads[i].Active;
+            Text((extra?"Extra / ":"")+(active?"Active":Pads[i].Status(now)),x+92,680,23,extra?Gold:active?Mint:White);
         }
         Box(48,718,1344,2,Off);
         if (held>0) Box(48,714,(int)Math.Min(1344,1344*held/1500),6,Mint);
@@ -227,7 +252,27 @@ class ControllerCheck : Form {
         d.Pads[2].Update(true,b,400,true);
         if(d.Arrange(1899) || !d.Arrange(1900)) return 5;
         d.Pads[2].Update(true,b,1901,false);
-        return d.Arrange(3500) ? 6 : 0;
+        if(d.Arrange(3500)) return 6;
+        var q=new Input.Report { Packet=10, LX=7849, RY=-8689, LT=30, RT=30, Buttons=0x0c00 };
+        d.Pads[1].Update(true,q,3600,true);
+        if(d.Pads[1].Active) return 7;
+        q.LX++; q.RY--;
+        d.Pads[1].Update(true,q,3700,true);
+        if(!d.Pads[1].Left || !d.Pads[1].Right || !d.Pads[1].Active) return 8;
+        q.LX=q.LY=short.MinValue;
+        d.Pads[1].Update(true,q,3800,true);
+        if(!d.Pads[1].Left) return 9;
+        q=new Input.Report { Packet=11, RT=31 };
+        d.Pads[1].Update(true,q,3900,true);
+        if(!d.Pads[1].Active) return 10;
+        q=new Input.Report { Packet=12, Buttons=16 };
+        d.Pads[1].Update(true,q,4000,true);
+        d.Pads[3].Update(true,q,4000,true);
+        if(d.Arrange(4000) || d.Card[0]!=1 || d.Card[1]!=3) return 11;
+        q.Buttons=48;
+        d.Pads[0].Update(true,q,4100,true);
+        if(d.Arrange(4100) || d.Card[0]!=1 || d.Card[1]!=3) return 12;
+        return d.Arrange(5600) ? 0 : 13;
     }
     [STAThread] static int Main(string[] args) {
         if(args.Length!=0) return args[0]=="--self-test"?Test():7;

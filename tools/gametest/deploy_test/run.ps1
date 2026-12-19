@@ -46,7 +46,7 @@ try {
     $null = [IO.Directory]::CreateDirectory($sandbox)
     $made = $true
     $libraries = Join-Path $sandbox 's'
-    $other = Join-Path $sandbox 'lib [b]'
+    $other = Join-Path $sandbox ('lib [b]' + [char]0x0141 + [char]0x6771)
     $mod = Join-Path $sandbox 'mod [3]'
     $game = Join-Path $other 'steamapps\common\Forager'
     $null = [IO.Directory]::CreateDirectory((Join-Path $libraries 'steamapps'))
@@ -54,7 +54,7 @@ try {
     $null = [IO.Directory]::CreateDirectory($game)
     $bridge = Join-Path $sandbox 'catch_error.dll'
     $marker = Join-Path $mod 'installed.sha256'
-    $backup = Join-Path $mod 'Forager-Couch-0.7.0.rollback'
+    $backup = Join-Path $mod 'Forager-Couch-0.8.0.rollback'
     $installed = Join-Path $game 'version.dll'
     $manifest = Join-Path $other 'steamapps\appmanifest_751780.acf'
     $acf = '"appid" "751780" "installdir" "Forager" "buildid" "6160665"'
@@ -62,8 +62,11 @@ try {
     $data = Join-Path $game 'data.win'
     $dll = Join-Path $mod 'native\build\version.dll'
     $production = 'fixture couch hooks %s GetFileVersionInfoByHandle'
-    $prior = 'fixture old'
-    Write-Fixture (Join-Path $libraries 'steamapps\libraryfolders.vdf') ('"path" "' + $other.Replace('\','\\') + '"')
+    $prior = 'fixture old couch hooks %s GetFileVersionInfoByHandle'
+    $libraryFile = Join-Path $libraries 'steamapps\libraryfolders.vdf'
+    $offline = Join-Path $sandbox 'unavailable'
+    $paths = foreach($entry in $offline,$other,$other) { '"path" "' + $entry.Replace('\','\\') + '"' }
+    [IO.File]::WriteAllLines($libraryFile,[string[]]$paths,[Text.UTF8Encoding]::new($false))
     Write-Fixture $manifest $acf
     Write-Fixture $exe 'fixture executable'
     Write-Fixture $data 'fixture data'
@@ -73,6 +76,35 @@ try {
     Write-Fixture $dll $production
     $normal = Get-CouchDigest $dll
     Write-Fixture "$dll.sha256" $normal
+
+    $discovered = Find-CouchGame $libraries
+    Assert-Fixture ($discovered.Path -eq $game) 'UTF-8 library name or duplicate library path'
+    $duplicateGame = Join-Path $libraries 'steamapps\common\Forager'
+    $duplicateManifest = Join-Path $libraries 'steamapps\appmanifest_751780.acf'
+    $null = [IO.Directory]::CreateDirectory($duplicateGame)
+    Write-Fixture $duplicateManifest $acf
+    Write-Fixture (Join-Path $duplicateGame 'Forager.exe') 'fixture second executable'
+    foreach($verb in 'Install','Rollback','Uninstall') {
+        Assert-Refused $verb 'More than one Steam Forager'
+    }
+    Assert-Fixture ((Get-CouchDigest $installed) -eq $legacy) 'ambiguous discovery touched the DLL'
+    Assert-Fixture (!(Test-Path -LiteralPath $backup)) 'ambiguous discovery staged a backup'
+    Remove-Item -LiteralPath $duplicateManifest
+    Write-Output 'PASS UTF-8 library, missing and repeated paths, ambiguous installations block every operation'
+
+    Remove-Item -LiteralPath $dll
+    Assert-Refused Install 'Compiled mod missing'
+    Write-Fixture $dll $production
+    Remove-Item -LiteralPath "$dll.sha256"
+    Assert-Refused Install 'checksum missing'
+    Write-Fixture $dll $prior
+    Write-Fixture "$dll.sha256" $legacy
+    Assert-Refused Install 'packaged DLL is still 0.8.0'
+    Assert-Fixture ((Get-CouchDigest $installed) -eq $legacy) 'incomplete package changed installed DLL'
+    Assert-Fixture (!(Test-Path -LiteralPath $marker)) 'invalid package produced a receipt'
+    Write-Fixture $dll $production
+    Write-Fixture "$dll.sha256" $normal
+    Write-Output 'PASS missing binary or checksum and previous release in the new package rejected'
 
     Invoke-Fixture
     Assert-Installed $normal
@@ -89,7 +121,7 @@ try {
     Assert-Installed $normal
     Write-Output 'PASS idempotent install, repaired receipt, verified rollback and repeat upgrade'
     Write-Fixture $backup 'unknown backup'
-    Assert-Refused Rollback 'verified 0.7.0 backup'
+    Assert-Refused Rollback 'verified 0.8.0 backup'
     Assert-Installed $normal
     Write-Fixture $installed $prior
     Assert-Refused Install 'unexpected backup'
@@ -174,6 +206,17 @@ try {
     Assert-Fixture ((Get-CouchDigest $data) -eq $script:fixtureHashes.Data) 'data changed'
     Assert-Fixture (!(Get-ChildItem -LiteralPath $sandbox -Filter '*.tmp' -Recurse -Force)) 'temporary file left behind'
     Write-Output 'PASS clean install and removal with missing receipt, changed game build and preserved backup'
+    Write-Fixture $marker 'foreign receipt'
+    Assert-Refused Uninstall 'Unknown installation receipt'
+    Assert-Fixture (([IO.File]::ReadAllText($marker)) -eq 'foreign receipt') 'unknown receipt removed'
+    foreach($recognised in $normal,$legacy) {
+        Write-Fixture $marker $recognised
+        Invoke-Fixture Uninstall
+        Assert-Installed ''
+    }
+    Assert-Fixture ((Get-CouchDigest $backup) -eq $legacy) 'orphan receipt removal touched backup'
+    Assert-Fixture (!(Get-ChildItem -LiteralPath $sandbox -Filter '*.tmp' -Recurse -Force)) 'temporary receipt left behind'
+    Write-Output 'PASS uninstall only clears recognised orphan receipts and leaves rollback copy intact'
 } finally {
     try {
         if($made) {

@@ -2,7 +2,7 @@
 
 # Your first island together
 
-The first six screenshots show a Classic world in **0.7.0**. We continued the same save in **0.8.0** and [bought our second island](#from-one-skill-point-to-a-new-island). These are Steam screenshots taken while playing with two virtual Xbox controllers. Select a picture to see it full size.
+The first six screenshots show a Classic world in **0.7.0**. We continued the same save in **0.8.0** and [bought our second island](#from-one-skill-point-to-a-new-island). In **1.0.0** we returned to the same island to [share the berries](#one-berry-one-player). These are Steam screenshots taken while playing with two virtual Xbox controllers. Select a picture to see it full size.
 
 ## 1　Bring a friend
 
@@ -69,5 +69,25 @@ We saved, loaded the island solo and pressed **Start** on the second pad. The co
 We also disconnected pad 2 with the build panel open, reconnected it and pressed **Start**. Here we are together again on the eastern island.
 
 [![Both players back together by the obelisk on a single shared screen](screenshots/reunited.jpg)](screenshots/reunited.jpg)
+
+## One berry, one player
+
+On each controller press **D-pad Up**, click the **left stick** and press **D-pad Left** to see Supplies. Both panels show the same six berries under **Total**. **Mine** shows two for P1 and four for P2.
+
+| Before | P2 taps LT |
+| :--- | :--- |
+| [![P1 at 49 energy, P2 at 24 with four berries](screenshots/supplies.jpg)](screenshots/supplies.jpg) | [![P1 still at 49 energy, P2 at 29 with three berries](screenshots/meal.jpg)](screenshots/meal.jpg) |
+
+P2 gained five energy and spent one berry. P1 kept both berries and stayed at 49 energy. Berries restore energy, so the missing heart on the right is still empty.
+
+You can both eat from the same stack at once. In the next test we repeated the first bite and then held both triggers. The game used two berries and each of us gained another five energy. Only one player can eat the last serving.
+
+[![Both panels say Ate food, with 54 energy for P1 and 34 for P2](screenshots/together.jpg)](screenshots/together.jpg)
+
+## Back on the island
+
+After mining together we saved, loaded the island and brought P2 back with **Start**. Press **D-pad Up** and use your left stick to inspect a stack. P1 has 24 of the 50 stone. P2 has 19 of the 36 iron ore. The numbers at the bottom of each pack show who owns what.
+
+[![After reloading, both players check their shares of the new resources](screenshots/reload.jpg)](screenshots/reload.jpg)
 
 **Taking a break?** On controller 2 hold **View** and press **Start** to leave. Press **Start** to rejoin. Save and exit through Forager as usual.

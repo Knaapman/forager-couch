@@ -2,6 +2,7 @@
 #include "yyc.h"
 #include "couch.h"
 #include "couch_input.h"
+#include "couch_items.h"
 #include "couch_place.h"
 #include "couch_land.h"
 #include "puppet.h"
@@ -20,7 +21,12 @@ struct Stack { int id=-4, amount=0; };
 std::array<Stack,40> grid;
 bool available=true, rejectRemoval=false;
 double hostHp=3,hostMax=3,hostEnergy=100,hostLimit=100;
+double mealHp=1,mealEnergy=30;
+int mealXp=0;
+bool invalidMeal=false;
+bool nestedFairy=false;
 bool namedEnergy=true;
+bool directEnergy=false;
 int selected=0;
 int points=2,skillCount=64,purchases=0;
 int skillCalls=0,skillOwner=0;
@@ -31,6 +37,7 @@ int height=2, dirty=0, callbacks=0, labels=0, debits=0;
 double firstX=0, firstY=0;
 std::string notice;
 double stationX=0;
+bool crowded=false;
 int job=-4, runs=0;
 int duration=0,original=0,rejectId=-1;
 int craftLimit=99;
@@ -160,6 +167,10 @@ double GetBuiltinReal(CInstance* actor,uint32_t key) {
     return actor==&furnace ? 100 : actor==fake::guest ? 43 : 42;
 }
 bool GetVar(int id,int slot,RValue* out) {
+    if(id==42 && (slot==0x1df || slot==0x1e2)) {
+        *out=Real(slot==0x1df?fake::hostEnergy:fake::hostLimit);
+        return fake::directEnergy;
+    }
     if(id==42 && (slot==0x573 || slot==0x576)) { *out=Real(slot==0x573?fake::hostHp:fake::hostMax); return true; }
     if(id==917 && slot==(fake::payoutType==125?0x146:0xf8)) {out->kind=kArray;out->i32=73;return true;}
     if(id==778 && (slot==0x8ca || slot==0x7d8)) {*out=Real(slot==0x8ca?fake::usable:!fake::usable);return true;}
@@ -190,6 +201,7 @@ bool GetVar(int id,int slot,RValue* out) {
     return true;
 }
 void SetVar(int id,int slot,RValue* v) {
+    if(id==42 && slot==0x1df) {CHECK(fake::directEnergy);fake::hostEnergy=ToReal(*v);return;}
     if(id==42 && slot==0x573) { CHECK(v->real<=fake::hostMax);fake::hostHp=v->real;return; }
     if(id==42 && slot==0x89C) {
         CHECK(v->real>=0 && v->real<4);
@@ -253,7 +265,10 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
         if(a[2]==47) return fake::requestCount?888:kNoOne;
         if(a[2]>=150 && a[2]<=152) return fake::chestKind==a[2]?777:kNoOne;
         if(a[2]>=164 && a[2]<=207) return fake::piece==a[2]?778:kNoOne;
-        if (a[2]==109 || a[2]==obj::parStructure) return 100;
+        if (a[2]==109 || a[2]==obj::parStructure) {
+            if(fake::crowded && a[0]<fake::stationX-4) return kNoOne;
+            return 100;
+        }
         CHECK(a[2]==281); return kNoOne; // no loose drops
     }
     if(name=="collision_line") {
@@ -313,6 +328,10 @@ RValue ArrayElement(RValue* array,int index) {
         RValue row{}; row.kind=kArray; row.i32=100+index; return row;
     }
     if (array->i32>=100) {
+        if(index==4 || index==5) {
+            if(fake::invalidMeal) return handle(700,kString);
+            return Real(index==4 ? fake::mealHp : fake::mealEnergy);
+        }
         if (index==1 && array->i32<=101) return handle(700+array->i32-100,kString);
         if (index==6) { RValue r{}; r.kind=kArray; r.i32=array->i32==104?3:4; return r; }
         return Real(-1);
@@ -403,9 +422,10 @@ RValue* __cdecl Count(CInstance*,CInstance*,RValue* result,int argc,RValue** arg
     *result=Real(total);
     return result;
 }
-RValue* __cdecl Remove(CInstance*,CInstance*,RValue* result,int argc,RValue** args) {
+RValue* __cdecl Remove(CInstance* first,CInstance*,RValue* result,int argc,RValue** args) {
     CHECK(argc==1 || argc==2);
     ++fake::debits;
+    if(fake::nestedFairy) CHECK(!coop::couch_items::TryFairy(first));
     for (auto& cell:fake::grid) {
         if (cell.id!=args[0]->real || cell.amount<1) continue;
         if (!fake::rejectRemoval && fake::rejectId!=cell.id) cell.amount-=argc==1?1:int(args[1]->real);
@@ -426,7 +446,13 @@ RValue* __cdecl MenuState(CInstance*,CInstance*,RValue* result,int argc,RValue**
 template<> EventFn At<EventFn>(uint32_t) {
     CHECK(false); return nullptr; // fixture never spawns drops
 }
+RValue* __cdecl MealAward(CInstance* first,CInstance* other,RValue* result,int argc,RValue** args) {
+    CHECK(first==fake::host && other==first && argc==1 && IsNumber(*args[0]));
+    fake::mealXp+=int(ToReal(*args[0]));
+    return result;
+}
 template<> ScriptFn At<ScriptFn>(uint32_t address) {
+    if (address==0x00730600) return MealAward;
     if (address==0x0070DD60) return StructureGet;
     if (address==0x00840EA0) return MaxBuild;
     if (address==0x00835040) return MenuState;
@@ -670,6 +696,7 @@ int main() {
     using fake::grid;
     yyc::CInstance first;
     TestSkillBrowser(&first);
+    fake::host=&first;
     auto& share=coop::home::Data().items;
     auto press=[&](unsigned button) {
         couch_input::Pad pad{};
@@ -1029,6 +1056,75 @@ int main() {
     CHECK(fake::debits==4 && fake::hostHp==2 && fake::hostEnergy==62 && grid[3].amount==2);
     fake::namedEnergy=true;fake::hostHp=3;fake::hostEnergy=100;
     std::puts("PASS no host meal for downed or full players, no benefits on payment failure, missing energy support is hearts only");
+
+    reset();
+    fake::mealHp=0;fake::mealEnergy=5;
+    grid[3]={54,5};share[54]=3;
+    diner.hp=1;diner.energy=100;
+    Meal(&first);CHECK(!fake::debits && diner.hp==1);
+    diner.energy=10;
+    Meal(&first);CHECK(diner.energy==15 && diner.hp==1 && share.at(54)==2);
+    fake::hostHp=2;fake::hostEnergy=20;
+    HostMeal(&first);CHECK(fake::hostEnergy==25 && fake::hostHp==2 && !fake::mealXp);
+    std::puts("PASS berry-sized effects use live rows, skip useless healing and affect only the intended player");
+    fake::tree[45]=2;
+    Meal(&first);CHECK(diner.energy==21 && diner.hp==1 && fake::mealXp==2);
+    fake::mealHp=2;fake::mealEnergy=35;
+    HostMeal(&first);CHECK(fake::hostEnergy==67 && fake::hostHp==3 && fake::mealXp==16);
+    fake::rejectRemoval=true;
+    Meal(&first);CHECK(diner.energy==21 && diner.hp==1 && fake::mealXp==16 && share.at(54)==1);
+    fake::rejectRemoval=false;
+    fake::tree[45]=0;fake::mealXp=0;
+    std::puts("PASS Gluttony applies to both private meal routes and awards team XP exactly once after payment");
+    MealEffect effect;
+    for(int id:{0,53,61,63,78,79,80,81,84,85,200}) CHECK(!Food(&first,id));
+    for(int id:{54,57,58,59,60,62,65,66,67,68,70,71,72,73,74,75,76,77,82,83}) CHECK(Food(&first,id));
+    fake::invalidMeal=true;CHECK(!Food(&first,55));
+    fake::invalidMeal=false;fake::mealEnergy=-1;CHECK(!Food(&first,55));
+    fake::mealEnergy=0;fake::mealHp=0;CHECK(!Food(&first,55));
+    fake::mealEnergy=12;fake::mealHp=1;
+    std::puts("PASS expanded provisions use validated nutrition fields and preserve special items and rare finds");
+    reset();grid={};grid[0]={31,3};share[31]=3;
+    CHECK(!Food(&first,31));fake::tree[42]=2;
+    CHECK(Food(&first,31,&effect) && effect.mineral);
+    Meal(&first);CHECK(!fake::debits);
+    inventory(2,up);inventory(2,toolsButton);inventory(2,left);
+    inventory(2,confirm);CHECK(!fake::debits);
+    inventory(2,couch_input::kLT);CHECK(!fake::debits);
+    grid[0].amount=2;inventory(2,couch_input::kLT);CHECK(!fake::debits);
+    inventory(2,couch_input::kLT);CHECK(!fake::debits);
+    inventory(2,couch_input::kLT);CHECK(fake::debits==1 && share.at(31)==1 && grid[0].amount==1);
+    fake::tree[42]=0;
+    std::puts("PASS Calciverous requires both a valid game effect and two deliberate LT presses on unchanged stock");
+    reset();grid[3]={63,2};fake::mealEnergy=90;fake::mealHp=3;
+    diner.hp=0;diner.energy=15;
+    CHECK(!TryFairy(&first) && !fake::debits);
+    share[63]=2;fake::rejectRemoval=true;
+    CHECK(!TryFairy(&first) && diner.hp==0 && share.at(63)==2);
+    fake::rejectRemoval=false;fake::nestedFairy=true;
+    CHECK(TryFairy(&first) && diner.hp==3 && diner.energy==100 && share.at(63)==1);
+    CHECK(!TryFairy(&first) && grid[3].amount==1 && fake::debits==2);
+    fake::nestedFairy=false;
+    std::puts("PASS a fatal P2 hit uses exactly one owned bottled fairy, guarding recursive and failed payments");
+    diner.hp=0;diner.energy=0;share.clear();coop::home::Config().bags=0;
+    CHECK(TryFairy(&first) && diner.hp==3 && diner.energy==90 && grid[3].amount==0 && !fake::mealXp);
+    CHECK(!TryFairy(nullptr));
+    diner.energy=100;fake::mealEnergy=30;fake::mealHp=1;fake::hostHp=3;fake::hostEnergy=100;
+    std::puts("PASS the shared inventory fairy restores a downed partner without creating inventory or XP");
+    reset();grid[5]={54,2};grid[6]={82,1};
+    fake::namedEnergy=false;fake::directEnergy=true;fake::hostEnergy=31;fake::hostLimit=50;
+    HostMeal(&first);CHECK(fake::hostEnergy==50 && fake::debits==1 && grid[5].amount==1);
+    fake::namedEnergy=true;fake::directEnergy=false;fake::hostEnergy=fake::hostLimit=100;
+    diner.hp=1;diner.energy=99;share[54]=share[82]=1;
+    Meal(&first);CHECK(diner.energy==100 && diner.hp==2 && !share.count(82) && share[54]==1);
+    std::puts("PASS direct energy fields cap at native maximum and emergency meals prioritize heart restoration");
+    grid[6].amount=2;diner.hp=3;
+    inventory(2,up);inventory(2,toolsButton);inventory(2,left);
+    couch_input::Pad mealPad{};mealPad.connected=true;mealPad.y=.8f;
+    BagStep(&first,mealPad,0,2);CHECK(BookmarkBag(2).supply==82);
+    BagStep(&first,mealPad,0,2);CHECK(BookmarkBag(2).supply==82);
+    mealPad.y=-.8f;BagStep(&first,mealPad,0,2);CHECK(BookmarkBag(2).supply==54 && fake::debits==2);
+    std::puts("PASS supplies use the left stick for navigation without repeating transfers or meals");
 
     reset();
     inventory(1,up); inventory(2,up);
@@ -1631,6 +1727,19 @@ int main() {
         fake::chestKind=0;
     }
     std::puts("PASS three treasure events, blocked, unloaded, airborne and already opened chest guards");
+    begin();fake::stationX=128;fake::chestKind=150;fake::usable=true;
+    frame(0,confirm);CHECK(!Confirmation().empty());
+    auto chord=report(confirm);chord.down|=give;
+    HostStep(&first);CHECK(Tick(&first,&second,chord));
+    CHECK(Confirmation().empty() && !fake::menu && !fake::shared && fake::usable);
+    fake::chestKind=0;
+    std::puts("PASS a new chest press during a held attack cancels the offer instead of spending a key");
+    begin();fake::stationX=second.x+24;fake::crowded=true;fake::blocker=222;
+    frame(0,confirm);CHECK(!craft::Active(2) && !fake::menu);
+    fake::blocker=-4;frame(0,confirm);
+    CHECK(craft::Active(2) && !fake::shared && !fake::debits);
+    fake::crowded=false;
+    std::puts("PASS ordinary P2 interaction finds an adjacent station among clutter and still respects walls");
     begin();
     share[0]=6;
     frame(up,confirm);

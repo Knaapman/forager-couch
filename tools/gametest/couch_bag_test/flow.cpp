@@ -69,7 +69,7 @@ bool Frame(unsigned a=0, unsigned b=0,int dx1=0,int dx2=0,int view=2){
     // The test runner only models Forager's B toggle and tab edges.
     if(edge & XINPUT_GAMEPAD_B) {fake::menu=!fake::menu;++bTaps;}
     if(edge & XINPUT_GAMEPAD_RIGHT_SHOULDER) ++tabs;
-    auto pad=Poll(BagOpen(2) || home::SettingsOpen() || NativeUI(fake::host));
+    auto pad=Poll(BagOpen(2) || home::SettingsOpen() || NativeUI(fake::host),true,NativeUI(fake::host));
     bool handled=home::Handle(fake::host,pad);
     if(handled) {
         if(!home::Testing() && !NativeUI(fake::host)) HostStep(fake::host);
@@ -390,12 +390,21 @@ int main(){
     Frame(Up,Up);Frame();
     CHECK(gui::Has("3 / 5") && gui::Has("2 / 5",true));
     Frame(kLT,kLT);Frame(kLT,kLT);Frame();
-    CHECK(fake::grid[19].amount==4 && fake::hostHp==3 && fake::hostEnergy==93);
-    CHECK(home::Data().hp==1 && home::Data().energy==35 && gui::Has("stock changed",true));
-    Frame(0,kLT);Frame();
+    CHECK(fake::hostHp==3 && fake::hostEnergy==93);
     CHECK(fake::grid[19].amount==3 && home::Data().hp==2 && home::Data().energy==65);
     CHECK(gui::Has("2 / 3") && gui::Has("1 / 3",true) && !fake::menu);
-    std::puts("PASS two pads on the same food stack, held triggers do not repeat and stale selection needs fresh confirmation");
+    std::puts("PASS two pads eat their own serving on one frame and held triggers do not repeat");
+    home::Data().items.erase(54);
+    Frame(0,kLT);Frame();
+    CHECK(gui::Has("stock changed",true) && fake::grid[19].amount==3 && home::Data().energy==65);
+    std::puts("PASS a changed personal share still cancels the meal");
+    home::Config().bags=0;
+    fake::grid[19].amount=1;fake::hostEnergy=40;Frame();
+    Frame(kLT,kLT);Frame();
+    CHECK(fake::grid[19].amount==0 && fake::hostEnergy==70 && home::Data().energy==65);
+    CHECK(fake::grid[20].amount==200);
+    home::Config().bags=1;fake::grid[19]={54,3};home::Data().items[54]=1;Frame();
+    std::puts("PASS two pads on the last shared berry pay once, heal once and leave the next row alone");
     Frame(B,B);Frame();
     CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true));
     std::puts("PASS real report format and two supply panels, live stock and independent navigation");

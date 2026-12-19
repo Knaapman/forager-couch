@@ -1,21 +1,25 @@
-# Forager Couch 0.8.0 • Quick start
+# Forager Couch 1.0.0 • Quick start
 
-**Install or upgrade from 0.7.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 0.7.0 mod. These scripts leave your saves in place.
+**Install or upgrade from 0.8.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 0.8.0 mod. These scripts leave your saves in place.
 
-**Already playing on 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. For 0.6.0 or earlier, remove the old mod with its own uninstaller before installing 0.8.0. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
+**Already playing on 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. For 0.7.0 or earlier, use that version’s uninstaller before installing 1.0.0. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
 
 ## Play with two controllers
 
-1. Turn on two XInput controllers and open **Forager** in Steam. On **Input Method**, press **Right** on the first D-pad to highlight **Controller**, then **A**. If the Play screen ignores the pad, press **Start** on the first pad once.
+1. Turn on two XInput controllers and open **Forager** in Steam. On **Input Method**, press **Right** on the first D-pad to highlight **Controller**, then **A**. On the title screen, leave the other pad idle and tap **Start** alone on the controller you want for P1.
 2. Select **Play → + → Classic** for a fresh world, or load your existing Classic co-op world.
 3. When you can walk, press **Start** on controller 2. Look for the coloured P2 character and the second set of hearts on the right. If P2 does not appear, close any menu and release both sticks before pressing Start again. If co-op was disabled, tap View on the second controller, switch co-op back on, close with B and press Start.
 4. Press **D-pad Up** on either pad. While the backpack is open, the other player can walk and harvest or open their own backpack. Press **B** to close yours. Auto view leaves space for each panel. When you are close together with both packs open, look between the two panels for both characters.
 
-**For a TV**, use Forager’s Fullscreen option on the flag tab. In a world, aim at a tree and hold **X** to harvest. P2 can also hold **RT**. If the game starts without an Input Method screen, press **Start** on the first pad at the title screen.
+**For a TV**, use Forager’s Fullscreen option on the flag tab. In a world, aim at a tree and hold **X** to harvest. P2 can also hold **RT**.
 
 ## Health, stamina and XP
 
-P1's hearts and green stamina bar are on the left. P2's are on the right, in the lower half when you choose Top and bottom. Each player takes damage and spends stamina separately. To eat, open your pack with **D-pad Up**, click the **left stick**, then press **X**. For a specific food, press **D-pad Left** in Tools and tap **LT** on the food in Supplies.
+P1's hearts and green stamina bar are on the left. P2's are on the right, in the lower half when you choose Top and bottom. By default both players share permanent upgrades to maximum hearts and stamina. Your current hearts and energy are separate. P2’s maximum can change on the first join after upgrading.
+
+**One meal feeds one player.** Eating a berry removes one from the stack and gives energy only to the eater. Food that restores hearts heals only the eater. Open your pack with **D-pad Up**, click the **left stick** for Tools, then press **X** for a quick meal. To choose a food, press **D-pad Left** in Tools, browse Supplies with **Up / Down**, then tap **LT**. The preview shows what that food restores.
+
+**Using Forager’s Items menu?** Open it with **D-pad Up → Y**. Check the P1 or P2 control indicator before using food. The player in control eats it. The original toolbar always acts for P1. For a P2 meal while P1 keeps playing, use Supplies.
 
 **TEAM XP** is the shared level bar. Both players help unlock skills. By default P2 follows that level, including when joining a world in progress. The Team XP label makes room for Forager’s skill point notice whenever a point is waiting.
 
@@ -27,7 +31,7 @@ P1's hearts and green stamina bar are on the left. P2's are on the right, in the
 | **50% more effort** | 2/3 of normal | About 33% faster together |
 | **Normal** | Full XP | Twice as fast together |
 
-For example, two awards worth 90 XP each give the team 100 XP at the default pace, before any bonuses. Forager rounds individual gains, so totals can vary slightly.
+For example, two awards worth 90 XP each give the team 100 XP at the default pace, before any bonuses. The mod carries fractions between awards at the same pace, so you might see a small award on the next gain.
 
 For an extra **cyan P2 bar**, tap **View** on P2. From the first setting press **RB**, then **D-pad Down** once to reach **P2 level**. Switch **Shared** to **Personal** with D-pad Right and press **B** to save. P2 earns 1 personal XP per damaging hit or 3 for the finishing blow. Each level takes 10 times the current level in XP, up to level 100. Personal levels affect P2's maximum hearts and stamina. Skill points and world unlocks still belong to both of you.
 
@@ -57,11 +61,15 @@ Your personal panels keep the world running. Choose a safe spot. The other playe
 
 ## Tools and requests
 
-Click the **left stick** in your pack. Use Up or Down to select a tool and **A** to equip it. P1 uses the existing toolbar. P2 selects the strongest owned pickaxe, sword or bow in that class. Either player can press **X** here to eat when hurt or hungry. The arrow count shows your allocated share. P1 can draw on the combined inventory in the native game.
+Click the **left stick** in your pack. Use Up or Down to select a tool and **A** to equip it. P1 uses the existing toolbar. P2 chooses a pickaxe, sword, bow or shovel. The best unlocked tier in that class is selected. The arrow count shows your share. P2 needs arrows unless the team has the Quiver.
+
+**Dig as P2.** In the overworld use **LB / RB** to cycle to a shovel. Stand on a patch of dirt and press **X** or **RT**. Digging centres on the tile beneath P2. The outline shows the target, but some tiles cannot be dug. Choose Controller input and leave rods and other special tools to P1.
 
 Press **Right** on the tools page to check item requests from NPCs you have spoken to on loaded islands. The list shows the combined backpack quantity. Browse with LB or RB. Press A to mark an island and B to go back. To talk as P2, press B until all panels are closed. Stand still close to the NPC and aim with the right stick. Tap **A**, read the prompt, then tap **A** again within 2.4 seconds. The game handles dialogue, any item payment and rewards. If the requirement changes, read the new prompt first. Let P1 handle unusual requests.
 
-Press **Left** on the tools page to see **Supplies**. Either player can tap **LT** to eat the highlighted food from their share. With separate shares, X gives one item to the other player and RT splits the stack. P1 can also press A to send one. On P2, press A to eat the highlighted food from your share. B returns to Tools. The quick meal button in the world uses basic foods only.
+Press **Left** on the tools page to see **Supplies**. Either player can tap **LT** to eat the highlighted food from their share. With separate shares, X gives one item to the other player and RT splits the stack. P1 can also press A to send one. On P2, press A to eat the highlighted food from your share. B returns to Tools. Quick meals use basic foods. With Calciverous, press **LT twice** on the same mineral in Supplies to eat one. Check the highlighted item carefully before spending a gem. Gluttony adds energy and team XP to eligible meals. Some rare foods and potions are unavailable for P2.
+
+P2 benefits from shared boots, gloves, Evasion, shield, Wings and Fairy Aura. A bottled fairy in P2’s share can automatically save P2 on defeat. It is not a selectable meal.
 
 Click the **right stick** in the pack to open controller help. Use LB and RB to switch between the four pages covering your controls, backpack, building and crafting.
 
@@ -109,16 +117,16 @@ After the full menu closes, leave the other pad neutral for a moment to return t
 |---|---|
 | Left stick / right stick | Move / aim. Gold shows a potential target. Red warns of a blocked bow shot or a teammate in the line of fire with friendly fire on. |
 | Hold B | Run |
-| X or RT | Harvest or attack |
-| LB or RB | Cycle unlocked pickaxe, sword or bow. Bows need arrows. |
+| X or RT | Harvest, attack or dig |
+| LB or RB | Cycle unlocked pickaxe, sword, bow or shovel. |
 | A | Use a station or puzzle. For a supported crafting station, try Y inside the private recipe panel to open the full menu. |
 | A, then A again | Read the NPC or treasure prompt before agreeing. The game can use a key or quest items. |
 | LT + X | Release B, hold LT and tap X to dodge in your movement or aim direction. Costs four energy. |
-| D-pad Down | Eat from your share when low on energy. Take food into your share if needed. |
+| D-pad Down | Eat a quick meal from your share when hurt or hungry. |
 | D-pad Left | Controls |
 | Click right stick | Cycle Auto, Shared, Side by side and Top and bottom |
 | LT + B | Regroup near P1 |
-| Click left stick | Borrow or return P1’s controls. Click again if P1 seems stuck. |
+| Tap left stick | With the pack closed, borrow or return P1’s controls. |
 | Tap View / Back | Co-op settings. Use LB or RB to change page, arrows to adjust and A or B to save. |
 | Hold View / Back and press Start | Leave co-op. Press Start to join again. |
 
@@ -133,9 +141,15 @@ P2 can aim at supported objects such as the tower bookcase, the Druid Tree wardr
 - **Separated** — P2 can hold **LT + B** for 90 steps to regroup. Release it and start the rescue separately. The timer keeps running.
 - **No rescue timer** — A room transition, shared screen or recent rescue can send a fatal hit straight to Forager. If time runs out or both fall, the game handles P1’s death. Revive P2 after P1 returns.
 
+## Trade roles without passing the controllers
+
+- **Swap controls.** Close all menus and return any borrowed controls. With both characters standing, release all buttons, triggers and sticks. Both players click and hold their left stick buttons (L3) for **1.2 seconds** without tilting. Wait for **Controls swapped**. Release and repeat to switch back. Health, item shares and tool selections stay with the characters.
+- **Borrow P1 briefly.** P2 taps and releases L3 alone to take over P1’s controls. Tap again to hand them back. This lets you handle a shared screen or a P1-only action. In a backpack, L3 opens Tools instead.
+- **Keep a preferred layout.** A temporary swap ends on disconnect, leaving co-op, returning to the title or changing your preference. For a saved swap use P2’s **View → second page → Controllers**. This applies only while joined.
+
 ## If one controller is missing
 
 - In a world, tap **View** on P2 and press **X**. Move one stick at a time. Each pad should affect only its own panel. A requests a short vibration. P2 presses B twice to return. The world stays live.
 - Before launching the game you can also open **tools\GamepadCheck\ControllerCheck.exe**. This optional checker runs without Steam. Hold View + Start for 1.5 seconds to close it. It reports Windows XInput slots, which Steam Input may map differently.
-- If the pads are reversed, use P2’s View menu, second page, **Controllers**. A swap applies only once P2 joins. Solo play stays on your original pad. If Windows shows an extra idle controller, try pressing Start again on the desired P2 pad after half a second. After switching windows, release both sticks, buttons and triggers once.
+- If P2 disconnects, reconnect, release the sticks and tap **Start** to rejoin. At the title screen, tap **Start** alone on your preferred P1 pad while the other pad is idle. If Windows shows an extra idle controller, try pressing Start again on the desired P2 pad after half a second. After switching windows, release both sticks, buttons and triggers once.
 - For solo play, leave P2 unjoined. To remove the mod, close Forager and run **Uninstall.cmd** in the folder used to install it. Live checks used two virtual Xbox controllers. See the [build guide](COUCH.md) and [test results](TESTS.md) for what still needs a physical test.

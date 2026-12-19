@@ -13,12 +13,14 @@ couch_backup.cpp
 couch_bag.cpp
 couch_build.cpp
 couch_craft.cpp
+couch_dig.cpp
 couch_home.cpp
 couch_input.cpp
 couch_items.cpp
 couch_land.cpp
 couch_learn.cpp
 couch_language.cpp
+couch_meals.cpp
 couch_place.cpp
 couch_save.cpp
 couch_views.cpp

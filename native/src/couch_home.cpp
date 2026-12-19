@@ -378,12 +378,35 @@ void Draw(yyc::CInstance* world,int view) {
     else if(native) ui.guestTransition=0;
     if(borrowed || native) {
         MenuPlayers(host,(std::min)({w/1280.,h/720.,1.45}),borrowed,native);
+        // A meal is paid by the player who controls Items. Leave the
+        // native buttons and inventory grid clear, even on a narrow TV.
+        const auto& note=ui.toast[borrowed?1:0];
+        if(native && note.end>now && !note.text.empty()) {
+            using namespace couch::margin;
+            const double scale=(std::min)({w/1280.,h/720.,1.45});
+            const int tint=note.important?colors[4]:Color(borrowed?c.color2:c.color1);
+            std::string words=Translate(note.text);
+            // Up to four lines in the empty strip above the owner badge.
+            if(words.size()<=29) {
+                gui::Fill({left*scale,131*scale,right*scale,235*scale},navy,.94);
+                for(int line=0;line<4 && !words.empty();++line) {
+                    auto end=words.size()>7 && line<3 ? words.rfind(' ',7):std::string::npos;
+                    if(end==std::string::npos && line<3) end=words.find(' ',7);
+                    const auto row=words.substr(0,end);
+                    gui::Text(center*scale,(148+line*23)*scale,row,
+                         scale*(std::min)(.72,4.4/(std::max)(1.,double(row.size()))),tint,gui::kAlignCenter);
+                    if(end==std::string::npos) break;
+                    words.erase(0,end+1);
+                }
+            }
+        }
         return;
     }
     vitals::Draw(w,h,view==3 && !couch_items::BagOpen(2),partner.hp,partner.hpMax,partner.energy,
                  partner.energyMax,c.hud,Color(c.color1),Color(c.color2),couch::P1Down());
     const bool left=couch_items::BagOpen(1), right=couch_items::BagOpen(2);
-    if(c.hud && !couch::P1Down() && partner.hp>0 && !(view==3 && left)) {
+    if(c.hud && !couch::P1Down() && partner.hp>0 && !(view==3 && left) &&
+       yyc::GetBuiltinReal(world,yyc::va::YYVar_room)==yyc::kRoomGame) {
         yyc::RValue points{};
         const bool unspent=!host || !yyc::GetVar(ui.host,0x7BD,&points) ||
             !yyc::IsNumber(points) || yyc::ToReal(points)!=0;

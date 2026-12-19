@@ -4,7 +4,7 @@
 
 **One world · Two controllers · Shared progression**
 
-[**Download 0.8.0 for Windows**](https://github.com/Knaapman/forager-couch/releases/download/v0.8.0/Forager-Couch-0.8.0.zip)　·　[Photo guide](docs/PLAY.md)　·　[Controls](START.md)　·　[Release notes](https://github.com/Knaapman/forager-couch/releases/tag/v0.8.0)
+[**Download 1.0.0 for Windows**](https://github.com/Knaapman/forager-couch/releases/download/v1.0.0/Forager-Couch-1.0.0.zip)　·　[Photo guide](docs/PLAY.md)　·　[Controls](START.md)　·　[Release notes](https://github.com/Knaapman/forager-couch/releases/tag/v1.0.0)
 
 [![P1 explores the new island while P2 stays by the furnace. Each has their own hearts and stamina.](docs/screenshots/split-screen.jpg)](docs/PLAY.md)
 
@@ -14,7 +14,7 @@ Play **Steam Forager 4.1.9** together on one Windows PC and one TV. When the fir
 
 | Open your own backpack | Plan two builds at once |
 | :--- | :--- |
-| [![Both inventory panels open, wood on the left and stone on the right](docs/screenshots/two-inventories.jpg)](docs/screenshots/two-inventories.jpg) | [![P1 choosing a bridge and P2 browsing the forge](docs/screenshots/building.jpg)](docs/screenshots/building.jpg) |
+| [![Both backpacks after reloading, stone on the left and iron ore on the right](docs/screenshots/reload.jpg)](docs/screenshots/reload.jpg) | [![P1 choosing a bridge and P2 browsing the forge](docs/screenshots/building.jpg)](docs/screenshots/building.jpg) |
 | **D-pad Up** opens your backpack. Split a stack with **RT** or close your pack with **B**. | **D-pad Right** opens your build list. Press **A** to aim and **A** again to place. |
 | **Spend a point together** | **Buy land while your partner builds** |
 | [![Carpentry and Economy highlighted, with one shared skill point](docs/screenshots/team-skills.jpg)](docs/screenshots/team-skills.jpg) | [![P1 reviewing an island purchase while P2 looks at the forge](docs/screenshots/land-and-build.jpg)](docs/screenshots/land-and-build.jpg) |
@@ -27,9 +27,9 @@ Play **Steam Forager 4.1.9** together on one Windows PC and one TV. When the fir
 Requires **Steam build 6160665 on Windows** and two XInput controllers. The game must be installed separately through Steam.
 
 1. Close Forager. Back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if present.
-2. Extract **Forager-Couch-0.8.0.zip** into a new writable folder and run **Install.cmd** once. The automatic GitHub source archives require compilation.
+2. Extract **Forager-Couch-1.0.0.zip** into a new writable folder and run **Install.cmd** once. For 0.7.0 or earlier, run the old uninstaller first. The automatic GitHub source archives require compilation.
 3. Launch through Steam, choose **Controller** and start a fresh **Classic** world without other mods. Press **Start** on pad 2 to join. Use **View + Start** on pad 2 to leave.
-4. Save through the ordinary Forager menu. Keep the extracted folder for **Uninstall.cmd** and, after an eligible 0.7.0 upgrade, **Rollback.cmd**. Rollback restores the previous mod only.
+4. Save through the ordinary Forager menu. Keep the extracted folder for **Uninstall.cmd** and, after an eligible 0.8.0 upgrade, **Rollback.cmd**. Rollback restores the previous mod only.
 
 ## One skill tree, two ways to play
 
@@ -37,13 +37,21 @@ Either player can open the original skill tree with **D-pad Up → Y → LB → 
 
 Both players earn XP for the same level. While P2 is joined, **80% more effort** gives 5/9 of base XP. If both players each gather as fast as they would alone, that's roughly **11% faster together** before bonuses and rounding. For a more relaxed pace, use **View on pad 2 → Team XP pace** and choose **50% more effort** or **Normal**. Solo keeps the original rate.
 
+## Two sets of hearts, one team
+
+[![Two Supplies panels with different shares of the same berries and separate energy meters](docs/screenshots/supplies.jpg)](docs/PLAY.md#one-berry-one-player)
+
+**D-pad Up → click left stick → D-pad Left** opens Supplies. Choose a food and tap **LT** to eat one. It comes from your share and restores only your hearts or energy. A berry adds five energy at the start of the game. Your partner can keep playing. The original Items menu follows the player in control. The original toolbar belongs to P1.
+
+P2 can use the pickaxe, sword, bow and shovel. Both of you benefit from permanent upgrades by default. To trade characters without trading controllers, both players hold their left sticks down as buttons for 1.2 seconds. Repeat to swap back.
+
 ## What stays shared
 
 - Each player has hearts, stamina, their own tool selection and a backpack grid. Item shares come from one stock. You share gear unlocks, coins, land and skill points.
 - Use **LT + A** at a supported station to browse recipes. A busy station can take one follow-up batch. Stay nearby with the panel open until it starts.
-- P1 leads through doors. Both players stay in the same room. Full menus and dialogue can pause play. Steam Cloud can sync the world while P2's profile stays on this PC.
+- P1 leads through doors. Both players stay in the same room. Full menus and dialogue can pause play. Some special tools, potions and interactions still require P1. Steam Cloud can sync the world while P2's profile stays on this PC.
 
-This is an unsigned community playtest, unaffiliated with the game's creators. Live testing used virtual Xbox controllers. Physical controllers and the full campaign still need playtesting.
+This is an unsigned community mod, unaffiliated with the game's creators. Live testing used virtual Xbox controllers. Physical controllers and the full campaign still need playtesting.
 
 [TV guide in the ZIP](Quick%20start.html) · [Controller guide](START.md) · [Install, remove and build](COUCH.md) · [Partner recovery](tools/gametest/couch_save_test/README.md) · [Test results and limits](TESTS.md)
 

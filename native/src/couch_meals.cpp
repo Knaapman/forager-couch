@@ -1,0 +1,104 @@
+#include "couch_meals.h"
+#include "couch.h"
+#include "couch_home.h"
+#include "couch_items.h"
+#include "puppet.h"
+#include "log.h"
+#include "MinHook.h"
+#include <cmath>
+#include <cstring>
+#include <intrin.h>
+
+namespace coop::couch_meals {
+namespace {
+using namespace yyc;
+constexpr uint32_t useItem=0x006B9160;
+// In the supported Steam build uiInventory.Other_13 passes itemSelected
+// as the sole argument, compares the result to 1, then reads ItemCount.
+// The toolbar and automatic fairy have different callers. Do not change
+// UseConsume: UseItem would remove a second item on a successful return.
+constexpr uint32_t inventoryReturn=0x00D5ED6C;
+ScriptFn original=nullptr;
+thread_local bool processing=false;
+enum class Outcome { Native, Blocked, Eaten };
+
+bool Supply(int id) {
+    // Food, drink, edible minerals and potions. Leave all equipment,
+    // scrolls, seeds, quest actions and permanent world upgrades alone.
+    return (id>=1 && id<=4) || id==16 || (id>=31 && id<=34) ||
+           (id>=53 && id<=83) || (id>=88 && id<=96);
+}
+Outcome Deny(int who,const std::string& reason) {
+    home::Notify(reason,who);
+    return Outcome::Blocked;
+}
+Outcome Meal(int item,bool second) {
+    const int who=second?2:1;
+    if(!second && !home::Config().bags) return Outcome::Native;
+    auto* guest=puppet::Instance(couch::kPeer);
+    auto* first=guest?couch_items::SharedCollector(guest):nullptr;
+    if(!first || IsDeactivated(first) || IsDeactivated(guest) || couch::P1Down())
+        return Deny(who,"meal unavailable");
+    // Read the live stock and share when confirming, never a highlighted
+    // row's old count. A stale allocation must not permit a second debit.
+    std::map<int,int> bag;
+    if(!couch_items::Backpack(first,bag)) return Deny(who,"bag unavailable");
+    auto amount=[item](const auto& map){
+        const auto it=map.find(item);
+        return it==map.end()?0:it->second;
+    };
+    const int total=amount(bag),share=amount(home::Data().items);
+    if(total<1 || share<0 || share>total) return Deny(who,"stock changed");
+    if(!second) {
+        if(share==total) return Deny(1,"in p2 backpack");
+        return Outcome::Native;
+    }
+    if(home::Data().hp<=0) return Deny(2,"revive p2 first");
+    if(home::Config().bags && !share) return Deny(2,"in p1 backpack");
+    if(!couch_items::Food(first,item))
+        return Deny(2,item==63?"fairy saves you on defeat":"p2 cannot use this item");
+    // SupplyAction revalidates the share, checks cost against exactly one
+    // RemoveItem, updates only P2 and awards the ordinary shared XP.
+    const auto* status=couch_items::SupplyAction(first,2,item,total,share,couch_input::kLT);
+    if(!status || std::strcmp(status,"ate food")!=0)
+        return Deny(2,status?status:"meal unavailable");
+    home::Notify("p2 ate food",2);
+    return Outcome::Eaten;
+}
+
+Outcome Attempt(int item,bool second) {
+    if(processing) return Outcome::Blocked;
+    Outcome outcome=Outcome::Blocked;
+    processing=true;
+    __try { outcome=Meal(item,second); }
+    __finally { processing=false; }
+    return outcome;
+}
+RValue* Dispatch(void* caller,CInstance* self,CInstance* other,RValue* result,int argc,RValue** args) {
+    if(caller!=At<void*>(inventoryReturn) || !couch::Active())
+        return original(self,other,result,argc,args);
+    // This call site is exclusive to Use on a selected item. Fail closed
+    // for malformed selections without changing the caller's argument.
+    const bool second=couch_input::SharedMenu();
+    const double value=argc==1 && args && args[0] && IsNumber(*args[0])?ToReal(*args[0]):-1.;
+    const int item=value>=0 && value<65536 && value==std::floor(value)?int(value):-1;
+    const auto outcome=item<0?Outcome::Blocked:!Supply(item)?Outcome::Native:Attempt(item,second);
+    if(outcome==Outcome::Native) return original(self,other,result,argc,args);
+#ifdef COUCH_INPUT_TEST
+    Log("couch: native inventory P%d item %d %s",second?2:1,item,outcome==Outcome::Eaten?"eaten":"blocked");
+#endif
+    if(result) {
+        Free(result);
+        *result=Real(outcome==Outcome::Eaten?1.:0.);
+    }
+    return result;
+}
+RValue* __cdecl Use(CInstance* self,CInstance* other,RValue* result,int argc,RValue** args) {
+    return Dispatch(_ReturnAddress(),self,other,result,argc,args);
+}
+}
+bool Install() {
+    return MH_CreateHook(At<void*>(useItem),reinterpret_cast<void*>(&Use),
+                         reinterpret_cast<void**>(&original))==MH_OK;
+}
+}

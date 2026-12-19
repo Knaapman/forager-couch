@@ -18,6 +18,13 @@ yyc::CInstance one{1,660,640,3},two{2,676,640,3},mob{3,692,640,20},rock{4,689,64
 yyc::CInstance extras[5]={{5,0,0,20},{6,0,0,20},{7,0,0,20},{8,0,0,20},{9,0,0,20}};
 int extraCount=0, removeOnHit=0;
 int combatState=0, skillCount=64, interruptHit=0;
+int ballistics=0, renewal=0;
+double wrath=0,roll=99;
+double nativePeriod=27,nativeSpeed=1.005,energyCap=72;
+bool hasFairy=false,learnedEvade=false,canExchange=false;
+int digs=0,dugWith=0;
+double overriddenBase=0;
+bool traceMode=false;
 yyc::CInstance replacement=one;
 bool replaced=false;
 int room=yyc::kRoomGame,slot=3,gear[4]={114,121,126,118};
@@ -75,6 +82,11 @@ bool GetVar(int id,int k,RValue* r){
     if(k==0x603){*r=Real(7);return true;}
     if(k==0x90e){*r=Real(42);return true;}
     if(k==0x576){CHECK(id==one.id);*r=Real(hearts);return true;}
+    if(k==0x1e2){CHECK(id==one.id);*r=Real(energyCap);return true;}
+    if(k==0x63A){CHECK(id==one.id);*r=Real(nativeSpeed);return true;}
+    if(k==0x903){CHECK(id==one.id);*r=Real(wrath);return true;}
+    if(k==0x7d){CHECK(id==one.id);*r=Real(nativePeriod);return true;}
+    if(k==0x63a){CHECK(id==one.id);*r=Real(1.005);return true;}
     CHECK(k==yyc::slot::hp && FindInstance(id));
     *r=Real(FindInstance(id)->hp);return true;
 }
@@ -88,7 +100,13 @@ bool CallBuiltin(const char* key,CInstance*,int n,RValue* array,RValue* out){
     CHECK(n==1 && std::string(key)=="array_length_1d");*out=Real(array->i32==932?skillCount:4);return true;
 }
 RValue ArrayElement(RValue* array,int i) {
-    if(array->i32==932){CHECK(i==52 && i<skillCount);return Real(combatState);}
+    if(array->i32==932){
+        CHECK(i<skillCount);
+        if(i==52)return Real(combatState);
+        if(i==40)return Real(ballistics);
+        if(i==56)return Real(renewal);
+        CHECK(i==53);return Real(learnedEvade?2:0);
+    }
     CHECK(i>=0 && i<4);return Real(gear[i]);
 }
 double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
@@ -101,7 +119,14 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
                                                (std::max)(a[0],a[2])>=barrier?91:kNoOne;
     if(n=="collision_rectangle") return barrier>0 && a[0]<=barrier && a[2]>=barrier?91:kNoOne;
     if(n=="position_meeting") return a[2]==115?bridge:barrier>0 && a[0]>=barrier;
-    if(n=="collision_circle") return target && std::abs(a[0]-mob.x)<4 ? mob.id:kNoOne;
+    if(n=="random") return roll;
+    if(n=="collision_circle") {
+        if(!traceMode) return target && std::abs(a[0]-mob.x)<4 ? mob.id:kNoOne;
+        auto touches=[&](CInstance& t){return std::hypot(a[0]-t.x,a[1]+5.-t.y)<=a[2];};
+        if(target && touches(mob)) return mob.id;
+        for(int i=0;i<extraCount;++i) if(extras[i].id>0 && touches(extras[i])) return extras[i].id;
+        return kNoOne;
+    }
     if(n=="instance_nearest") {
         if(a[2]!=23) return a[2]==80 && resource ? rock.id:kNoOne;
         auto* best=target?&mob:nullptr;
@@ -122,7 +147,28 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
 RValue* __cdecl Water(CInstance*,CInstance*,RValue* r,int,RValue**){*r=Real(water);return r;}
 RValue* __cdecl Menu(CInstance*,CInstance*,RValue* r,int,RValue**){*r=Real(menu);return r;}
 RValue* __cdecl Ouch(CInstance*,CInstance*,RValue* r,int,RValue**){--one.hp;return r;}
+RValue* __cdecl Item(CInstance* first,CInstance*,RValue* r,int argc,RValue** args){
+    CHECK(first==&one && argc==2 && args[1]->real==8);
+    // Fixture values only. Production reads the selected weapon's own
+    // item table row even if P1 has selected a different type of tool.
+    const int item=int(args[0]->real);
+    CHECK(coop::couch::SelectedTool()==item);
+    if(overriddenBase) *r=Real(overriddenBase);
+    else switch(item) {
+    case 114: *r=Real(1);break;
+    case 115: *r=Real(1.5);break;
+    case 118: *r=Real(5);break;
+    case 121: *r=Real(3);break;
+    case 126: *r=Real(2);break;
+    case 284: *r=Real(9);break;
+    case 304: *r=Real(10);break;
+    case 287: *r=Real(8);break;
+    default: CHECK(false);
+    }
+    return r;
+}
 template<> ScriptFn At<ScriptFn>(uint32_t va) {
+    if(va==0x006C5F10)return Item;
     if(va==script::WaterCollision)return Water;
     if(va==0x00835040)return Menu;
     CHECK(va==0x00727030);return Ouch;
@@ -139,7 +185,8 @@ void PerformEvent(CInstance* p,CInstance* other,int k,int number) {
 }
 }
 namespace couch_input {
-Pad Poll(bool,bool){return sim::report;}
+Pad Poll(bool,bool,bool){return sim::report;}
+int Exchange(bool allowed){sim::canExchange=allowed;return 0;}
 bool SharedMenu(){return false;}
 void SetSharedMenu(bool,bool){}
 void GuardGuestExit(){++sim::guard;}
@@ -147,6 +194,12 @@ void Vibrate(int,float,int){}
 }
 namespace coop {
 void Log(const char*,...){}
+namespace couch_dig {
+bool Use(yyc::CInstance* first,yyc::CInstance* second,int tool){
+    CHECK(first==&sim::one && second==&sim::two);
+    ++sim::digs;sim::dugWith=tool;return true;
+}
+}
 namespace session {Role CurrentRole(){return Role::kNone;}}
 namespace couch {
 void StopViews(yyc::CInstance*){++sim::stopped;}
@@ -196,6 +249,11 @@ double Call(const char*,std::initializer_list<double>){return 0;}
 }
 namespace couch_place {void AdvanceTimer(yyc::CInstance*){}}
 namespace couch_items {
+bool TryFairy(yyc::CInstance* first){
+    if(!sim::hasFairy)return false;
+    CHECK(first==&sim::one && !sim::depth);
+    sim::hasFairy=false;home::Data().hp=3;home::Data().energy=72;return true;
+}
 void Draw(yyc::CInstance*){}
 bool NativeUI(yyc::CInstance*){return sim::menu;}
 bool BagOpen(int n){return n==2 && sim::bag;}
@@ -230,13 +288,13 @@ int main(){
     target=resource=true;
     rock.x=two.x+14;rock.hp=2;mob.x=two.x+29;
     step(1,rt);CHECK(rock.hp<=0 && mob.hp==20 && hits==1 && harvested==1 && depth==0);
-    step(19,rt);CHECK(hits==1);
+    step(26,rt);CHECK(hits==1);
     p.tool=121;bag=true;step(1);
     CHECK(lastTool==121 && !g.recoil);
     bag=false;rock.hp=8;step(1,rt);
     CHECK(mob.hp==17 && rock.hp==8 && hits==2);
     puts("PASS one hit per swing, cooldown, resource hit, immediate gear changes, sword only targets enemies");
-    step(20);p.tool=126;step();
+    step(27);p.tool=126;step();
     mob.x=two.x+70;
     barrier=two.x+24;
     actor::Aim(&two,float(two.x),float(two.y),1,0,true);
@@ -409,16 +467,16 @@ int main(){
     CHECK(p.hp==8 && one.hp==2 && g.invulnerable==60);
     puts("PASS P2 enemy contact routes only live, touching attacks and suppresses duplicate damage");
     target=false;g.invulnerable=0;
-    p.energy=80;g.frames=0;
+    p.energy=70;g.frames=0;
     constexpr unsigned evade=couch_input::kLT|XINPUT_GAMEPAD_X;
     const auto startX=two.x;
     ammo=10;p.tool=126;
-    step(1,evade,1);CHECK(g.dodge.frames==9 && p.energy==76 && ammo==10 && two.x==startX+4);
+    step(1,evade,1);CHECK(g.dodge.frames==9 && p.energy==66 && ammo==10 && two.x==startX+4);
     Hurt(1,slamArgs);CHECK(p.hp==8);
     step(5,XINPUT_GAMEPAD_X,-1);CHECK(g.dodge.frames==4 && two.x>startX+16);
     step(1,XINPUT_GAMEPAD_X);Hurt(1,slamArgs);CHECK(p.hp==6);
     step(8,XINPUT_GAMEPAD_X);CHECK(!g.dodge.frames && two.x==startX+24 && ammo==10);
-    step();step(1,evade,1);CHECK(!g.dodge.frames && p.energy==76 && ammo==10);
+    step();step(1,evade,1);CHECK(!g.dodge.frames && p.energy<=66 && p.energy>65.9f && ammo==10);
     step(1);step(1,XINPUT_GAMEPAD_X);CHECK(ammo==9);
     puts("PASS LT + X evades for six steps, locks direction, costs energy once and consumes held X without firing");
     step(60);const auto wallStart=two.x;
@@ -515,4 +573,146 @@ int main(){
     CHECK(gui::caption=="p2 level 100  max" && p.xp==0);
     home::Config().progression=1;step();CHECK(p.level==7 && p.xp==42);
     puts("PASS personal level cap, max label and immediate return to the native XP source");
+
+    constexpr int hands[]={139,140,141,142,290,291,292,307};
+    constexpr int feet[]={135,136,137,138,293,294,295,308};
+    int lastPeriod=27;nativePeriod=-1;
+    for(int i=0;i<8;++i) {
+        gear[0]=114;gear[1]=hands[i];gear[2]=feet[i];gear[3]=139;
+        auto equipped=couch_tools::Read(&one,false);
+        CHECK(equipped.gloves==i+1 && equipped.boots==i+1);
+        p.tool=114;actor::Equip(&one,0);
+        CHECK(actor::Period()<lastPeriod && actor::Period()>=6);
+        lastPeriod=actor::Period();
+    }
+    gear[0]=175;gear[1]=176;gear[2]=177;gear[3]=178;
+    auto passives=couch_tools::Read(&one,false);
+    CHECK(passives.wings && passives.shield && passives.quiver && passives.fairy);
+    passives.Passive(307.5);passives.Passive(HUGE_VAL);passives.Passive(-1);
+    CHECK(!passives.gloves && !passives.boots);
+    gear[0]=114;gear[1]=121;gear[2]=126;gear[3]=-4;
+    nativePeriod=27;p.tool=114;actor::Equip(&one,0);CHECK(actor::Period()==27);
+    puts("PASS all glove and boot tiers, strongest equipped bonus only, artifacts, invalid gear and base pick cadence");
+    target=true;resource=false;extraCount=0;place(mob,16,0);
+    wrath=.25;combatState=2;strike();CHECK(mob.hp==17.75);
+    p.tool=121;actor::Equip(&one,0);strike();CHECK(mob.hp==13.5);
+    p.tool=126;actor::Equip(&one,0);strike();CHECK(mob.hp==10.25);
+    combatState=0;wrath=HUGE_VAL;strike();CHECK(mob.hp==8.25);
+    wrath=-4;strike();CHECK(mob.hp==6.25);wrath=0;
+    puts("PASS permanent spirit orb quarter damage stacks with Combat across tools and rejects invalid values");
+    gear[3]=176;ammo=0;checks=0;actor::Equip(&one,0);
+    CHECK(actor::AttackReady(&one) && !ammo && !checks);
+    gear[3]=-4;actor::Equip(&one,0);CHECK(!actor::AttackReady(&one) && checks==1);
+    gear[3]=176;actor::Equip(&one,0);CHECK(actor::AttackReady(&one) && checks==1);
+    for(int i=0;i<8;++i)actor::Step();
+    gear[3]=-4;actor::Equip(&one,0);ammo=2;
+    puts("PASS quiver fires on an empty backpack, bypasses retry and leaves arrow stock untouched");
+    traceMode=true;extraCount=2;ballistics=2;hits=0;
+    place(mob,64,0);place(extras[0],62,-17);place(extras[1],62,17);
+    CHECK(actor::AttackReady(&one));strike();
+    CHECK(hits==3 && ammo==1 && mob.hp==18 && extras[0].hp==18 && extras[1].hp==18);
+    CHECK(actor::flanks[0].frames==6 && actor::flanks[1].frames==6);
+    actor::DrawShot();
+    for(int i=0;i<6;++i)actor::Step();
+    CHECK(!actor::flanks[0].frames && !actor::flanks[1].frames);
+    place(mob,8,0);strike();CHECK(hits==4 && mob.hp==18);
+    barrier=two.x+18;place(mob,64,0);strike();CHECK(hits==4);
+    barrier=0;ballistics=1;strike();CHECK(hits==5 && mob.hp==18);
+    puts("PASS Ballistics emits three lanes per paid arrow, clips at walls and avoids hitting a wide target three times");
+    ballistics=2;interruptHit=2;strike();CHECK(menu && hits==6);
+    menu=false;interruptHit=0;ballistics=0;
+    gear[2]=287;p.tool=287;actor::Equip(&one,0);
+    place(mob,16,0);place(extras[0],36,0);place(extras[1],72,0);
+    barrier=two.x+50;strike();
+    CHECK(hits==8 && mob.hp==12 && extras[0].hp==12 && extras[1].hp==20);
+    barrier=0;gear[2]=126;p.tool=126;actor::Equip(&one,0);
+    strike();CHECK(hits==9 && mob.hp==10 && extras[0].hp==12);
+    traceMode=false;extraCount=0;
+    puts("PASS cosmic bow pierces distinct enemies up to the wall, ordinary arrows stop and native menus end the volley");
+    gear[3]=177;p.tool=114;actor::Equip(&one,0);renewal=2;
+    p.hpMax=5;p.hp=2;p.energyMax=80;p.energy=60;
+    roll=29;place(mob,15,0);mob.hp=2;strike();CHECK(p.hp==2 && p.energy==60);
+    strike();CHECK(p.hp==3 && p.energy==68);
+    roll=30;mob.hp=1;strike();CHECK(p.hp==3 && p.energy==76);
+    roll=0;mob.hp=1;strike();CHECK(p.hp==4 && p.energy==80);
+    p.energy=40;target=false;resource=true;place(rock,15,0);rock.hp=1;strike();
+    CHECK(p.hp==4 && p.energy==40);
+    renewal=1;gear[3]=-4;actor::Equip(&one,0);target=true;resource=false;mob.hp=1;strike();
+    CHECK(p.hp==4 && p.energy==40);
+    puts("PASS Renewal and Vampyr Wings only pay for enemy kills, respect caps and stop on gear removal");
+    nativePeriod=13.5;gear[0]=115;gear[3]=307;p.tool=115;actor::Equip(&one,0);
+    CHECK(actor::Period()==14 && actor::AttackEnergy()==.35f);
+    place(mob,16,0);wrath=.75;strike();CHECK(mob.hp==17.75);
+    overriddenBase=4.25;strike();CHECK(mob.hp==12.75);
+    overriddenBase=HUGE_VAL;strike();CHECK(mob.hp==10.5);
+    overriddenBase=wrath=0;
+    p.tool=121;actor::Equip(&one,0);CHECK(actor::AttackEnergy()==.25f);
+    p.tool=126;actor::Equip(&one,0);CHECK(actor::AttackEnergy()==0);
+    puts("PASS read live damage for selected weapon, quarter-point bonus, shared attack speed and action costs");
+    gear[3]=120;actor::Equip(&one,1);
+    CHECK(p.tool==120 && actor::AttackEnergy()==0 && actor::Period()>=20);
+    actor::Equip(&one,1);CHECK(p.tool==115);
+    actor::Equip(&one,-1);CHECK(p.tool==120);
+    const int lastHits=hits,lastAmmo=ammo;
+    for(int id:{120,187,188,189,190}) {
+        gear[3]=id;actor::Equip(&one,0);
+        CHECK(p.tool==id && actor::AttackReady(&one));
+        actor::Aim(&two,31,34,1,0,true);
+        CHECK(actor::preview.cx==24 && actor::preview.cy==40 && !actor::preview.target);
+        actor::DrawShot();strike();CHECK(dugWith==id);
+    }
+    room=14;strike();actor::Aim(&two,31,34,1,0,true);
+    CHECK(!actor::preview.updated && digs==5 && hits==lastHits && ammo==lastAmmo);
+    puts("PASS five shovel tiers, wraparound, controller dig cell, one ground action per strike and no dungeon or combat fallthrough");
+    Reset();live=false;room=yyc::kRoomGame;slot=3;
+    one={1,660,640,3};two={2,676,640,3};
+    p={};home::Config()={};hearts=3;energyCap=72;
+    barrier=exitX=0;target=resource=bag=menu=water=false;hostAlive=true;
+    gear[0]=114;gear[1]=gear[2]=gear[3]=-4;
+    step();step(1,start);step();
+    CHECK(Active() && live && p.hp==3 && p.hpMax==3 && p.energy==72 && p.energyMax==72);
+    p.hp=2;p.energy=42;
+    step(400);CHECK(p.energy==42 && p.hp==2 && one.hp==3 && canExchange);
+    bag=true;step(400);CHECK(p.energy==42 && p.hp==2 && !canExchange);
+    bag=false;step();CHECK(canExchange);
+    puts("PASS equal base capacities, independent wounds, idle and backpack browsing cost no stamina");
+    hearts=5;energyCap=108;Stats(&one);
+    CHECK(p.hp==4 && p.hpMax==5 && p.energy==78 && p.energyMax==108);
+    hearts=HUGE_VAL;energyCap=-1;Stats(&one);CHECK(p.hp==4 && p.energy==78);
+    hearts=5;energyCap=108;Stats(&one);CHECK(p.hp==4 && p.energy==78);
+    for(int t=0;t<20;++t){
+        home::Config().progression=0;Stats(&one);
+        home::Config().progression=1;Stats(&one);
+    }
+    CHECK(std::abs(p.energy-78)<.001 && std::abs(p.hp-4)<.001);
+    puts("PASS upgrades preserve deficits, invalid caps hold steady and repeated mode changes do not heal");
+    const auto basePos=two.x;
+    step(5,0,1);CHECK(std::abs(two.x-basePos-10)<.01);
+    const auto afterPos=two.x;
+    nativeSpeed=1.805;gear[1]=308;Stats(&one);
+    step(5,0,1);CHECK(std::abs(two.x-afterPos-18)<.01);
+    nativeSpeed=HUGE_VAL;Stats(&one);CHECK(std::abs(g.perks.Speed()-3.6)<.01);
+    barrier=two.x+5;step(4,0,1);CHECK(two.x<barrier-2.99);
+    const auto locked=p.energy;step(4,0,1);CHECK(p.energy==locked);
+    barrier=0;nativeSpeed=1.005;
+    puts("PASS matched walking speed, permanent boots, fallback, no tunneling or wall stamina loss");
+    gear[2]=178;learnedEvade=true;Stats(&one);CHECK(g.perks.Dodge()==70);
+    p.hp=3;roll=69;g.invulnerable=0;Hurt(0,nullptr);CHECK(p.hp==3 && g.invulnerable>0);
+    roll=70;g.invulnerable=0;Hurt(0,nullptr);CHECK(p.hp==2);
+    g.invulnerable=0;roll=0;p.energy=0;g.exhaust=299;Survive(&one,{});
+    CHECK(p.hp==1 && p.energy==6 && !g.starving);
+    puts("PASS passive dodge chance, exact boundary, hunger bypass and recovery");
+    gear[3]=175;p.energy=8;Stats(&one);
+    g.aura=8998;Survive(&one,{});CHECK(p.hp==1 && p.energy==8);
+    Survive(&one,{});CHECK(p.hp==2 && p.energy==32);
+    g.aura=8999;p.energy=106;p.hp=4.5;Survive(&one,{});CHECK(p.hp==5 && p.energy==108);
+    p.hp=0;g.aura=8999;Survive(&one,{});CHECK(!p.hp);
+    gear[3]=-4;Stats(&one);CHECK(!g.aura);
+    puts("PASS fairy aura timer, caps, no passive revival and removal");
+    gear[2]=gear[1]=-4;learnedEvade=false;Stats(&one);
+    p.hp=1;g.invulnerable=0;hasFairy=true;Hurt(0,nullptr);
+    CHECK(p.hp==3 && !hasFairy && g.invulnerable==120 && one.hp==3);
+    Hurt(0,nullptr);CHECK(p.hp==3);
+    p.hp=1;g.invulnerable=0;Hurt(0,nullptr);CHECK(!p.hp);
+    puts("PASS exactly one automatic fairy rescue with invulnerability followed by a normal down");
 }

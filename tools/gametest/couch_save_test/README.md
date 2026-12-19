@@ -1,12 +1,15 @@
 # Partner saves and recovery
 
-Forager stores the world. The mod stores P2's stats, location, selected weapon, personal level and item allocations in a separate text file under **%LOCALAPPDATA%\ForagerCouch\Profiles**. Steam Cloud does not sync that file. Keep the profile and matching world together. Closing Forager and copying both **%LOCALAPPDATA%\Forager** and **%LOCALAPPDATA%\ForagerCouch\Profiles** gives you a manual backup.
+Forager stores the world. The mod stores P2's stats, location, selected tool, personal level and item allocations in a separate text file under **%LOCALAPPDATA%\ForagerCouch\Profiles**. Steam Cloud does not sync that file. Keep the profile and matching world together. Closing Forager and copying both **%LOCALAPPDATA%\Forager** and **%LOCALAPPDATA%\ForagerCouch\Profiles** gives you a manual backup.
 
-## Upgrading to 0.8.0
+## Upgrading to 1.0.0
 
-- **From 0.7.0** — Matching records carry over automatically. Back up both folders, run the new **Install.cmd** with Forager closed and open the same world on the same PC and Steam account. Join with Start on controller 2. No conversion is needed. **Rollback.cmd** restores the previous mod after a supported upgrade. It leaves the latest world and P2 files in place.
-- **From 0.6.0 or earlier** — Use the old release’s uninstaller before installing 0.8.0. Older records lack a world stamp. If you want to keep those stats for the same island, follow the manual procedure below. A fresh co-op world needs no migration.
+- **From 0.8.0** — Matching records carry over automatically. Back up both folders, run the new **Install.cmd** with Forager closed and open the same world on the same PC and Steam account. Join with Start on controller 2. No conversion is needed. **Rollback.cmd** restores the previous mod after a supported upgrade. It leaves the latest world and P2 files in place.
+- **From 0.7.0** — Matching records also carry over. Use the 0.7.0 uninstaller before installing 1.0.0.
+- **From 0.6.0 or earlier** — Use the old release’s uninstaller before installing 1.0.0. Older records lack a world stamp. If you want to keep those stats for the same island, follow the manual procedure below. A fresh co-op world needs no migration.
 - **If P2 looks new** — Check the active Steam account and world slot before continuing. A replaced world or a cloud rollback can produce a different stamp even when the slot number is unchanged. Keep both records and look for the matching backup before attempting recovery.
+
+With the default Shared level setting, P2’s maximum hearts and stamina now follow the permanent upgrades in the world. The maximum can change on your first join after upgrading. A different maximum alone does not mean you have lost your partner record. Check your selected tool and item shares too.
 
 ## How the mod chooses a profile
 
@@ -29,7 +32,7 @@ After a failed final P2 save, the mod tries to store a new **Recovery\recovery-A
 Prefer restoring a matching world and partner backup. Use the helper only if you know the original and current partner files belong to the same island, Steam account and slot. The helper can check account and slot numbers but cannot establish that the island is the same.
 
 1. Back up the entire world and partner folders. Pick the older P2 record, earlier revision or recovery file. Keep its original filename.
-2. Identify the current stamped partner file for the intended world. A matching 0.7.0 or 0.8.0 file uses the same format. If none exists, join that world with P2 in 0.8.0 and save normally to create one. Close Forager and Steam. Copy that current file and the older file into separate working folders. Keep the originals intact.
+2. Identify the current stamped partner file for the intended world. Matching 0.7.0, 0.8.0 and 1.0.0 files use the same format. If none exists, join that world with P2 in 1.0.0 and save normally to create one. Close Forager and Steam. Copy that current file and the older file into separate working folders. Keep the originals intact.
 3. Create an empty output folder. Run the following in PowerShell from the package root, substituting paths to **copies** and the empty folder.
 
         powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -Previous "old\player2-111-3-12345.txt" -Current "now\player2-111-3-12345-W6789.txt" -DestinationDirectory "output"
