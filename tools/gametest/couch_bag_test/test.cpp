@@ -199,7 +199,9 @@ double GetBuiltinReal(CInstance* actor,uint32_t key) {
     CHECK(key==va::YYVar_id);
     return actor==&furnace ? 100 : actor==fake::guest ? 43 : 42;
 }
+int buffRows=0,buffMask=0,buffReads=0,buffSkip=-1;
 bool GetVar(int id,int slot,RValue* out) {
+    if(slot==0xD2 && id==42) {out->kind=kArray;out->i32=902;return buffRows!=0;}
     if(id==42 && (slot==0x1df || slot==0x1e2)) {
         *out=Real(slot==0x1df?fake::hostEnergy:fake::hostLimit);
         return fake::directEnergy;
@@ -263,6 +265,11 @@ void SetVarAt(int id,int slot,int i,RValue* v) {
     (i?fake::runs:fake::job)=int(v->real);
 }
 bool GetVarAt(int id,int slot,int i,RValue* v) {
+    if(slot==0xD2 && id==42) {
+        const int row=i/kArray2dStride;
+        CHECK(i%kArray2dStride==0 && row>=0 && row<buffRows && row<16 && row!=buffSkip);
+        ++buffReads;*v=Real((buffMask>>row)&1);return true;
+    }
     CHECK(id==100 && slot==0x146 && (i==0 || i==1));
     *v=Real(i?fake::runs:fake::job);return true;
 }
@@ -407,6 +414,11 @@ BuiltinFn BuiltinAddress(const char* name) {
     return fake::namedEnergy ? Marker : nullptr;
 }
 bool CallBuiltin(const char* name,CInstance*,int argc,RValue* arg,RValue* result) {
+    if(argc>0 && arg[0].kind==kArray && arg[0].i32==902) {
+        if(std::string(name)=="array_height_2d"){*result=Real(buffRows);return true;}
+        CHECK(std::string(name)=="array_length_2d" && argc==2);
+        *result=Real(arg[1].real==buffSkip?0:4);return true;
+    }
     if(std::string(name).find("variable_instance_")==0) {
         CHECK(fake::namedEnergy && arg[0].real==42 && arg[1].kind==kString && (arg[1].i32==810 || arg[1].i32==811));
         if(std::string(name)=="variable_instance_set") {

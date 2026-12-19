@@ -1,0 +1,115 @@
+#include "couch_combat.h"
+#include "couch_sample.h"
+#include "couch.h"
+#include "couch_home.h"
+#include "couch_items.h"
+#include "puppet.h"
+#include "MinHook.h"
+#include <cstring>
+#include <limits>
+
+namespace coop::balance {
+namespace {
+using namespace yyc;
+// Same event_user and sword hitbox as upstream sync_hits.cpp. No controller,
+// projectile, environment or companion assumptions from the network mod.
+constexpr uint32_t eventUser=0x016F2D00, isVoidZone=0x00834630;
+constexpr int swordBox=300, dmg=0x197;
+using Event=void(__cdecl*)(CInstance*,CInstance*,int);
+Event original=nullptr;
+thread_local bool inside=false;
+
+bool InWorld(CInstance* first,int room) {
+    if(room!=kRoomGame) return room>=14 && room<=17;
+    RValue answer{};answer.kind=kUndefined;
+    At<ScriptFn>(isVoidZone)(first,first,&answer,0,nullptr);
+    const bool world=(IsNumber(answer) || (answer.kind&kKindMask)==kBool) && ToReal(answer)==0;
+    Free(&answer);
+    return world;
+}
+bool PlayerHit(CInstance* first,CInstance* other,const StackFrame* frame) {
+    if(!other || !first) return false;
+    if(other!=first) return GetBuiltinReal(other,va::YYVar_object_index)==swordBox;
+    return frame && frame->name && (!std::strcmp(frame->name,"gml_Script_UsePickaxe") ||
+                                    !std::strcmp(frame->name,"gml_Script_UseSword"));
+}
+double Hp(int id) {
+    RValue hp{};
+    const double n=GetVar(id,slot::hp,&hp) && IsNumber(hp)?ToReal(hp):std::numeric_limits<double>::quiet_NaN();
+    Free(&hp);
+    return n;
+}
+// Keep both seats on the same effective damage rule. Only the single hit
+// sees a scaled player damage value. Never change a target's HP or max HP.
+void __cdecl Strike(CInstance* target,CInstance* other,int n) {
+    if(n!=0 || inside || !target || !other || hostId<=0 ||
+       (!fight.enabled && !meter.running) || puppet::IsActing())
+        return original(target,other,n);
+    const int firstId=hostId;
+    auto* first=FindInstance(firstId);
+    if(!first || IsDeactivated(first) || !PlayerHit(first,other,TopFrame()) ||
+       IsDeactivated(target) || GetBuiltinReal(first,va::YYVar_object_index)!=obj::player)
+        return original(target,other,n);
+    const int kind=int(GetBuiltinReal(target,va::YYVar_object_index));
+    if(kind!=obj::parEnemy && !(kind>0 && kind!=obj::player &&
+        CallReal(target,"object_is_ancestor",{double(kind),obj::parEnemy})==1))
+        return original(target,other,n);
+    const int id=int(GetBuiltinReal(target,va::YYVar_id));
+    if(id<=0 || FindInstance(id)!=target) return original(target,other,n);
+    const double before=Hp(id);
+    if(!(before>0) || !std::isfinite(before)) return original(target,other,n);
+    const bool scale=fight.enabled && couch::Active() && !couch::P1Down() &&
+        home::Data().hp>0 && fight.room==int(GetBuiltinReal(first,va::YYVar_room)) &&
+        fight.Extra(1,id,kind,target)>0;
+    RValue saved{};
+    bool changed=false;
+    inside=true;
+    __try {
+        if(scale && GetVar(firstId,dmg,&saved) && IsNumber(saved)) {
+            const double base=ToReal(saved);
+            const double amount=fight.Amount(base,1,id,kind,target);
+            if(amount<base) {
+                auto value=Real(amount);
+                changed=true;
+                SetVar(firstId,dmg,&value);
+            }
+        }
+        original(target,other,n);
+    } __finally {
+        inside=false;
+        if(changed && FindInstance(firstId)==first) SetVar(firstId,dmg,&saved);
+        Free(&saved);
+    }
+    const auto* remaining=FindInstance(id);
+    if(remaining && remaining!=target) return;
+    if(remaining && (IsDeactivated(target) || GetBuiltinReal(target,va::YYVar_object_index)!=kind)) return;
+    Applied(1,id,kind,target,before,remaining?Hp(id):0.,changed);
+}
+} // namespace
+
+void Frame(yyc::CInstance* first) {
+    const auto& c=home::Config();
+    const bool coop=couch::Active();
+    if(!ready || (!c.measure && (!coop || !(c.combat.normal || c.combat.boss)))) {
+        if(hostId || meter.running || fight.enabled) End();
+        return;
+    }
+    const int room=int(yyc::GetBuiltinReal(first,yyc::va::YYVar_room));
+    if(couch::NativeDeathActive() || !InWorld(first,room) ||
+       yyc::CallReal(first,"instance_exists",{287.}) || yyc::CallReal(first,"instance_exists",{324.})) {
+        End();return;
+    }
+    const int id=int(yyc::GetBuiltinReal(first,yyc::va::YYVar_id));
+    if(hostId && (hostId!=id || fight.room!=room || (coop!=meter.joined && meter.running))) End();
+    hostId=id;
+    const bool up=coop && !couch::P1Down() && home::Data().hp>0 &&
+                  puppet::Instance(couch::kPeer);
+    fight.Begin(c.combat,room,up);
+    meter.Step(c.measure!=0,coop,c.xpPace,c.combat);
+}
+bool Install() {
+    ready=MH_CreateHook(yyc::At<void*>(eventUser),reinterpret_cast<void*>(&Strike),
+                        reinterpret_cast<void**>(&original))==MH_OK;
+    return ready;
+}
+} // namespace coop::balance

@@ -191,13 +191,41 @@ bool CommitPace(const fs::path& root,int pace) {
     file.Close();
     return Write(target,"v1 "+std::to_string(pace)+"\n");
 }
+// Remain compatible with both the 1.2 controls and the XP preference.
+constexpr wchar_t balanceFile[]=L"balance.txt";
+bool ParseBalance(const std::string& bytes,Settings& c) {
+    std::istringstream stream(bytes);
+    stream.imbue(std::locale::classic());
+    balance::Rules r;
+    int measure=0;
+    std::string version;
+    if(!(stream>>version>>r.normal>>r.boss>>r.together>>r.rescue>>measure) ||
+       version!="v1" || !r.Valid() || !Valid(measure,1)) return false;
+    stream>>std::ws;
+    if(!stream.eof()) return false;
+    c.combat=r;c.measure=measure;
+    return true;
+}
+bool CommitBalance(const fs::path& root,const Settings& c) {
+    const auto target=root/balanceFile;
+    ProfileRead file;
+    Settings old;
+    const auto& r=c.combat;
+    if(!r.Valid() || !Valid(c.measure,1) || !file.Open(target) ||
+       (!file.bytes.empty() && !ParseBalance(file.bytes,old))) return false;
+    if(old.combat==r && old.measure==c.measure) return true;
+    file.Close();
+    return Write(target,"v1 "+std::to_string(r.normal)+" "+std::to_string(r.boss)+" "+
+        std::to_string(r.together)+" "+std::to_string(r.rescue)+" "+std::to_string(c.measure)+"\n");
+}
 Settings LoadConfig(){
     auto root=Root();
-    ProfileRead file,pace;
+    ProfileRead file,pace,combat;
     Settings c;
     if(root.empty()) return c;
     if(!file.Open(root/L"controls.txt") || !ParseConfig(file.bytes,c)) c={};
     if(pace.Open(root/paceFile)) ParsePace(pace.bytes,c.xpPace);
+    if(combat.Open(root/balanceFile)) ParseBalance(combat.bytes,c);
     return c;
 }
 bool CommitConfig(const fs::path& target,const std::string& bytes){
@@ -469,7 +497,8 @@ void SaveSettings(){
     s.imbue(std::locale::classic());
     s<<"v2 "<<c.enabled<<" "<<c.view<<" "<<c.bags<<" "<<c.color1<<" "<<c.color2<<" "<<c.friendly<<" "<<c.difficulty<<" "<<c.progression<<" "<<c.hud<<" "<<c.swap<<" "<<c.rumble<<" "<<c.dutch<<" "<<c.backups<<"\n";
     auto root=Root();
-    if(root.empty() || !s || !CommitConfig(root/L"controls.txt",s.str()) || !CommitPace(root,c.xpPace))
+    if(root.empty() || !s || !CommitConfig(root/L"controls.txt",s.str()) || !CommitPace(root,c.xpPace) ||
+       !CommitBalance(root,c))
         Notify("settings write failed");
     else Log("couch: team xp pace %d settings %s",c.xpPace,s.str().c_str());
 }

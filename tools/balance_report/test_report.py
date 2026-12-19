@@ -1,0 +1,153 @@
+"""Synthetic log checks. No Forager installation or save files required."""
+
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+import report
+
+
+def sample(**changes):
+    row = dict(mode="coop", steps=3600, xpBase="90.00", xpAward=50, hits=8,
+               damage="43.25", meals=1, revives=2, falls=3)
+    row.update(changes)
+    return "[t=34.000s] couch: stats " + " ".join(f"{key}={value}" for key, value in row.items())
+
+
+class ReportTest(unittest.TestCase):
+    def test_recognize_build_without_including_arbitrary_text(self):
+        for suffix in ("-dev", "-lab", "-study", ""):
+            label = "couch-1.3.0" + suffix
+            self.assertEqual(report.analyze(["[t=0.1s] couch: build " + label])["build"], label)
+        self.assertIsNone(report.analyze(["couch: build couch-1.3.0-dev extra"])["build"])
+        self.assertIsNone(report.analyze([])["build"])
+
+    def test_boss_and_scaled_hits_by_player(self):
+        full = sample(p1Scaled=1, p2Scaled=0, p1BossHits=2, p2BossHits=1,
+                      p1BossDamage=29.5, p2BossDamage=1, p1Hits=2, p1Damage=29.5)
+        new, old = report.analyze([full, sample()])["groups"]
+        self.assertEqual(new["total"]["p1BossDamage"], 29.5)
+        self.assertEqual(new["perActiveMinute"]["p2BossDamage"], 1.)
+        self.assertEqual(new["total"]["p1Scaled"], 1)
+        self.assertEqual(new["total"]["p2Scaled"], 0)
+        self.assertNotIn("p2BossHits", old["total"])
+
+    def test_native_custom_preset_row(self):
+        line = ("[t=20.130s] couch: stats mode=coop pace=2 preset=custom-100-100-1-18 "
+                "steps=3600 xpBase=123.0000 xpAward=68.0000 hits=4 damage=14.0000 "
+                "meals=2 revives=1 falls=0 p1Hits=4 p1Damage=27.0000 pickups=2")
+        group, = report.analyze([line])["groups"]
+        self.assertEqual(group["preset"], "custom-100-100-1-18")
+        self.assertEqual(group["pace"], "2")
+        self.assertEqual(group["perActiveMinute"]["xpAward"], 68)
+        self.assertEqual(group["perActiveMinute"]["pickups"], 2)
+
+    def test_weighted_rates_and_raw_samples(self):
+        data = report.analyze([sample(steps=5400, xpAward=100), sample(steps=1800, xpAward=10)])
+        group, = data["groups"]
+        self.assertEqual(group["windows"], 2)
+        self.assertEqual(group["total"]["damage"], 86.5)
+        self.assertEqual(group["perActiveMinute"]["xpAward"], 55)
+        self.assertEqual([x["steps"] for x in data["samples"]], [5400, 1800])
+
+    def test_no_blending_modes_settings_or_partial_coverage(self):
+        data = report.analyze([
+            sample(mode="solo"), sample(), sample(pace=2), sample(pace=2, preset="classic"),
+            sample(pace=2, preset="balanced"), sample(pace=1, preset="balanced"),
+            sample(pace=1, preset="balanced", p1Hits=5, p1Damage=8.5, pickups=10),
+        ])
+        self.assertEqual(len(data["groups"]), 7)
+        self.assertNotIn("pickups", data["groups"][-2]["total"])
+        self.assertEqual(data["groups"][-1]["total"]["pickups"], 10)
+        self.assertEqual(data["groups"][-1]["total"]["p1Damage"], 8.5)
+
+    def test_zero_steps_cannot_create_a_rate(self):
+        group, = report.analyze([sample(steps=0)])["groups"]
+        self.assertIsNone(group["perActiveMinute"])
+
+    def test_partial_or_malformed_rows_do_not_count(self):
+        data = report.analyze([
+            sample(mode="unknown"), sample(steps=-1), sample(damage="NaN"), sample(xpBase="inf"),
+            sample() + " hits=100", "couch: stats mode=coop steps=1", sample(meals=0.9),
+            sample(preset="invalid!"), sample(unknown="future"),
+        ])
+        self.assertEqual(data["invalidWindowLines"], list(range(1, 9)))
+        self.assertEqual(len(data["samples"]), 1)
+        self.assertNotIn("unknown", data["samples"][0])
+
+    def test_legacy_loss_clips_overkill_ignores_gaps_and_nonboss_hits(self):
+        hit = "[t=5.000s] couch: P2 hit id=9 tool=125 hp="
+        data = report.analyze([
+            hit + "300.0 -> 283.7 object=36", hit + "80.0 -> 80.0 object=36",
+            hit + "5.0 -> 6.0 object=36", hit + "3.0 -> -13.3 destroyed object=36",
+            hit + "19.0 -> 0.0 destroyed object=81", hit + "300.0 -> 299.0",
+        ])
+        boss, = data["p2BossHits"]
+        self.assertEqual(boss["observedLoss"], 19.3)
+        self.assertEqual(boss["damagingHits"], 2)
+        self.assertEqual(boss["events"], 4)
+        self.assertEqual(data["unclassifiedHitLines"], 1)
+        self.assertFalse(data["groups"])
+
+    def test_rejoin_can_reuse_a_target_identifier(self):
+        join = "couch: P2 join slot=1"
+        hit = "couch: P2 hit id=115052 tool=195 hp=1499.0 -> 1498.0 object=27"
+        data = report.analyze([join, hit, "couch: P2 left", join, hit])
+        self.assertEqual([entry["join"] for entry in data["p2BossHits"]], [1, 2])
+
+    def test_rescues_from_previous_down_and_fairy_stay_distinct(self):
+        data = report.analyze([
+            "[t=1.200s] arena setup P1 1 2 P2 3 4",
+            "couch: P1 revived P2", "couch: P2 revived by bottled fairy",
+            "couch: P1 down id=11 hp=0.0", "couch: P2 revived P1",
+            "couch: P1 rescue failed, native death check hp 0.0", sample(),
+        ])
+        self.assertTrue(data["diagnosticMarkers"])
+        self.assertEqual(data["events"]["p2Down"], 0)
+        for field in ("p1HelpedP2", "p2HelpedP1", "fairySaves", "p1Down", "p1RescueFailures"):
+            self.assertEqual(data["events"][field], 1)
+        self.assertEqual(data["groups"][0]["total"]["revives"], 2)
+
+    def test_potions_are_candidates_only(self):
+        data = report.analyze(["couch: potion P1 item=89 candidate=5",
+                               "couch: potion P1 item=89 row=5 inactive by step=90",
+                               "couch: potion P1 item=96 ambiguous",
+                               "couch: potion P1 item=88 candidate=0"])
+        self.assertEqual(data["potionObservations"], [
+            dict(item=89, row=5, status="candidate"),
+            dict(item=89, row=5, status="inactive", byStep=90),
+            dict(item=96, status="ambiguous")])
+
+    def test_growth_counts_script_calls_only(self):
+        row = "couch: growth mode=coop script=spawn source=gml_Test result=live object=36"
+        data = report.analyze([row, row, row.replace("gml_Test", "private"),
+                               "couch: growth sample capped"])
+        self.assertEqual(data["growthCaps"], 1)
+        self.assertEqual(data["growthCalls"], [dict(mode="coop", script="spawn",
+            source="gml_Test", result="live", object=36, calls=2)])
+        self.assertEqual(data["p2BossHits"], [])
+
+    def test_folder_and_file_once_no_private_paths_or_log_text(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            p = Path(tmp) / "copy-coop_native_5555.log"
+            p.write_text("hidden player name\n" + sample() + "\n", encoding="utf-8-sig")
+            (p.parent / "unrelated.log").write_text(sample(), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                report.main(["--json", tmp, str(p)])
+            result, = json.loads(out.getvalue())
+            self.assertEqual(len(result["samples"]), 1)
+            self.assertNotIn("hidden player name", out.getvalue())
+            self.assertNotIn("5555", out.getvalue())
+            out = io.StringIO()
+            with redirect_stdout(out):
+                report.main(["--samples", str(p)])
+            self.assertIn("sample mode=coop", out.getvalue())
+            self.assertIn("per minute", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

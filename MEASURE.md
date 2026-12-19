@@ -1,0 +1,41 @@
+# Compare two play sessions
+
+The [offline report](tools/balance_report/report.py) reads local copies of Forager Couch logs. It needs Python 3.9 or newer and no third-party packages. It never starts Forager, writes to the logs or contacts a server.
+
+## Run it
+
+For 1.3 development builds, press **View** on controller 2. Use **LB** or **RB** to reach page three and enable **Measure play** before collecting samples. The meter records deltas about once per simulated minute, or when the mode, combat rules or XP pace change. It counts eligible player steps on islands and in the four supported dungeons. The Void, room changes and death can interrupt a sample. Save and return to the title for a final partial interval. An abrupt exit may lose an unfinished interval.
+
+After quitting Forager, copy the relevant `coop_native_<number>.log` files from the game folder to a separate test folder. Keep the originals private and keep track of which run is which. From the project root in PowerShell, use your own filenames in place of these examples.
+
+```powershell
+python tools/balance_report/report.py .\runs\solo.log .\runs\together.log
+python tools/balance_report/report.py --samples .\runs\together.log
+python tools/balance_report/report.py --json .\runs\together.log > results.json
+python tools/balance_report/test_report.py
+```
+
+You can also pass a directory. Only files matching `*coop_native_*.log` in that directory are included, in filename order. Each log has a separate numbered report. The header includes the mod build when the log contains a recognized version label. The output omits filenames and free-form log messages.
+
+## Read the numbers
+
+- **Activity** uses `couch: stats` rows, when present. Each row describes a separate interval. Divide each total by the combined active steps and multiply by 3,600 for the rate per simulated minute at 60 steps per second. Short intervals have proportionally less weight. Solo, co-op, pace, preset and available counters are grouped separately.
+- **XP** shows base XP and the award passed to the game before its bonuses. Pace 0 means normal, 1 means 50% more effort and 2 means 80% more effort. Compare `xpAward` per active minute between otherwise matched runs. For example, 110 in co-op versus 100 solo means 10% more team XP in the same simulated time. These example numbers are hypothetical.
+- **Combat** covers confirmed direct melee hits on enemies. P2 uses `hits` and `damage`. P1 uses `p1Hits` and `p1Damage` where available. Arrows, rod casts and other sources are outside these counters. The totals cannot establish overall party damage or each player's percentage of a kill.
+- **Adjusted hits** are the subset of damaging melee hits where the mod reduced the input to the native attack. Divide `p1Scaled` by `p1Hits` and `p2Scaled` by `hits` when the denominator is positive. These counts cannot determine the precise HP saved by the modifier after native calculations.
+- **Boss melee** uses `p1BossHits`, `p2BossHits`, `p1BossDamage` and `p2BossDamage`. These are subsets of the melee totals across seven known boss types. Keep distinct encounters in separate logs for comparisons.
+- **Other counters** cover P2 meals, P1 rescue windows, P2 downs, co-op revives and pickup callbacks. A fatal hit that bypasses the rescue window can go uncounted. A single pickup can contain several items. An event count cannot establish how many resources spawned.
+- **Raw events** such as helping a partner and P2 boss hits are listed independently. Never add those counts to stats. Logs from 1.2 lack stats rows, so their rates are unavailable. A missing event may reflect a gap in logging. A player can also revive someone who fell in a previous run.
+- **Legacy P2 boss HP loss** sums only HP decreases recorded inside individual P2 hits, clipped at zero remaining HP. These raw events can include ranged attacks. It ignores intervening HP changes and untyped targets. It cannot establish who landed the killing blow, how long the fight lasted or how much damage P1 dealt.
+
+Use `--samples` to see each stats row or `--json` for all parsed samples and summaries. Truncated or invalid stats rows are skipped with their line numbers. Diagnostic markers flag some prepared encounters. Their absence does not prove a normal run.
+
+## Potion and growth observations
+
+During co-op the normal development DLL can report P1 [potion candidates](BUFFS.md) and the first check at which a candidate was inactive. The separate [study build](SPAWNING.md) also groups resource script calls by mode, caller, result and object. A cap means the trace is incomplete. Both features require Measure play. The growth study is excluded from the packaged DLL.
+
+## Make a fair comparison
+
+1. Use copies of the same disposable island at the same stage, with the same equipment, skills, supplies and automation. Keep diagnostic overrides and natural play in separate runs.
+2. Compare equal active time on the same task. Try one solo run and one co-op run, then repeat in reverse order. Record play style separately for two people fighting together versus one fighting while the other builds.
+3. Change one modifier at a time. Compare several matched pairs before drawing conclusions. Record actual supplies remaining and boss outcomes separately. No log can tell you whether combat felt tedious or whether one player had to wait for the other.

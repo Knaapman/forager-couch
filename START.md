@@ -1,8 +1,10 @@
-# Forager Couch 1.2.0 • Quick start
+# Forager Couch 1.3.0-dev • Quick start
 
-**Install or upgrade from 1.1.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 1.1.0 mod. These scripts leave your saves in place.
+**Test build.** The new [combat presets](BALANCE.md) still need a live test. On controller 2 tap **View**, select **3 / 3** with LB or RB and use the D-pad. Save with A or B.
 
-**Already playing on 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.1.0, use its uninstaller before installing 1.2.0. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
+**Install or upgrade from 1.2.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 1.2.0 mod. These scripts leave your saves in place.
+
+**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.0-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
 
 ## Play with two controllers
 
@@ -193,7 +195,7 @@ P2 can aim at supported objects such as the tower bookcase, the Druid Tree wardr
 ## Rescue your partner
 
 - **P2 down** — P1 stands alongside for 90 game steps, about 1½ seconds. Keep a clear path between you.
-- **P1 down** — Look for the empty heart and timer. P2 gets close and holds **A** for 90 steps within the 720-step window, about 12 seconds at 60 steps per second. P2 cannot dodge while P1 is down. Leaving co-op ends the rescue attempt.
+- **P1 down** — Look for the empty heart and timer. P2 gets close and holds **A** for 90 steps within the default 720-step window, about 12 seconds at 60 steps per second. P2 cannot dodge while P1 is down. Leaving co-op ends the rescue attempt.
 - **Separated** — P2 can hold **LT + B** for 90 steps to regroup. Release it and start the rescue separately. The timer keeps running.
 - **No rescue timer** — A room transition, shared screen or recent rescue can send a fatal hit straight to Forager. If time runs out or both fall, the game handles P1’s death. Revive P2 after P1 returns.
 

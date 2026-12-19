@@ -1,10 +1,12 @@
-# Forager Couch 1.2.0
+# Forager Couch 1.3.0-dev
 
-A Windows community mod for **one Steam instance, two XInput controllers and one TV**. Start with the [TV guide](Quick%20start.html) or [full controls](START.md). See [test results](TESTS.md) for what has run in Steam Forager 4.1.9, what uses simulated game objects and what still needs physical controllers.
+**Local testing only.** See [combat presets and current scope](BALANCE.md). The new code has not been run in Forager. All previous live results below are for earlier releases.
+
+A Windows community mod for **one Steam instance, two XInput controllers and one TV/monitor**. Start with the [TV guide](Quick%20start.html) or [full controls](START.md). See [test results](TESTS.md) for what has run in Steam Forager 4.1.9, what uses simulated game objects and what still needs physical controllers.
 
 ## Install or remove
 
-Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same release or the verified Forager Couch 1.1.0 DLL. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy in **Forager-Couch-1.1.0.rollback** in the extracted folder. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same release or the verified Forager Couch 1.2.0 DLL. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy in **Forager-Couch-1.2.0.rollback** in the extracted folder. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
 
 The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the new DLL beside Forager.exe and writes an installation receipt in the package folder. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
 
@@ -81,13 +83,13 @@ Dungeons (14–17), Galaxies (18–21), the Wizard Tower (22), Druid Tree (23) a
 
 P2 can try the tower bookcase, P1’s wardrobe, museum bundles, the archaeologist and eligible reward chests. Aim nearby with a clear path, tap A alone, check the prompt and tap A again within 2.4 seconds. The game handles menus, donations and rewards. Unsupported interactions stay with P1. Testing is incomplete for puzzles, late bosses, doors, very large islands and long sessions.
 
-**If P2 falls**, P1 stands beside P2 for 90 game steps. **If P1 falls** in Classic play, look for the empty heart and timer. P2 holds A nearby for 90 steps within a 720-step window. These rules also apply in party rooms 14–24. A stranded P2 can hold LT + B for 90 steps to regroup, then start the rescue separately. Keep a clear path. P2 cannot dodge while P1 is down. A brief P2 disconnect leaves only the remaining time. Intentionally leaving with View + Start ends the rescue attempt. If both fall or the timer expires, Forager handles P1’s death. An arrival, shared screen, co-op settings or the 600-step cooldown after a rescue can skip the window. Internally the game holds P1 at one heart during a rescue, so an autosave could capture that state.
+**If P2 falls**, P1 stands beside P2 for 90 game steps. **If P1 falls** in Classic play, look for the empty heart and timer. P2 holds A nearby for 90 steps within a 720-step window by default. These rules also apply in party rooms 14–24. A stranded P2 can hold LT + B for 90 steps to regroup, then start the rescue separately. Keep a clear path. P2 cannot dodge while P1 is down. A brief P2 disconnect leaves only the remaining time. Intentionally leaving with View + Start ends the rescue attempt. If both fall or the timer expires, Forager handles P1’s death. An arrival, shared screen, co-op settings or the 600-step cooldown after a rescue can skip the window. Internally the game holds P1 at one heart during a rescue, so an autosave could capture that state.
 
 ## Saves and backups
 
 Forager owns world objects, shared stock, currency, active crafting jobs and the P1 save. The mod stores `controls.txt` and the partner record under `%LOCALAPPDATA%\ForagerCouch\Profiles`. Controls are shared on this Windows login. Changing Team XP pace creates `xp-pace.txt` in the same folder so the controls file stays readable after a rollback. The partner record stores stats, location, tool, cosmetic, personal level and item shares. It stays on this PC. Steam Cloud can sync the world separately. A rejoin tries the previous nearby walkable position or regroups by P1.
 
-**Upgrading from 1.1.0, 1.0.0, 0.8.0 or 0.7.0** preserves the profile format. For releases older than 1.1.0, use their uninstaller before installing 1.2.0. Only the supported 1.1.0 DLL upgrades directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
+**Upgrading from 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0** preserves the profile format. For releases older than 1.2.0, use their uninstaller before installing 1.3.0-dev. Only the supported 1.2.0 DLL upgrades directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
 
 The mod checks the active Steam account and the local Auto-Cloud marker when present. An unverified account suspends P2 saving. It matches records by account, slot, folder creation time and a stamp of `Data.cin`. Existing records can follow normal solo saves after a match. An old unstamped record, a different world in the same slot or changes made elsewhere can cause a new P2 profile to appear. The old copy is preserved. Identical world contents cannot be distinguished. Replacing files while Forager is running can look like a normal autosave.
 
@@ -105,15 +107,16 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.2.0 -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.3.0-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 
 The first command builds native\build\version.dll and its checksum. The next two build the optional standalone controller checker with the .NET Framework x86 compiler and run its self-test. Compiler timestamps can change hashes. Compiling and running the offline checks in TESTS.md do not need game files, a running Steam client or controllers. Use the original installation folder to remove a previously installed custom build before switching to a new custom build.
 
-Run the thirteen offline suites and the separate recovery check from the same directory.
+Run the sixteen offline suites, recovery check and Python 3.9+ log reader tests from the same directory.
 
     powershell.exe -NoProfile -File tools\gametest\offline.ps1
     powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -SelfTest
+    python -B tools\balance_report\test_report.py
 
 To make a fresh ZIP after both builds, use Python 3 and run python tools\pack_couch.py path-to-new-package.zip. Existing archives are preserved. The packaging script includes the build sources, controller checker, scripts and tests. It checks the release digest and excludes lab binaries, installation receipts, screenshots and game data.

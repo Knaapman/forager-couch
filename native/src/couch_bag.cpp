@@ -11,6 +11,7 @@
 #include "couch_party.h"
 #include "gui.h"
 #include "log.h"
+#include "couch_sample.h"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -329,6 +330,7 @@ static const char* EatSelected(CInstance* first,int chosen) {
     p.energy=(std::min)(p.energyMax,p.energy+float(meal.energy));
     p.hp=(std::min)(p.hpMax,p.hp+float(meal.hearts));
     home::Dirty();
+    if(balance::meter.running) ++balance::meter.sample.meals;
     MealXp(first,meal);
     return "ate food";
 }

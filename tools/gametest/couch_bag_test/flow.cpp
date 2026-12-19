@@ -534,6 +534,47 @@ int main(){
     key(XINPUT_GAMEPAD_DPAD_LEFT);key(Up);key(Up);
     key(XINPUT_GAMEPAD_RIGHT_SHOULDER);key(Down);
     CHECK(gui::Has("p2 level",true) && gui::Has("team xp   one skill tree",true));
+    balance::ready=true;
+    key(XINPUT_GAMEPAD_RIGHT_SHOULDER);key(Up);
+    CHECK(gui::Has("combat preset",true) && gui::Has("original",true));
+    key(Right);CHECK(home::Config().combat.rescue==18 && gui::Has("casual",true));
+    key(Right);CHECK(home::Config().combat.boss==50 && gui::Has("balanced",true));
+    key(Right);CHECK(home::Config().combat.normal==25 && gui::Has("challenging",true));
+    key(Down);key(Right);CHECK(gui::Has("custom",true) && home::Config().combat.normal==0);
+    key(Down);key(Right);CHECK(gui::Has("67%",true) && home::Config().combat.boss==50);
+    key(Down);key(Right);CHECK(gui::Has("both alive",true));
+    key(Down);key(Right);CHECK(gui::Has("18 sec",true));
+    key(Down);key(Right);CHECK(home::Config().measure==1);
+    CHECK(home::Config().xpPace==2 && home::Config().progression==1 && home::Config().view==0);
+    key(Right);
+    for(auto dim:{std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160}}) {
+        gui::width=dim.first;gui::height=dim.second;
+        for(int view:{1,2,3}) for(int nl:{0,1}) {
+            home::Config().dutch=nl;
+            for(int i=0;i<6;++i) {
+                Frame(0,0,0,0,view);
+                bool panel=false;
+                double last=-1,edge=0;
+                for(const auto& item:gui::rows) {
+                    if(item.value=="couch co-op") panel=true;
+                    if(!panel) continue;
+                    const double width=16*item.scale*home::Translate(item.value).size();
+                    const double x=item.x-(item.align==gui::kAlignRight?width:item.align==gui::kAlignCenter?width/2:0);
+                    CHECK(x>=(view==3?0:gui::width/2) && x+width<=gui::width);
+                    CHECK(last!=item.y || x>edge);
+                    last=item.y;edge=x+width;
+                }
+                CHECK(panel);
+                if(i!=5) key(Up);
+            }
+            for(int i=0;i<5;++i) key(Down);
+        }
+    }
+    home::Config().dutch=0;home::Config().combat={};
+    for(int i=0;i<4;++i) key(Up);
+    key(XINPUT_GAMEPAD_LEFT_SHOULDER);
+    CHECK(gui::Has("p2 level",true));
+    puts("PASS gamepad combat presets, manual tuning, independent pacing and 144 simulated balance layouts");
     key(XINPUT_GAMEPAD_LEFT_SHOULDER);key(XINPUT_GAMEPAD_DPAD_LEFT);key(B);
     CHECK(!home::SettingsOpen() && home::savedPace==1 && home::Config().view==0 && home::Config().progression);
     CHECK(!SharedMenu() && !fake::menu);

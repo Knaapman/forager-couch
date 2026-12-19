@@ -4,6 +4,11 @@
 #include "local_events.h"
 #include "debugport.h"
 #include "couch.h"
+#include "couch_combat.h"
+#include "couch_probe.h"
+#ifdef COUCH_GROWTH_STUDY
+#include "couch_growth.h"
+#endif
 #include "couch_place.h"
 #include "couch_home.h"
 #include "couch_input.h"
@@ -67,6 +72,8 @@ void __cdecl MenuStep(yyc::CInstance* self, yyc::CInstance* other) {
 }
 void OnStep(yyc::CInstance* p) {
     home::BeginFrame(p);
+    balance::Frame(p);
+    probe::Step(p);
     ControllerStart(p,false);
 #ifdef COUCH_INPUT_TEST
     debugport::Tick(p);
@@ -80,6 +87,10 @@ bool InstallLocal() {
 #endif
     if(!couch_input::Install() || !couch::InstallViews() || !couch_place::Install() ||
        !couch_skills::Install() || !couch_meals::Install()) return false;
+#ifdef COUCH_GROWTH_STUDY
+    growth::Install();
+#endif
+    if(!balance::Install()) Log("couch: optional melee and sampling features unavailable");
     return MH_CreateHook(yyc::At<void*>(0x00E95C80), reinterpret_cast<void*>(&MenuStep),
                          reinterpret_cast<void**>(&originalMenu))==MH_OK &&
         puppet::InstallHooks(&OnStep,nullptr) && InstallLocalEvents();

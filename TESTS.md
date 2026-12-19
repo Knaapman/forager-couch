@@ -1,3 +1,11 @@
+# Forager Couch 1.3.0-dev offline results
+
+**Pending live tests.** No 1.3.0-dev test has used a running copy of Forager, a Steam session or a physical controller. See [the playtest plan](BALANCE.md#next-live-checks) and [build instructions](COUCH.md#rebuild).
+
+The 16 offline suites passed **382 simulated groups**. Input 12, backpack and menus 124, actor 59, camera 16, crafting 35, placement 11, saving 23, backup 4, skills 10, XP 14, digging 10, meals 14, combat 20, timed potions 10, spawn scheduler 8 and installer 12. The partner recovery self-test and 13 report reader tests passed separately.
+
+The combat tests exercise the production event handler with a mock game, including a simulated exception, a replaced target and an immune phase. One group varies attack speeds, attack powers and the modifier across 1,296 combinations. This checks the arithmetic with direct damage and no game bonuses. The potion and spawn fixtures use invented data. The installer uses temporary files and fixture hashes.
+
 # Forager Couch 1.2.0 test results
 
 Steam Forager 4.1.9 on Windows, build 6160665. One game process, English, 1280 × 720, a disposable Classic island and **two virtual Xbox 360 controllers** through Windows XInput. No physical controllers or full campaign were tested. These runs test specific mechanics. They do not measure boss difficulty.

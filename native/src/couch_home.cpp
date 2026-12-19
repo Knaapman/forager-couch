@@ -1,5 +1,6 @@
 #include "couch_home.h"
 #include "couch_vitals.h"
+#include "couch_sample.h"
 #include "couch.h"
 #include "couch_party.h"
 #include "couch_items.h"
@@ -24,13 +25,20 @@ constexpr const char* earnings[]={"full team xp   solo unchanged","2/3 team xp  
 constexpr const char* together[]={"two at solo pace   twice as fast","two at solo pace   33% faster","two at solo pace   11% faster"};
 enum SettingRow {
     Enabled,TeamPace,Camera,Inventory,ColorOne,ColorTwo,Decoration,Friendly,
-    Damage,Level,Hud,Controllers,Rumble,Backups,Language
+    Damage,Level,Hud,Controllers,Rumble,Backups,Language,
+    Preset,NormalPower,BossPower,Focus,Window,Measure
 };
 constexpr const char* options[]={"co-op","team xp pace","camera","inventory","p1 colour","p2 colour","p2 decoration",
-    "friendly fire","p2 damage taken","p2 level","extra hud","controllers","rumble","auto backups","language"};
+    "friendly fire","p2 damage taken","p2 level","extra hud","controllers","rumble","auto backups","language",
+    "combat preset","vs enemies","vs bosses","when","rescue time","measure play"};
 constexpr int count=int(sizeof(options)/sizeof(*options));
-constexpr int firstPageRows=Damage;
-static_assert(count==Language+1);
+constexpr int pages[]={0,Damage,Preset,count};
+static_assert(count==Measure+1);
+int Page(int row){return row<Preset?(row<Damage?0:1):2;}
+const char* power[]={"100%","80%","67%","57%","50%"};
+const char* hints[]={"changes melee and rescue only","minimum melee power vs enemies",
+    "minimum melee power vs bosses","one shared hit within 3 sec",
+    "time to revive p1","local log   no uploads"};
 struct Panel {
     couch_input::Pad second;
     bool testing=false,open=false,help=false,pending=false,waiting=false,connected=false;
@@ -59,6 +67,12 @@ std::string Value(int index) {
     case Rumble:return c.rumble?"on":"off";
     case Backups:return c.backups?"on":"off";
     case Language:return c.dutch?"nederlands":"english";
+    case Preset:return balance::names[balance::Preset(c.combat)];
+    case NormalPower:return power[c.combat.normal/25];
+    case BossPower:return power[c.combat.boss/25];
+    case Focus:return c.combat.together?"team hits":"both alive";
+    case Window:return std::to_string(c.combat.rescue)+" sec";
+    case Measure:return c.measure?"on":"off";
     default:return {};
     }
 }
@@ -86,6 +100,22 @@ void Change(int d) {
     case Rumble:c.rumble^=1;if(c.rumble)couch_input::Vibrate(2,.5f,160);break;
     case Backups:c.backups^=1;break;
     case Language:c.dutch^=1;break;
+    case Preset:{
+        int i=balance::Preset(c.combat);
+        if(i==4) i=d>0?0:3; else cycle(i,4);
+        c.combat=balance::presets[i];break;
+    }
+    case NormalPower:case BossPower:{
+        int& extra=ui.row==BossPower?c.combat.boss:c.combat.normal;
+        extra=(extra+125-d*25)%125;break;
+    }
+    case Focus:c.combat.together^=1;break;
+    case Window:{
+        constexpr int seconds[]={9,12,18};
+        int i=c.combat.rescue==9?0:c.combat.rescue==12?1:2;
+        cycle(i,3);c.combat.rescue=seconds[i];break;
+    }
+    case Measure:c.measure^=1;break;
     }
 }
 void Close(bool commit=true) {
@@ -150,8 +180,8 @@ void SettingsPanel(double w,double h,double left=0,double top=0) {
             text(640,97+i*30,docs[i],colors[1],.84,gui::kAlignRight);
         }
     } else {
-        const int offset=ui.row<firstPageRows?0:firstPageRows;
-        const int end=offset?count:firstPageRows;
+        const int page=Page(ui.row);
+        const int offset=pages[page],end=pages[page+1];
         const double spacing=offset?46.:40.;
         for(int i=offset;i<end;++i){
             const double r=101+(i-offset)*spacing;
@@ -162,10 +192,15 @@ void SettingsPanel(double w,double h,double left=0,double top=0) {
             text(638,r,Value(i),color,.96,gui::kAlignRight);
         }
         if(ui.row==TeamPace) center(425,earnings[Config().xpPace],colors[1]);
-        else center(425,offset?"lb   2 / 2   rb":"lb   1 / 2   rb",colors[1]);
+        else center(425,"lb   "+std::to_string(page+1)+" / 3   rb",colors[1]);
     }
     band(455,2,blue);
     if(!ui.help && ui.row==TeamPace) center(485,together[Config().xpPace],colors[4],.82);
+    else if(!ui.help && ui.row>=Preset) {
+        const auto hint=!balance::ready && ui.row!=Window?"melee and logging unavailable":
+            (ui.row==Focus && !Config().combat.together)?"while both players are standing":hints[ui.row-Preset];
+        center(485,hint,colors[4],.8);
+    }
     else if(!ui.help && ui.row==Level) center(485,Config().progression?
         "team xp   one skill tree":"p2 earns extra levels   skills stay shared",colors[4],.73);
     else center(485,ui.help?"left help   right build   up pack   down eat":"up down select   left right change",white,.75);
@@ -306,8 +341,10 @@ bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
     const int axis=pad.y<-.6?1:pad.y>.6?2:pad.x<-.6?4:pad.x>.6?8:0;
     if(axis!=ui.axis) press|=axis;
     ui.axis=axis;
-    if(press&(XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER))
-        ui.row=ui.row<firstPageRows?(std::min)(count-1,ui.row+firstPageRows):ui.row-firstPageRows;
+    if(press&(XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER)) {
+        const int from=Page(ui.row),to=(from+((press&XINPUT_GAMEPAD_RIGHT_SHOULDER)?1:2))%3;
+        ui.row=(std::min)(pages[to+1]-1,pages[to]+ui.row-pages[from]);
+    }
     if(press&XINPUT_GAMEPAD_DPAD_UP) ui.row=(ui.row+count-1)%count;
     if(press&XINPUT_GAMEPAD_DPAD_DOWN) ui.row=(ui.row+1)%count;
     if(press&XINPUT_GAMEPAD_DPAD_LEFT) Change(-1);

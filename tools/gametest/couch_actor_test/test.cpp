@@ -444,6 +444,17 @@ int main(){
     puts("PASS interior join and reconnect, changed world and unsupported rooms never resume the old party");
     step(1,start);one.hp=-2;step();CHECK(P1Down());step(720);CHECK(!P1Down() && one.hp==-2);
     puts("PASS expired rescue returns the original fatal health to the native death check");
+    for(int seconds:{9,18}) {
+        one.hp=3;step();g.rescue.cooldown=0;
+        home::Config().combat.rescue=seconds;
+        one.hp=-2;step();
+        CHECK(P1Down() && RescueState().seconds==seconds);
+        home::Config().combat.rescue=12;
+        step(30*seconds);
+        CHECK(P1Down() && RescueState().timeLeft==.5);
+        step(30*seconds);CHECK(!P1Down() && one.hp==-2);
+    }
+    puts("PASS selected rescue window and frozen countdown stay consistent across changes");
     one.hp=3;step();
     CHECK(!g.rescue.failed && !g.returnAfterDeath && g.rescue.cooldown==600);
     auto place=[&](yyc::CInstance& obj,double dx,double dy){
@@ -796,6 +807,20 @@ int main(){
         place(mob,-49,12);strike();CHECK(mob.hp==20 && hits==1);
     }
     puts("PASS seven boss classes use live melee contact mask and respect aim, visibility, range and dungeon walls");
+    mobKind=36;place(mob,51,9);
+    balance::fight.Begin(balance::presets[2],room,true);
+    balance::meter.Step(true,true,2,balance::presets[2]);
+    strike();CHECK(mob.hp==17);
+    balance::fight.Hit(1,mob.id,mobKind,&mob,20,17);
+    strike();CHECK(mob.hp==15);
+    actor::Damage(&two,mob.id,3,false,false);CHECK(mob.hp==12);
+    resource=true;rock.hp=10;actor::Damage(&two,rock.id,3);CHECK(rock.hp==7);resource=false;
+    CHECK(balance::meter.sample.hits==2 && balance::meter.sample.damage==5);
+    CHECK(balance::meter.sample.scaled[1]==1 && balance::meter.sample.bossHits[1]==2);
+    CHECK(balance::meter.sample.bossDamage[1]==5 && !balance::meter.sample.bossDamage[0]);
+    balance::End();
+    strike();CHECK(mob.hp==9);
+    puts("PASS P2 melee adapts to team hits while ranged damage and resources stay outside the sample");
     mobKind=36;place(mob,51,9);extraCount=2;hits=0;
     place(extras[0],14,10);place(extras[1],14,-10);
     strike();CHECK(hits==3 && mob.hp==17 && extras[0].hp==17 && extras[1].hp==17);

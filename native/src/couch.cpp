@@ -16,6 +16,7 @@
 #include "couch_place.h"
 #include "gui.h"
 #include "log.h"
+#include "couch_sample.h"
 #include "puppet.h"
 #include "session.h"
 
@@ -44,7 +45,7 @@ struct Dodge {
 };
 struct Rescue {
     int player = -1;
-    int remaining = 0;
+    int remaining = 0, window = kRescueWindow;
     int progress = 0;
     int cooldown = 0;
     bool abort = false, missing = false, distant = false;
@@ -394,6 +395,7 @@ void Downed(CInstance* p1,float px,float py,const couch_input::Pad& pad,const Li
         puppet::SetEnemiesSeeAll(true);
         home::Dirty();
         home::Notify("p2 revived");
+        if(balance::meter.running) ++balance::meter.sample.revives;
         Log("couch: P1 revived P2");
     }
 }
@@ -412,6 +414,7 @@ void HelpP1(CInstance* p1, const couch_input::Pad& pad, float px, float py) {
             r={};
             r.cooldown=600;
             home::Notify("p1 revived",1);
+            if(balance::meter.running) ++balance::meter.sample.revives;
             Log("couch: P2 revived P1");
         }
     } else r.progress=0;
@@ -425,7 +428,7 @@ RescueMeter RescueState() {
     const bool first=P1Down();
     const bool distant=first?r.distant:!g.revive;
     const int progress=distant?g.recall:(first?r.progress:g.revive);
-    return {r.missing,distant,(r.remaining+59)/60,double(r.remaining)/kRescueWindow,
+    return {r.missing,distant,(r.remaining+59)/60,double(r.remaining)/r.window,
             double(progress)/kAssistFrames};
 }
 bool NativeDeathActive() {return g.joined && g.rescue.failed;}
@@ -502,7 +505,9 @@ void BeforeP1Step(CInstance* p1) {
         couch_items::ClosePersonal();
         r.player=id;
         r.fatalHp=n;
-        r.remaining=kRescueWindow;
+        const auto& rules=home::Config().combat;
+        r.window=r.remaining=rules.Valid()?60*rules.rescue:kRescueWindow;
+        if(balance::meter.running) ++balance::meter.sample.falls;
         home::Notify("p1 down   hold a nearby",1);
         Log("couch: P1 down id=%d hp=%.1f",id,n);
     } else if (r.abort || --r.remaining<=0 || home::Data().hp<=0 ||
@@ -553,6 +558,7 @@ void Draw(CInstance* p2) {
     couch_items::Draw(p2);
 }
 void Reset() {
+    balance::End();
     couch_input::Reward(0);
     couch_xp::Reset();
     returning={};
@@ -593,6 +599,7 @@ void Hurt(int argc, yyc::RValue** args) {
             g.dodge.frames=g.revive=g.recall=0;
             puppet::SetEnemiesSeeAll(false);
             home::Notify("p2 down  move p1 close");
+            if(balance::meter.running) ++balance::meter.sample.falls;
             Log("couch: P2 downed");
         }
         home::Dirty();

@@ -8,6 +8,7 @@
 #include "couch_xp.h"
 #include "familiars.h"
 #include "log.h"
+#include "couch_sample.h"
 #include "puppet.h"
 #include "session.h"
 
@@ -36,6 +37,7 @@ yyc::EventFn collect = nullptr;
 yyc::ScriptFn gainXp = nullptr;
 
 void __cdecl CollectHook(yyc::CInstance* drop, yyc::CInstance* other) {
+    if(balance::meter.running) ++balance::meter.sample.pickups;
     if (auto* owner = couch_items::SharedCollector(other)) {
         const auto acting = puppet::PauseActing();
         couch_items::Pickup(drop, owner, collect);
@@ -50,12 +52,17 @@ yyc::RValue* __cdecl GainXpHook(yyc::CInstance* self, yyc::CInstance* other, yyc
                                  int argc, yyc::RValue** args) {
     if (!couch::Active()) {
         couch_xp::Reset();
+        if(balance::meter.running && !balance::meter.joined && args && argc>0 && args[0] && yyc::IsNumber(*args[0])) {
+            const double n=yyc::ToReal(*args[0]);
+            balance::meter.XP(n,n);
+        }
         return gainXp(self, other, result, argc, args);
     }
     if(!args || argc<1 || !args[0] || !yyc::IsNumber(*args[0]))
         return puppet::GainSharedXp(gainXp,self,other,result,argc,args);
     const auto amount=yyc::ToReal(*args[0]);
     const auto scaled=couch_xp::team.Take(amount,home::Config().xpPace);
+    if(balance::meter.joined) balance::meter.XP(amount,scaled);
     if(amount>0 && scaled==0) return result;
     if(amount==scaled || !std::isfinite(scaled))
         return puppet::GainSharedXp(gainXp,self,other,result,argc,args);

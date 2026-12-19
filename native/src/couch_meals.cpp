@@ -1,4 +1,5 @@
 #include "couch_meals.h"
+#include "couch_probe.h"
 #include "couch.h"
 #include "couch_home.h"
 #include "couch_items.h"
@@ -83,7 +84,22 @@ RValue* Dispatch(void* caller,CInstance* self,CInstance* other,RValue* result,in
     const double value=argc==1 && args && args[0] && IsNumber(*args[0])?ToReal(*args[0]):-1.;
     const int item=value>=0 && value<65536 && value==std::floor(value)?int(value):-1;
     const auto outcome=item<0?Outcome::Blocked:!Supply(item)?Outcome::Native:Attempt(item,second);
-    if(outcome==Outcome::Native) return original(self,other,result,argc,args);
+    if(outcome==Outcome::Native) {
+        if(second || !balance::meter.running || !balance::meter.joined ||
+           !couch_buffs::TimedPotion(item)) return original(self,other,result,argc,args);
+        const int id=balance::hostId;
+        auto* first=id>0?FindInstance(id):nullptr;
+        couch_buffs::Sample before;
+        const bool sampled=probe::Read(id,first,before);
+        const auto generation=balance::generation;
+        auto* ret=original(self,other,result,argc,args);
+        if(generation==balance::generation && ret && IsNumber(*ret) && ToReal(*ret)==1) {
+            probe::watch={};
+            if(sampled) probe::Observe(id,first,item,before);
+            else Log("couch: potion P1 item=%d unavailable",item);
+        }
+        return ret;
+    }
 #ifdef COUCH_INPUT_TEST
     Log("couch: native inventory P%d item %d %s",second?2:1,item,outcome==Outcome::Eaten?"eaten":"blocked");
 #endif

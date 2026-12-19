@@ -55,6 +55,9 @@ bool LoadRealVersion() {
 // Runs on a worker thread: MinHook suspends threads and allocates, which must not happen under the loader lock.
 DWORD WINAPI InstallCoop(LPVOID) {
     coop::LogOpen();
+#ifdef COOP_VERSION
+    coop::Log("couch: build %s", COOP_VERSION);
+#endif
     yyc::InitImageDelta();
     coop::Log("coop_native loaded, image delta 0x%08X", static_cast<unsigned>(yyc::g_imageDelta));
     if (!yyc::IsSupportedBuild()) {

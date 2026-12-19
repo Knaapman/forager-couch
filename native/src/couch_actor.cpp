@@ -6,6 +6,7 @@
 #include "couch_items.h"
 #include "gui.h"
 #include "log.h"
+#include "couch_sample.h"
 #include "puppet.h"
 
 #include <algorithm>
@@ -35,8 +36,7 @@ constexpr int kBoss=24,kSlimeKing=27,kToxicGuardian=45;
 constexpr uint32_t kVisible=0x01AD8C80; // CanHit checks the instance's visible flag.
 bool Boss(int object) {
     // Both sigil bosses derive from parEnemy directly, not parBoss.
-    return object==kSlimeKing || object==kToxicGuardian || object==32 ||
-           object==34 || object==36 || object==41 || object==42;
+    return balance::Boss(object);
 }
 bool Enemy(CInstance* actor,int object) {
     return object==obj::parEnemy || (object>0 && object!=obj::player &&
@@ -47,11 +47,17 @@ bool Attackable(CInstance* target,int object) {
     // another member of a volley just changed the encounter.
     return !Boss(object) || GetBuiltinReal(target,kVisible)==1;
 }
-double Health(int id) {
+bool ReadHealth(int id,double& n) {
     RValue hp{};
-    const double n = GetVar(id, slot::hp, &hp) && IsNumber(hp) ? ToReal(hp) : 0;
+    const bool valid=GetVar(id,slot::hp,&hp) && IsNumber(hp) && std::isfinite(ToReal(hp));
+    if(valid) n=ToReal(hp);
     Free(&hp);
-    return std::isfinite(n) ? n : 0;
+    return valid;
+}
+double Health(int id) {
+    double n=0;
+    ReadHealth(id,n);
+    return n;
 }
 
 void FriendlyHit(CInstance* p1) {
@@ -149,7 +155,7 @@ void NativeHit(CInstance* p2, CInstance* target, int actorId, RValue* prior) {
 }
 
 // Match sync_hits::ApplyHit's native User 0, without the network side effects.
-void Damage(CInstance* p2, int id, double amount, bool renewal=false) {
+void Damage(CInstance* p2, int id, double amount, bool renewal=false,bool melee=true) {
     CInstance* target = FindInstance(id);
     if (!target || IsDeactivated(target)) return;
     const double before = Health(id);
@@ -157,7 +163,13 @@ void Damage(CInstance* p2, int id, double amount, bool renewal=false) {
     const double x=GetBuiltinReal(target,va::YYVar_x), y=GetBuiltinReal(target,va::YYVar_y);
     const double object=GetBuiltinReal(target,va::YYVar_object_index);
     if(!Attackable(target,int(object))) return;
-    const bool reward=(renewal || wings) && Enemy(p2,int(object));
+    const bool track=melee && (balance::fight.enabled || balance::meter.running);
+    const bool enemy=(renewal || wings || track) && Enemy(p2,int(object));
+    const bool reward=(renewal || wings) && enemy;
+    const double base=amount;
+    if(melee && enemy && balance::fight.enabled && !couch::P1Down() && home::Data().hp>0 &&
+       balance::fight.room==int(GetBuiltinReal(p2,va::YYVar_room)))
+        amount=balance::fight.Amount(amount,2,id,int(object),target);
     RValue timer = Real(GetBuiltinReal(target, kRoomSpeed)), dmg = Real(amount);
     const int actorId=static_cast<int>(GetBuiltinReal(p2,va::YYVar_id));
     RValue prior{};
@@ -168,8 +180,13 @@ void Damage(CInstance* p2, int id, double amount, bool renewal=false) {
     // themselves. No direct HP or phase writes, even on a finishing blow.
     NativeHit(p2,target,actorId,restore?&prior:nullptr);
     Free(&prior);
-    const bool present = FindInstance(id) != nullptr;
-    const double after = present ? Health(id) : 0;
+    auto* remaining=FindInstance(id);
+    if(remaining && remaining!=target) return;
+    const bool present = remaining!=nullptr;
+    double after=0;
+    if(present && (IsDeactivated(target) || GetBuiltinReal(target,va::YYVar_object_index)!=object ||
+                   !ReadHealth(id,after))) return;
+    if(track && enemy) balance::Applied(2,id,int(object),target,before,after,amount<base);
     if (after < before) couch_input::Vibrate(2,.32f,58);
     if (after <= 0) {
         couch_items::Harvest(x,y);
@@ -752,7 +769,7 @@ void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) 
             !Clear(p2,x,y-(ranged?5:2),t.x,t.y-(ranged?5:2),t.id,ranged)) return;
         if(!t.puzzle && (Health(t.id)<=0 || !Attackable(target,t.object))) return;
         if(rod) Element(p2,t);
-        if(!t.puzzle) Damage(p2,t.id,damage,perks.renewal);
+        if(!t.puzzle) Damage(p2,t.id,damage,perks.renewal,!ranged);
     };
     const bool friendly=home::Config().friendly && !couch::P1Down();
     const double dx=GetBuiltinReal(p1,va::YYVar_x)-x,dy=GetBuiltinReal(p1,va::YYVar_y)-y;

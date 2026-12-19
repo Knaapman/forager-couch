@@ -2,12 +2,15 @@
 # Use -Lab only for a test build with local simulated controllers and diagnostics.
 param(
     [switch]$Lab,
+    [switch]$Study,
     [string]$Version = '',
     [ValidateRange(1,16)][int]$Jobs = 6
 )
 $ErrorActionPreference = 'Stop'
 
-if (-not $Version) { $Version = 'couch-1.2.0' }
+if (-not $Version) {
+    $Version = if ($Study) { 'couch-1.3.0-study' } elseif ($Lab) { 'couch-1.3.0-lab' } else { 'couch-1.3.0-dev' }
+}
 $Version = $Version.Trim() -replace '^v', ''
 if ($Version -notmatch '^[0-9A-Za-z.+-]+$') { throw "bad version '$Version'" }  # it goes into a C string literal
 
@@ -18,13 +21,16 @@ $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars32.bat'
 
 $root = $PSScriptRoot
 $out = Join-Path $root 'build'
+if ($Lab -and $Study) { throw 'Choose one diagnostic build.' }
 if ($Lab) { $out = Join-Path $root 'lab' }
+if ($Study) { $out = Join-Path $root 'study' }
 New-Item -ItemType Directory -Force $out | Out-Null
 
 $mh = Join-Path $root 'third_party\minhook'
 # Explicit entry points prevent unused upstream networking, graphics and
 # generated map data from reaching either DLL. pack_couch.py uses the same list.
 $defines = ''
+if ($Study) { $defines = '/DCOUCH_GROWTH_STUDY' }
 $units = @(Get-Content (Join-Path $root 'local-sources.txt'))
 if ($Lab) {
     if (!(Test-Path (Join-Path $root 'lab-sources.txt'))) {
@@ -49,7 +55,7 @@ try { cmd /c "`"$vcvars`" >nul && $cl"
 } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE)" }
 Write-Host "built $out\version.dll ($Version)"
-if (!$Lab) {
+if (!$Lab -and !$Study) {
     $package = Join-Path $out 'version.dll'
     (Get-FileHash $package).Hash | Set-Content "$package.sha256" -Encoding Ascii
 }

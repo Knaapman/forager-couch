@@ -6,19 +6,25 @@ import sys
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-output = Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-1.2.0.zip'
+output = Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-1.3.0-dev.zip'
 names = set("""
 COUCH.md START.md TESTS.md Deploy.ps1 Install.cmd Uninstall.cmd Rollback.cmd LICENSE
 tools/gametest/deploy_test/run.ps1 tools/gametest/deploy_test/README.md tools/gametest/couch_save_test/Recover.ps1
 native/build.ps1 native/build/version.dll native/build/version.dll.sha256
 native/third_party/minhook/LICENSE.txt tools/pack_couch.py
 tools/gametest/offline.ps1
+native/src/couch_spawn.h
+BALANCE.md BUFFS.md MEASURE.md SPAWNING.md
+tools/balance_report/report.py tools/balance_report/test_report.py
 tools/GamepadCheck/ControllerCheck.cs tools/GamepadCheck/ControllerCheck.exe
 tools/GamepadCheck/Build.cmd tools/GamepadCheck/README.md
 """.split())
 names.add('Quick start.html')
-if (root / 'README.md').is_file():
-    names.add('README.md')
+# The repository front page links to screenshots and the published build.
+# Make the offline guide the package entry point, even when repacking a ZIP.
+names.add('README.md')
+def source_path(name):
+    return root / ('BALANCE.md' if name == 'README.md' else name)
 
 # The development tree can also contain the upstream LAN implementation,
 # binary assets and room data. Ship only local entry points and their headers.
@@ -47,7 +53,8 @@ for pattern in ('native/third_party/minhook/include/*',
             names.add(path.relative_to(root).as_posix())
 for folder in ('couch_input_test','couch_backup_test','couch_bag_test','couch_save_test',
                'couch_actor_test','couch_view_test','couch_craft_test','couch_place_test',
-               'couch_learn_test','couch_xp_test','couch_dig_test','couch_meals_test'):
+               'couch_learn_test','couch_xp_test','couch_dig_test','couch_meals_test',
+               'couch_spawn_test','couch_buffs_test','couch_combat_test'):
     names.update('tools/gametest/'+folder+'/'+n for n in ('run.cmd','test.cpp') if n!='test.cpp' or folder!='couch_input_test')
     for name in ('run.cmd','README.md','test.cpp','menu.cpp','flow.cpp','.gitignore'):
         path = root / 'tools' / 'gametest' / folder / name
@@ -64,25 +71,25 @@ for marker in (b'\x89PNG\r\n\x1a\n',b'RIFF',b'COOP_ROOM_INTERIORS'):
         raise ValueError('embedded artwork, audio or legacy interiors found')
 if b'WS2_32.DLL' in binary.upper():
     raise ValueError('network dependency found in the release build')
-for marker in ('couch hooks %s','GetFileVersionInfoByHandle','couch: local event hook failed:'):
+for marker in ('couch hooks %s','GetFileVersionInfoByHandle','couch: local event hook failed:', 'couch: stats mode=', 'p1BossDamage=', 'couch: build %s', 'couch-1.3.0-dev'):
     if marker.encode() not in binary:
         raise ValueError('release marker missing '+marker)
-for marker in ('COOP_DEBUG_PORT','ForagerCouchInput','LabProfiles'):
+for marker in ('COOP_DEBUG_PORT','ForagerCouchInput','LabProfiles','couch: growth study'):
     if any(marker.encode(enc) in binary for enc in ('ascii','utf-16le')):
         raise ValueError('lab DLL is not a distributable')
 for name in names:
-    path=root/name
+    path=source_path(name)
     if not path.is_file() or path.is_symlink() or root not in path.resolve().parents:
         raise ValueError('unexpected path '+name)
 with zipfile.ZipFile(output, 'x', zipfile.ZIP_DEFLATED, compresslevel=9) as package:
     for name in sorted(names):
-        package.write(root/name,name)
+        package.write(source_path(name),name)
 with zipfile.ZipFile(output) as package:
     bad=package.testzip()
     if bad:
         raise ValueError('bad ZIP member '+bad)
     for name in names:
-        if package.read(name)!=(root/name).read_bytes():
+        if package.read(name)!=source_path(name).read_bytes():
             raise ValueError('changed while packing '+name)
 print(output, len(names), 'files')
 print('DLL SHA256',digest)

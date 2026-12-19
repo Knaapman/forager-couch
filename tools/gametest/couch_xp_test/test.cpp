@@ -347,6 +347,16 @@ int main() {
     puts("PASS missing, nonnumeric, nonpositive and nonfinite inputs pass unchanged without corrupting carry");
     Reset(2);nested=true;Fire(Real(9),5,true);
     puts("PASS nested XP scales each distinct callback once and restores the outer argument and recipient");
+    Reset(2);
+    auto& meter=coop::balance::meter;
+    meter.Step(true,true,2,{});
+    Fire(Real(1),1);Fire(Real(1),0,true);Fire(Real(7),4,true);
+    CHECK(meter.sample.xpBase==9 && meter.sample.xpAward==5);
+    meter.Step(true,false,2,{});active=false;
+    Fire(Real(7),7,false,true);
+    CHECK(meter.sample.steps==1 && meter.sample.xpBase==7 && meter.sample.xpAward==7);
+    meter.Flush();active=true;
+    puts("PASS measurement counts suppressed awards without changing rounding or carrying into solo");
     Fault();
     puts("PASS a simulated native exception restores the original argument and P2 context before the next award");
     Combat();

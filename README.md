@@ -1,3 +1,5 @@
+> **Local development branch.** [1.3.0-dev combat settings and test plan](BALANCE.md) have had offline checks only. The screenshots and download below are for the published 1.2.0 release.
+
 <h1 align="center"><img src="docs/forager-couch.svg" width="960" alt="Forager Couch"></h1>
 
 <p align="center">

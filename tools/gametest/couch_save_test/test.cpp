@@ -402,6 +402,33 @@ static void run(const fs::path& root) {
     home::SaveSettings();
     CHECK(home::LoadConfig().view==0 && readBytes(controls).find("v2 ")==0);
     {
+        const auto file=profiles/"balance.txt",staged=profiles/"balance.txt.tmp";
+        const auto old=readBytes(controls);
+        CHECK(!fs::exists(file) && home::LoadConfig().combat==coop::balance::presets[0]);
+        home::Config().combat={25,75,0,9};
+        home::Config().measure=1;
+        notices=0;
+        home::SaveSettings();
+        CHECK(!notices && home::LoadConfig().combat==home::Config().combat && home::LoadConfig().measure==1);
+        CHECK(readBytes(controls)==old && !fs::exists(profiles/"xp-pace.txt"));
+        put(staged,"pending");
+        home::Config().combat={};
+        home::Config().measure=0;
+        home::SaveSettings();
+        CHECK(notices==1 && home::LoadConfig().measure==1 && readBytes(staged)=="pending");
+        CHECK(fs::remove(staged));
+        for(auto* bad:{"v1 1 50 1 12 0","v1 25 125 1 12 0","v1 0 0 1 0 0","v2 0 0 0 12 1",
+                      "v1 0 0 0 12 1 x","v1 50 0 0 12 -1","v1 0 0 2 12 1",""}) {
+            put(file,bad);notices=0;
+            home::SaveSettings();
+            const auto loaded=home::LoadConfig();
+            CHECK(notices==1 && readBytes(file)==bad && loaded.combat==coop::balance::presets[0] && loaded.measure==0);
+        }
+        CHECK(fs::remove(file));
+        notices=0;
+        std::cout << "PASS 1.3 combat defaults, custom save and malformed and pending balance files preserved\n";
+    }
+    {
         const auto pace=profiles/"xp-pace.txt";
         const auto pending=profiles/"xp-pace.txt.tmp";
         const auto old=readBytes(controls);

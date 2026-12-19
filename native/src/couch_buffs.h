@@ -1,0 +1,110 @@
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace coop::couch_buffs {
+// Offline preparation only. A cauldron recipe identifies an item, not a buff
+// row. Require a verified mapping supplied by the caller before any payment.
+constexpr int kFirstPotion=89, kLastPotion=96, kRowLimit=64;
+constexpr bool TimedPotion(int item) { return item>=kFirstPotion && item<=kLastPotion; }
+constexpr bool ValidRow(int row) { return row>=0 && row<kRowLimit; }
+
+// Upstream ReadBuffs reads at most 64 rows. Only HasBuff's active flag in
+// column zero has a known meaning here. No assumption about timer columns.
+struct Sample {
+    std::array<double,kRowLimit> flag{};
+    int rows=0;
+};
+// Read-only calibration. Compare a clean baseline with the first active
+// frame. A native array resize, unreadable row (NaN), changing shrine or
+// two simultaneous effects means the observation needs to be repeated.
+inline int NewlyActive(const Sample& before,const Sample& after) {
+    if(before.rows<=0 || before.rows>kRowLimit || before.rows!=after.rows) return -1;
+    int found=-1;
+    for(int row=0;row<before.rows;++row) {
+        const double a=before.flag[row],b=after.flag[row];
+        if(!std::isfinite(a) || !std::isfinite(b)) return -1;
+        if((a!=0)==(b!=0)) continue;
+        if(found!=-1 || a!=0) return -1;
+        found=row;
+    }
+    return found;
+}
+
+// Enter measured durations in gameplay steps. Spellbind is a separate
+// observation so missing data or rounding never causes a guessed lifetime.
+struct Effect {
+    int item=0, row=-1;
+    std::uint32_t normal=0, spellbind=0;
+};
+struct Selection {
+    std::uint64_t session=0;   // Nonzero generation for this loaded world.
+    int item=0, total=0, share=0;
+    bool split=true;
+    bool Valid() const {
+        return session && TimedPotion(item) && total>0 &&
+               share>=0 && share<=total && (!split || share>0);
+    }
+    bool Matches(const Selection& now) const {
+        return session==now.session && item==now.item && total==now.total &&
+               share==now.share && split==now.split;
+    }
+};
+enum class Result { Blocked, AlreadyActive, PaymentFailed, SessionEnded, Applied };
+
+// Owned by the logical P2 character, independent of the physical pad and
+// any replacement puppet. Never mirror effects onto P1 or a native array.
+class Timers {
+    struct Active { int item=0; std::uint32_t left=0; };
+    std::array<Active,kRowLimit> effects{};
+    std::uint64_t session=0;
+    bool charging=false;
+public:
+    // Use a fresh generation even when reloading the same slot. Zero on
+    // unload. Preserve the active transaction guard during a nested unload.
+    void Bind(std::uint64_t generation) {
+        if(session!=generation) { effects={}; session=generation; }
+    }
+    std::uint32_t Remaining(int row) const {
+        return ValidRow(row)?effects[row].left:0;
+    }
+    // Advance exactly once per gameplay step. An open personal backpack
+    // continues gameplay. A paused world must not spend any steps.
+    void Advance(std::uint32_t steps) {
+        for(auto& effect:effects) {
+            if(!effect.left) continue;
+            if(steps>=effect.left) effect={};
+            else effect.left-=steps;
+        }
+    }
+    // Call on a fresh, intentional P2 press. The adapter supplies a current
+    // stock snapshot, a live controller/actor check and a guarded one-item
+    // debit. A rejected or ambiguous debit must never be attempted twice.
+    template<class Debit>
+    Result Drink(const Effect& effect,const Selection& selected,const Selection& now,
+                 bool ready,bool spellbind,Debit&& debitOne) {
+        const auto duration=spellbind?effect.spellbind:effect.normal;
+        if(charging || !ready || !duration || !ValidRow(effect.row) ||
+           session!=now.session || effect.item!=now.item ||
+           !now.Valid() || !selected.Matches(now)) return Result::Blocked;
+        // Avoid spending a second dose until the native refresh policy has
+        // been established. Reusing the same row for another item also fails.
+        if(Remaining(effect.row)) return Result::AlreadyActive;
+        for(const auto& active:effects)
+            if(active.item==effect.item) return Result::AlreadyActive;
+        const int row=effect.row,item=effect.item;
+        const auto generation=session;
+        struct Guard {
+            bool& flag;
+            explicit Guard(bool& value):flag(value) { flag=true; }
+            ~Guard(){ flag=false; }
+        } guard(charging);
+        if(!debitOne(item)) return Result::PaymentFailed;
+        if(session!=generation) return Result::SessionEnded;
+        effects[row]={item,duration};
+        return Result::Applied;
+    }
+};
+}

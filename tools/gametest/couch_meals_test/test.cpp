@@ -30,6 +30,7 @@ void BuildTab() {}
 yyc::RValue* __cdecl Native(yyc::CInstance* self,yyc::CInstance* other,yyc::RValue* result,int argc,yyc::RValue** args) {
     CHECK(self==fake::host && self==other && argc==1 && args && *args);
     ++fake::natives;
+    if(yyc::buffRows) yyc::buffMask|=4;
     *result=yyc::Real(1);
     return result;
 }
@@ -303,6 +304,30 @@ int main() {
     CHECK(Select(88) && debits==5 && grid[1].amount==1 && p.hp==3 && p.energy==100);
     CHECK(!Select(88) && debits==5 && hostHp==2 && hostEnergy==45 && mealXp==24);
     std::puts("PASS one healing potion restores only P2 without food XP and full health rejects a second dose");
+    {
+        namespace b=coop::balance;
+        namespace probe=coop::probe;
+        shared=false;bags=false;
+        using namespace yyc;
+        buffRows=5;buffSkip=3;
+        const int prev=natives;
+        CHECK(Select(89) && !buffReads && !probe::watch.item);
+        buffMask=0;b::hostId=42;b::meter.Step(true,true,2,{});
+        CHECK(Select(89) && buffReads==8 && probe::watch.item==89 && probe::watch.row==2);
+        for(int i=0;i<30;++i) probe::Step(host);
+        CHECK(buffReads==9 && probe::watch.steps==30);
+        buffMask=0;
+        for(int i=0;i<30;++i) probe::Step(host);
+        CHECK(!probe::watch.item && buffReads==10);
+        buffRows=65;
+        CHECK(Select(89) && !probe::watch.item && buffReads==10);
+        buffRows=5;buffMask=4;
+        CHECK(Select(89) && !probe::watch.item);
+        buffMask=0;CHECK(Select(89) && probe::watch.item==89);
+        b::End();probe::Step(host);CHECK(!probe::watch.item && natives==prev+5);
+        buffRows=0;buffSkip=-1;shared=true;bags=true;
+        puts("PASS opt-in P1 potion observation, single native dispatch, empty rows, ambiguous refresh, expiry and reset");
+    }
     sigils::Test();
     return 0;
 }
