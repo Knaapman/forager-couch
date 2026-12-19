@@ -4,6 +4,8 @@
 
 **One world · Two controllers · Shared progression**
 
+I made this for fun so my wife and I could play Forager together on the couch. I built on [melogo5’s open-source multiplayer mod](https://github.com/melogo5/forager-coop) and **100% vibe coded the couch co-op additions with AI**.
+
 [**Download 1.2.0 for Windows**](https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip)　·　[Photo guide](docs/PLAY.md)　·　[Controls](START.md)　·　[Release notes](https://github.com/Knaapman/forager-couch/releases/tag/v1.2.0)
 
 [![P1 explores the new island while P2 stays by the furnace. Each has their own hearts and stamina.](docs/screenshots/split-screen.jpg)](docs/PLAY.md)
