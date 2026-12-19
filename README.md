@@ -9,6 +9,7 @@
   <a href="https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip"><strong>⬇ Download v1.2.0 for Windows</strong></a><br>
   <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
   <a href="START.md">Controls</a> &nbsp; · &nbsp;
+  <a href="#co-op-balance-and-modifiers">Balance</a> &nbsp; · &nbsp;
   <a href="docs/PLAY.md">Screenshots</a>
 </p>
 
@@ -42,6 +43,31 @@
 
 [Follow an island from the first bridge to the next land purchase](docs/PLAY.md) · [See the boss fights and rewards](docs/PLAY.md#boss-fights-and-rewards)
 
+## Co-op balance and modifiers
+
+**Team XP defaults to 80% more effort.** With P2 playing, 90 base XP earns the team 50 XP before bonuses. If you each earn XP at your usual solo pace, you’ll level about **11% faster together**. Playing solo restores the normal rate. Joining or leaving never changes XP you’ve already earned.
+
+To adjust these settings, press **View on pad 2**. Use **LB / RB** to switch pages, **Left / Right** to change a value and **A** or **B** to save. Previous settings carry over.
+
+| Setting | Default | Other options |
+| --- | --- | --- |
+| Team XP pace | **80% more effort** (5/9 XP) | **50% more effort** (2/3 XP) or **Normal** (full XP) |
+| Friendly fire | **Off** | **On** lets you hurt each other |
+| P2 damage taken | **Normal** (1× damage, 1 second of protection after a hit) | **Easy** (0.5×, 1.5 seconds) or **Hard** (1.5×, 0.75 seconds) |
+| P2 level | **Shared** follows the team’s level and permanent heart and stamina upgrades | **Personal** gives P2 a separate level for maximum hearts and stamina. Skills and unlocks stay shared. |
+| Inventory | **P2 share** reserves part of each stack for P2 | **Shared** lets either player use the whole stack. Food still only helps the person who eats it. |
+
+<details>
+<summary><strong>How stamina and rescues work</strong></summary>
+
+- **P2 stamina** drains with distance walked. Holding **B** to sprint makes P2 18% faster and costs 2.5× as much energy over the same distance. A dodge costs 4 energy and has a 0.75-second cooldown.
+- **If P1 falls**, P2 normally has 12 seconds to get close and hold **A** for 1.5 seconds. P1 returns with one heart. Another fall within 10 seconds skips the rescue window.
+- **If P2 falls**, P1 stays close for 1.5 seconds. P2 returns with half their maximum hearts rounded up and at least 30 energy.
+
+Times assume 60 game steps per second. [More on rescue limits](COUCH.md#rooms-and-rescues) · [XP calculations](COUCH.md#team-xp-pace)
+
+</details>
+
 ## Keep this handy on the couch
 
 | Action | Controller |
@@ -70,13 +96,6 @@ Yes. Leave P2 unjoined for solo play. To continue a co-op world, use the same St
 <summary><strong>What if the second controller won’t join?</strong></summary>
 
 Close any menus, let go of both sticks and tap **Start** alone on pad 2. If co-op is disabled, use **View** on pad 2 to enable it. If needed, close Forager and run `tools\GamepadCheck\ControllerCheck.exe` from the extracted ZIP. [Controller troubleshooting](START.md#if-one-controller-is-missing)
-
-</details>
-
-<details>
-<summary><strong>How fast do we level up?</strong></summary>
-
-With two players, the default **80% more effort** setting awards 5/9 of base XP. If you both gather at your usual solo pace, the team levels about 11% faster before bonuses and rounding. For a faster game, choose **View on pad 2 → Team XP pace → 50% more effort** or **Normal**. Solo keeps the original rate.
 
 </details>
 
