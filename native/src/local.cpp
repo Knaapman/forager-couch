@@ -8,6 +8,7 @@
 #include "couch_home.h"
 #include "couch_input.h"
 namespace coop {
+namespace couch_skills {bool Install();}
 namespace {
 yyc::EventFn originalMenu;
 // Some starts skip the input picker when switching focus. A deliberate Start
@@ -76,7 +77,7 @@ bool InstallLocal() {
     SetEnvironmentVariableW(L"COOP_DEBUG_PORT",L"1");
     debugport::Start();
 #endif
-    if(!couch_input::Install() || !couch::InstallViews() || !couch_place::Install()) return false;
+    if(!couch_input::Install() || !couch::InstallViews() || !couch_place::Install() || !couch_skills::Install()) return false;
     return MH_CreateHook(yyc::At<void*>(0x00E95C80), reinterpret_cast<void*>(&MenuStep),
                          reinterpret_cast<void**>(&originalMenu))==MH_OK &&
         puppet::InstallHooks(&OnStep,nullptr) && InstallLocalEvents();

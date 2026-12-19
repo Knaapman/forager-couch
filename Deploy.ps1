@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 
 function Get-CouchHashes {
     @{
-        Previous = '26C18B7CF5DA85C5D84C6BA6288D1F7C539C19D6235BD2FF4680438D9CDC43A0'
+        Previous = '69F44F960705A20F7913FBFF51E989D275AD642BA6AB0B8BA3EB4B62F0810397'
         Exe = 'AD2B90F164320F646C340B0BE60AF966851DFDC74DCE366580F3DCD531853AE6'
         Data = '0F5CCBFBBD80DD7EB5F1C4FDE676C4C1F8F1DC77E24BCCE9086D8EC2B38144E8'
     }
@@ -120,7 +120,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     $game = $found.Path
     $file = Join-Path $game 'version.dll'
     $package = Join-Path $Root 'native\build\version.dll'
-    $backup = Join-Path $Root 'Forager-Couch-0.6.0.rollback'
+    $backup = Join-Path $Root 'Forager-Couch-0.7.0.rollback'
     $receipt = Join-Path $Root 'installed.sha256'
     $old = Get-CouchExisting $file
     $removing = $Action -eq 'Uninstall'
@@ -151,7 +151,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
         $desired = $hashes.Previous
         $source = $backup
         if($old -ne $desired -and (Get-CouchExisting $backup) -ne $desired) {
-            throw 'A verified 0.6.0 backup was not found. Run Rollback.cmd from the folder used to upgrade.'
+            throw 'A verified 0.7.0 backup was not found. Run Rollback.cmd from the folder used to upgrade.'
         }
     } elseif($old -eq $hashes.Previous -and $old -ne $desired) {
         if(!(Test-Path -LiteralPath $backup)) {
@@ -191,11 +191,11 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
         Clear-CouchTemporary $record $receiptAfter
     }
     if($removing) { Write-Host 'Local co-op removed. Saves and backups preserved.' }
-    elseif($Action -eq 'Rollback') { Write-Host 'Forager Couch 0.6.0 restored. Start Forager in Steam.' }
+    elseif($Action -eq 'Rollback') { Write-Host 'Forager Couch 0.7.0 restored. Start Forager in Steam.' }
     elseif($old -eq $desired) { Write-Host 'This release is already installed.' }
     else {
         Write-Host "Installed local co-op in $game. Start Forager in Steam."
-        if($old) { Write-Host 'To return to 0.6.0, keep this folder and use Rollback.cmd.' }
+        if($old) { Write-Host 'To return to 0.7.0, keep this folder and use Rollback.cmd.' }
     }
 }
 

@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-if (-not $Version) { $Version = 'couch-0.7.0' }
+if (-not $Version) { $Version = 'couch-0.8.0' }
 $Version = $Version.Trim() -replace '^v', ''
 if ($Version -notmatch '^[0-9A-Za-z.+-]+$') { throw "bad version '$Version'" }  # it goes into a C string literal
 

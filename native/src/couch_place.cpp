@@ -106,11 +106,18 @@ RValue* __cdecl Down(CInstance* self,CInstance* other,RValue* r,int n,RValue** a
     return Answer(r,key>=1 && key<=4 && key==routed->direction);
 }
 RValue* __cdecl Pressed(CInstance* self,CInstance* other,RValue* r,int n,RValue** args) {
+    if(skillChoice && skillChoice==self) return Answer(r,false);
     if(!routing || routing!=self) return pressed(self,other,r,n,args);
     // B is handled once in Step. Avoid native P1 cancellation leaking in.
     return Answer(r,false);
 }
 RValue* __cdecl Interact(CInstance* self,CInstance* other,RValue* r,int n,RValue** args) {
+    if(skillChoice && skillChoice==self) {
+#ifdef COUCH_INPUT_TEST
+        Log("skill hold routed to selection");
+#endif
+        return Answer(r,true);
+    }
     if(!routing || routing!=self) return interact(self,other,r,n,args);
     auto& cursor=*routed;
     if(!cursor.confirm) return Answer(r,false);

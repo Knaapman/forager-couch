@@ -4,6 +4,8 @@
 #include "MinHook.h"
 #include "couch.h"
 #include "couch_items.h"
+#include "couch_home.h"
+#include "couch_xp.h"
 #include "familiars.h"
 #include "log.h"
 #include "puppet.h"
@@ -46,8 +48,27 @@ void __cdecl CollectHook(yyc::CInstance* drop, yyc::CInstance* other) {
 // Enemy death and familiar callbacks can award XP outside an active swing.
 yyc::RValue* __cdecl GainXpHook(yyc::CInstance* self, yyc::CInstance* other, yyc::RValue* result,
                                  int argc, yyc::RValue** args) {
-    if (!couch::Active()) return gainXp(self, other, result, argc, args);
-    return puppet::GainSharedXp(gainXp, self, other, result, argc, args);
+    if (!couch::Active()) {
+        couch_xp::Reset();
+        return gainXp(self, other, result, argc, args);
+    }
+    if(!args || argc<1 || !args[0] || !yyc::IsNumber(*args[0]))
+        return puppet::GainSharedXp(gainXp,self,other,result,argc,args);
+    const auto amount=yyc::ToReal(*args[0]);
+    const auto scaled=couch_xp::team.Take(amount,home::Config().xpPace);
+    if(amount>0 && scaled==0) return result;
+    if(amount==scaled || !std::isfinite(scaled))
+        return puppet::GainSharedXp(gainXp,self,other,result,argc,args);
+    auto award=yyc::Real(scaled);
+    auto* saved=args[0];
+    yyc::RValue* value=nullptr;
+    args[0]=&award;
+    __try {value=puppet::GainSharedXp(gainXp,self,other,result,argc,args);}
+    __finally {args[0]=saved;}
+#ifdef COUCH_INPUT_TEST
+    Log("couch: team XP %.3f -> %.3f",amount,scaled);
+#endif
+    return value;
 }
 }
 

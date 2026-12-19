@@ -1,6 +1,7 @@
 // Local-only second actor. A network puppet supplies the real objPlayer and all
 // rendering. Its normal Step stays suppressed to avoid double-consuming P1 input.
 #include "couch.h"
+#include "couch_xp.h"
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,7 @@ using yyc::va::YYVar_y;
 
 constexpr int kParSolid = 271; // walls, closed doors, obstacles, structures and resources
 constexpr int kBarrier = 195;
+constexpr int kInteriorExit = 276; // objDoorBackToGame in all three upstream interior_plans.inc layouts
 constexpr uint32_t kRoomWidth = 0x01AD8748, kRoomHeight = 0x01AD88E8; // skilltab.cpp
 constexpr int kGameMode = 0x527;
 constexpr uint32_t kIsMenuOpen = 0x00835040;
@@ -43,13 +45,13 @@ struct Rescue {
     int remaining = 0;
     int progress = 0;
     int cooldown = 0;
-    bool abort = false, missing = false;
+    bool abort = false, missing = false, distant = false;
     bool failed = false;
     double fatalHp = 0;
 };
 struct Local {
     bool joined = false;
-    int slot = -1, room = -1;
+    int slot = -1, room = -1, world = -1, player = -1;
     float x = 0, y = 0, aimX = 1, aimY = 0;
     float facing = 1, stride = 0;
     int revive = 0, exhaust = 0, recoil = 0;
@@ -62,9 +64,9 @@ struct Local {
     Rescue rescue;
 };
 Local g;
-// These four single-player rooms own temporary player objects. Drop the
-// puppet there and resume only a party returning to the same live world.
-struct ReturnSeat {int slot=-1, pad=-1, wait=0;} returning;
+// Some builds step the skill tree's temporary avatar. Never attach a
+// companion to it. Only resume in the room and save we actually left.
+struct ReturnSeat {int slot=-1, pad=-1, wait=0, room=-1;} returning;
 int WorldSlot() {
     auto* v=yyc::GlobalVar(yyc::slot::saveFile);
     double n=v && yyc::IsNumber(*v)?yyc::ToReal(*v):-1;
@@ -82,9 +84,11 @@ bool MenuOpen(CInstance* p1) {
 bool Walkable(CInstance* self, double x, double y) {
     if (!(x >= 4 && y >= 4 && x < GetBuiltinReal(self,kRoomWidth)-4 &&
           y < GetBuiltinReal(self,kRoomHeight)-4)) return false;
-    if(GetBuiltinReal(self,yyc::va::YYVar_room)!=yyc::kRoomGame) {
+    const int room=int(GetBuiltinReal(self,yyc::va::YYVar_room));
+    if(room!=yyc::kRoomGame) {
         return CallReal(self,"collision_rectangle",{x-3, y-3, x+3, y, kParSolid, 1, 1})<=0 &&
-            CallReal(self,"collision_rectangle",{x-3, y-3, x+3, y, kBarrier, 1, 1})<=0;
+            CallReal(self,"collision_rectangle",{x-3, y-3, x+3, y, kBarrier, 1, 1})<=0 &&
+            (!IsInterior(room) || CallReal(self,"collision_rectangle",{x-3,y-3,x+3,y,kInteriorExit,1,1})<=0);
     }
     yyc::RValue a = yyc::Real(x), b = yyc::Real(y), result{};
     yyc::RValue* args[] = {&a, &b};
@@ -120,8 +124,9 @@ Limits Screen(CInstance* self, float x, float y) {
 
 bool Unobstructed(CInstance* p1,float x,float y,float tx,float ty) {
     if(CallReal(p1,"collision_line",{x,y-2.,tx,ty-2.,kParSolid,1,1})>0) return false;
-    return g.room==yyc::kRoomGame ||
-        CallReal(p1,"collision_line",{x,y-2.,tx,ty-2.,kBarrier,1,1})<=0;
+    if (g.room==yyc::kRoomGame) return true;
+    if (CallReal(p1,"collision_line",{x,y-2.,tx,ty-2.,kBarrier,1,1})>0) return false;
+    return !IsInterior(g.room) || CallReal(p1,"collision_line",{x,y-2.,tx,ty-2.,kInteriorExit,1,1})<=0;
 }
 void Regroup(CInstance* p1, float x, float y, const Limits& view) {
     g.dodge.frames=g.revive=g.recall=0;
@@ -245,6 +250,19 @@ void Pose(CInstance* p1, float py) {
     puppet::Update(p1, kPeer, s);
 }
 
+// In stock-camera rooms the lead player can move the camera while the
+// companion is reading a personal panel. Regroup before drawing that panel,
+// including while P2 is down, so nobody is stranded beyond the view.
+void KeepInView(CInstance* p1,float x,float y,const Limits& view) {
+    if (view.Contains(g.x,g.y)) return;
+    Regroup(p1,x,y,view);
+    auto& p=home::Data();
+    p.x=g.x;
+    p.y=g.y;
+    home::Dirty();
+    Pose(p1,y);
+}
+
 void Stats(CInstance* p1) {
     auto& p = home::Data();
     float sharedHearts=0;
@@ -310,19 +328,24 @@ void Survive(CInstance* p1, const couch_input::Pad& pad) {
 bool Reachable(CInstance* p1,float px,float py,float range) {
     return std::hypot(g.x-px,g.y-py)<=range && Unobstructed(p1,px,py,g.x,g.y);
 }
+// Either survivor can be stranded on the wrong side of an obstacle.
+// Charging gets P2 back beside the lead player. It neither heals anyone
+// nor contributes frames to the separate nearby revive.
+bool HoldRegroup(CInstance* p1,float px,float py,const couch_input::Pad& pad,const Limits& view) {
+    constexpr unsigned chord=couch_input::kLT|XINPUT_GAMEPAD_B;
+    if((pad.down&chord)!=chord) {g.recall=0;return false;}
+    if(++g.recall>=kAssistFrames) {
+        Regroup(p1,px,py,view);
+        home::Dirty();
+        if(!P1Down()) home::Notify("p1 stay close to revive");
+    }
+    return true;
+}
 void Downed(CInstance* p1,float px,float py,const couch_input::Pad& pad,const Limits& view) {
     auto& p = home::Data();
     if(!Reachable(p1,px,py,27)) {
-        // A stranded partner can call for help across water. Regroup is
-        // separate from the normal nearby revive and grants no hearts.
         g.revive=0;
-        constexpr unsigned chord=couch_input::kLT|XINPUT_GAMEPAD_B;
-        if((pad.down&chord)!=chord) g.recall=0;
-        else if(++g.recall>=kAssistFrames) {
-            Regroup(p1,px,py,view);
-            home::Dirty();
-            home::Notify("p1 stay close to revive");
-        }
+        HoldRegroup(p1,px,py,pad,view);
         return;
     }
     g.recall=0;
@@ -394,9 +417,19 @@ void BeforeP1Step(CInstance* p1) {
     auto& r=g.rescue;
     if (!g.joined || !p1) return;
     const int room=int(GetBuiltinReal(p1,yyc::va::YYVar_room));
-    if (room!=yyc::kRoomGame || g.room!=room) { r={}; return; }
+    if (!IsPartyRoom(room)) { r={}; return; }
+    const int world=WorldSlot();
+    if (g.world>=0 && world>=0 && world!=g.world) { r={}; return; }
     const int id=int(GetBuiltinReal(p1,yyc::va::YYVar_id));
+    const bool arriving=g.room!=room || g.player!=id;
+    // Never replay the old avatar's fatal hit on its replacement. A move
+    // between playable rooms keeps the party's rescue cooldown. A pending
+    // rescue can follow only the original avatar, with a fresh hold.
     if (P1Down() && r.player!=id) { r={}; return; }
+    if (arriving) {
+        g.previousHp=-1;
+        r.progress=0;
+    }
     if (!P1Down()) {
         yyc::RValue hp{};
         const bool valid=yyc::GetVar(id,yyc::slot::hp,&hp) && yyc::IsNumber(hp)
@@ -416,7 +449,7 @@ void BeforeP1Step(CInstance* p1) {
             return;
         }
         if (r.failed) return;
-        if (r.cooldown>0) { NativeDeath(p1); return; }
+        if (arriving || r.cooldown>0) { NativeDeath(p1); return; }
         const auto* mode=yyc::GlobalVar(kGameMode);
         if (!mode || !yyc::IsNumber(*mode) || yyc::ToReal(*mode)!=0 || !home::Config().enabled ||
             home::Data().hp<=0 || !puppet::Instance(kPeer) || couch_items::NativeUI(p1) ||
@@ -428,7 +461,7 @@ void BeforeP1Step(CInstance* p1) {
         home::Notify("p1 down   hold a nearby",1);
         Log("couch: P1 down id=%d hp=%.1f",id,n);
     } else if (r.abort || --r.remaining<=0 || home::Data().hp<=0 ||
-               !puppet::Instance(kPeer) || !home::Config().enabled) {
+               (!arriving && !puppet::Instance(kPeer)) || !home::Config().enabled) {
         WritePlayerStat(id,kInvulFrames,0);
         WritePlayerStat(id,yyc::slot::hp,r.fatalHp);
         Log("couch: P1 rescue failed, native death check hp %.1f",r.fatalHp);
@@ -458,6 +491,13 @@ void Draw(CInstance* p2) {
         gui::Fill({fx-45,fy+6,fx+45,fy+8},gui::Rgb(90,35,29));
         gui::Fill({fx-45,fy+6,fx-45+90.*r.remaining/kRescueWindow,fy+8},gui::Rgb(243,101,72));
         if(r.progress) gui::Fill({fx-45,fy+9,fx-45+90.*r.progress/kAssistFrames,fy+11},gui::Rgb(136,243,216));
+        if(r.distant && !r.missing && p.hp>0) {
+            gui::Text(x,y-14,"hold lt+b to regroup",.31,gui::Rgb(255,215,132),gui::kAlignCenter);
+            if(g.recall) {
+                gui::Fill({x-20,y-10,x+20,y-8},gui::Rgb(36,36,55));
+                gui::Fill({x-20,y-10,x-20+40.*g.recall/kAssistFrames,y-8},gui::Rgb(136,243,216));
+            }
+        }
         return;
     }
     if (p.hp <= 0) {
@@ -490,6 +530,7 @@ void Draw(CInstance* p2) {
     couch_items::Draw(p2);
 }
 void Reset() {
+    couch_xp::Reset();
     returning={};
     if (!g.joined) return;
     puppet::SetEnemiesSeeAll(false);
@@ -522,16 +563,25 @@ void Hurt(int argc, yyc::RValue** args) {
 
 void Tick(CInstance* p1) {
     if (session::CurrentRole() != session::Role::kNone || !p1) return;
-    const auto pad = couch_input::Poll(couch_items::BagOpen(2) || home::SettingsOpen() ||
-                                      (g.joined && g.room==int(GetBuiltinReal(p1,yyc::va::YYVar_room)) &&
-                                       couch_items::NativeUI(p1)),g.joined || returning.pad>=0);
+    const int room=int(GetBuiltinReal(p1,yyc::va::YYVar_room));
+    const int player=int(GetBuiltinReal(p1,yyc::va::YYVar_id));
+    const int world=IsPartyRoom(room) ? WorldSlot() : -1;
+    const bool arriving=g.joined && (g.room!=room || g.player!=player);
+    auto pad = couch_input::Poll(couch_items::BagOpen(2) || home::SettingsOpen() ||
+                                 (g.joined && !arriving && couch_items::NativeUI(p1)),g.joined || returning.pad>=0);
     const bool start = (pad.pressed & XINPUT_GAMEPAD_START) != 0;
+    if (g.joined && world>=0 && g.world>=0 && world!=g.world) {
+        StopViews(p1);
+        puppet::Destroy(p1,kPeer);
+        Reset();
+        return;
+    }
     // Keep the rescue timer running through a transient disconnect. A real
     // leave chord still hands the fatal hit back to the original game.
     if(P1Down() && !pad.connected && home::Config().enabled) {
         if(!g.rescue.missing) Log("couch: rescue waiting for P2 reconnect");
         g.rescue.missing=true;
-        g.rescue.progress=0;
+        g.rescue.progress=g.recall=0;
         return;
     }
     if(P1Down() && pad.connected && g.rescue.missing) {
@@ -551,42 +601,53 @@ void Tick(CInstance* p1) {
         if (!pad.connected) home::Notify("p2 disconnected   reconnect and press start");
         return;
     }
-    const int room=int(GetBuiltinReal(p1, yyc::va::YYVar_room));
-    const bool dungeon=room>=14 && room<=21;
-    const bool soloRoom=room==9 || (room>=22 && room<=24);
+    const bool overworld=room==yyc::kRoomGame;
+    const bool soloRoom=room==9;
     if(returning.pad>=0 && (!pad.connected || pad.slot!=returning.pad ||
        !home::Config().enabled || (start && (pad.down & XINPUT_GAMEPAD_BACK)) ||
-       (!soloRoom && room!=yyc::kRoomGame))) returning={};
-    if (room != yyc::kRoomGame && !dungeon) {
+       (!soloRoom && room!=returning.room))) returning={};
+    if (!IsPartyRoom(room)) {
         if (g.joined) {
-            const int save=soloRoom && g.room==yyc::kRoomGame?WorldSlot():-1;
+            const ReturnSeat seat{g.world,pad.slot,12,g.room};
             StopViews(p1);
             puppet::Destroy(p1, kPeer);
             Reset();
-            if(save>=0) returning={save,pad.slot,12};
+            if(soloRoom && seat.slot>=0) returning=seat;
         }
         if (home::SettingsOpen()) home::ResetPanel();
         return;
     }
-    const bool arriving=g.joined && g.room!=room;
     if(arriving){
         StopViews(p1);
         puppet::Destroy(p1,kPeer);
         couch_items::Reset();
         home::ResetPanel();
         actor::Reset();
-        Log("couch: party changed room %d -> %d",g.room,room);
+        // A held confirm, attack or dodge from before the fade must not
+        // interact with objects near the new door. Release once to rearm.
+        couch_input::GuardGuestExit();
+        pad.down=pad.pressed=pad.released=0;
+        pad.x=pad.y=pad.rx=pad.ry=0;
+        g.recoil=0;
+        g.stride=0;
+        Log("couch: party changed room %d -> %d, host %d -> %d",g.room,room,g.player,player);
     }
     g.room=room;
+    g.player=player;
+    if (world>=0) g.world=world;
     if (g.rescue.failed) return;
     if (!P1Down() && home::Handle(p1,pad)) {
         g.dodge.frames=g.recall=0;
         auto* partner=g.joined && !arriving ? puppet::Instance(kPeer) : nullptr;
         if(partner && !home::Testing() && !couch_items::NativeUI(p1)) {
+            if(!overworld) {
+                const float x=float(GetBuiltinReal(p1,YYVar_x)),y=float(GetBuiltinReal(p1,YYVar_y));
+                KeepInView(p1,x,y,Screen(p1,x,y));
+            }
             const PartyCheck pair(p1,partner);
             couch_items::HostStep(p1);
             if(!pair.Valid()) return;
-            if(!dungeon) SetViews(p1,partner,false);
+            if(overworld) SetViews(p1,partner,false);
         } else {
             couch_items::ClosePersonal();
             SetViews(nullptr,nullptr,false);
@@ -594,7 +655,7 @@ void Tick(CInstance* p1) {
         return;
     }
     if (!g.joined) {
-        const bool resume=returning.pad>=0 && returning.slot==WorldSlot();
+        const bool resume=returning.pad>=0 && returning.slot==world;
         if(!resume) returning={};
         if (!home::Config().enabled || (!start && !resume) || !pad.connected || (pad.down & XINPUT_GAMEPAD_BACK)) return;
         if(resume && !start) {
@@ -610,6 +671,7 @@ void Tick(CInstance* p1) {
         home::BeforeJoin();
         g.joined = true;
         g.slot = pad.slot;
+        g.world = world;
         Log("couch: P2 join slot=%d", g.slot);
     }
     auto& p=home::Data();
@@ -621,14 +683,19 @@ void Tick(CInstance* p1) {
         Stats(p1);
         actor::Equip(p1,0);
         Regroup(p1, px, py, view);
-        if (!dungeon && !arriving && p.hp>0 && std::isfinite(p.x) && std::isfinite(p.y) && std::hypot(p.x-px,p.y-py)>=10 && std::hypot(p.x-px,p.y-py)<128 &&
-            view.Contains(p.x,p.y) && Walkable(p1,p.x,p.y)) { g.x=p.x; g.y=p.y; }
+        if (overworld && !arriving && p.hp>0 && std::isfinite(p.x) && std::isfinite(p.y) && std::hypot(p.x-px,p.y-py)>=10 && std::hypot(p.x-px,p.y-py)<128 &&
+            view.Contains(p.x,p.y) && Walkable(p1,p.x,p.y) && Unobstructed(p1,px,py,p.x,p.y)) { g.x=p.x; g.y=p.y; }
         p.x=g.x;
         p.y=g.y;
         home::Dirty();
         Pose(p1, py);
         p2 = puppet::Instance(kPeer);
-        if (!p2) { StopViews(p1); Reset(); return; }
+        if (!p2) {
+            StopViews(p1);
+            if(P1Down()) g.rescue.abort=true;
+            else Reset();
+            return;
+        }
         puppet::SetEnemiesSeeAll(p.hp>0);
         Log("couch: P2 regroup %.1f,%.1f", g.x, g.y);
     }
@@ -643,7 +710,8 @@ void Tick(CInstance* p1) {
         puppet::SetEnemiesSeeAll(p.hp>0);
         Pose(p1,py);
     }
-    if(!dungeon && !MenuOpen(p1)) couch_place::AdvanceTimer(p2);
+    if(!overworld) KeepInView(p1,px,py,view);
+    if(overworld && !MenuOpen(p1)) couch_place::AdvanceTimer(p2);
     bool consumed=false;
     if (!P1Down()) {
         const PartyCheck pair(p1,p2);
@@ -658,7 +726,7 @@ void Tick(CInstance* p1) {
         g.dodge.frames=0;
         actor::Aim(nullptr,0,0,0,0,false);
         if (couch_items::BagOpen()) {
-            if(!dungeon) SetViews(p1,p2,false);
+            SetViews(p1,p2,false);
             if (g.invulnerable>0) --g.invulnerable;
             if (g.cooldown>0) --g.cooldown;
             if (g.dodge.cooldown>0) --g.dodge.cooldown;
@@ -673,7 +741,7 @@ void Tick(CInstance* p1) {
         }
         // A consumed button (e.g. closing a pack) isn't necessarily a
         // native menu. Dropping the cameras here flashed P1 for one frame.
-        else if(!dungeon && !couch_items::NativeUI(p1)) SetViews(p1,p2,false);
+        else if(overworld && !couch_items::NativeUI(p1)) SetViews(p1,p2,false);
         else SetViews(nullptr, nullptr, false);
         return;
     }
@@ -682,8 +750,10 @@ void Tick(CInstance* p1) {
         if (couch_input::SharedMenu()) couch_input::SetSharedMenu(false);
         if (MenuOpen(p1)) { g.recall=0; SetViews(nullptr,nullptr,false); return; }
     }
-    if(!dungeon) SetViews(p1, p2, (pad.pressed & XINPUT_GAMEPAD_RIGHT_THUMB) != 0);
-    else if(pad.pressed & XINPUT_GAMEPAD_RIGHT_THUMB) home::Notify("dungeon   shared view");
+    if(overworld) SetViews(p1, p2, (pad.pressed & XINPUT_GAMEPAD_RIGHT_THUMB) != 0);
+    else if(couch_items::BagOpen(1)) SetViews(p1,p2,false);
+    else if(pad.pressed & XINPUT_GAMEPAD_RIGHT_THUMB)
+        home::Notify(IsInterior(room)?"interior   shared view":"dungeon   shared view");
     if (g.cooldown > 0) --g.cooldown;
     if (g.invulnerable > 0) --g.invulnerable;
     if (g.recoil > 0) --g.recoil;
@@ -705,6 +775,20 @@ void Tick(CInstance* p1) {
         home::Notify("back with p1");
         Log("couch: P2 teleport to P1");
     }
+    if(P1Down()) {
+        g.rescue.distant=!Reachable(p1,px,py,26);
+        if(g.rescue.distant && HoldRegroup(p1,px,py,pad,view)) {
+            g.rescue.progress=0;
+            g.rescue.distant=g.recall>0;
+            g.stride=0;
+            p.x=g.x;
+            p.y=g.y;
+            Survive(p1,pad);
+            Pose(p1,py);
+            return;
+        }
+    }
+    g.recall=0;
     const int delta = int(bool(pad.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER))
                     - int(bool(pad.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER));
     if (delta || g.frames%60==0 || (p.tool && p.tool!=SelectedTool())) actor::Equip(p1,delta);

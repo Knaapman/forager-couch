@@ -46,12 +46,28 @@ void FriendlyHit(CInstance* p1) {
     if (FindInstance(id)) Log("couch: friendly hit P2 -> P1 hp %.1f -> %.1f",hp,Health(id));
 }
 
-void NativeHit(CInstance* p2, CInstance* target) {
+// Native objPlayer Step_2 adds Combat to dmg before User 0 reads it.
+// P2 skips that step and supplies its own tool damage for this strike.
+int CombatBonus(CInstance* p1) {
+    auto* global=GlobalVar(slot::skillUnlocked);
+    if(!global || (global->kind & kKindMask)!=kArray) return 0;
+    auto skills=*global; // Borrowed from the current save.
+    RValue len{};
+    const bool ok=CallBuiltin("array_length_1d",p1,1,&skills,&len) && IsNumber(len);
+    const double n=ok?ToReal(len):0;
+    Free(&len);
+    if(!(n>=64 && n<=512 && n==std::floor(n))) return 0;
+    const auto combat=ArrayElement(&skills,52);
+    return IsNumber(combat) && ToReal(combat)==2 ? 1 : 0;
+}
+
+void NativeHit(CInstance* p2, CInstance* target, int actorId, RValue* prior) {
     puppet::BeginActing(couch::kPeer);
     __try {
         PerformEvent(target, p2, kEvOther, kEvUser0);
     } __finally {
         puppet::EndActing();
+        if(prior && FindInstance(actorId)==p2) SetVar(actorId,kDamage,prior);
     }
 }
 
@@ -63,9 +79,13 @@ void Damage(CInstance* p2, int id, double amount) {
     if (before <= 0) return;
     const double x=GetBuiltinReal(target,va::YYVar_x), y=GetBuiltinReal(target,va::YYVar_y);
     RValue timer = Real(GetBuiltinReal(target, kRoomSpeed)), dmg = Real(amount);
+    const int actorId=static_cast<int>(GetBuiltinReal(p2,va::YYVar_id));
+    RValue prior{};
+    const bool restore=GetVar(actorId,kDamage,&prior) && IsNumber(prior);
     SetVar(id, kKilledByPlayer, &timer);
-    SetVar(static_cast<int>(GetBuiltinReal(p2, va::YYVar_id)), kDamage, &dmg);
-    NativeHit(p2,target);
+    SetVar(actorId,kDamage,&dmg);
+    NativeHit(p2,target,actorId,restore?&prior:nullptr);
+    Free(&prior);
     const bool present = FindInstance(id) != nullptr;
     const double after = present ? Health(id) : 0;
     if (after < before) couch_input::Vibrate(2,.32f,58);
@@ -432,14 +452,16 @@ void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) 
         }
     }
     if (!selected) return;
-    const int damage = current.tier + (sword ? 2 : ranged ? 1 : 0);
+    const int damage = current.tier + (sword ? 2 : ranged ? 1 : 0) + CombatBonus(p1);
     if(!sword) { Damage(p2,selected,damage); return; }
+    const int hostId=int(GetBuiltinReal(p1,va::YYVar_id));
     const auto room=GetBuiltinReal(p2,va::YYVar_room);
     for(int i=0;i<hits.count;++i) {
         // A native hit can remove another object or start a transition.
         // Reacquire by id and reject replaced or moved candidates.
-        if(puppet::Instance(couch::kPeer)!=p2 || GetBuiltinReal(p2,va::YYVar_room)!=room ||
-           home::Data().hp<=0) break;
+        if(FindInstance(hostId)!=p1 || IsDeactivated(p1) ||
+           puppet::Instance(couch::kPeer)!=p2 || GetBuiltinReal(p2,va::YYVar_room)!=room ||
+           home::Data().hp<=0 || (i && couch_items::NativeUI(p1))) break;
         const auto& t=hits.list[i];
         auto* target=FindInstance(t.id);
         if(!target || IsDeactivated(target) || GetBuiltinReal(target,va::YYVar_object_index)!=t.object ||

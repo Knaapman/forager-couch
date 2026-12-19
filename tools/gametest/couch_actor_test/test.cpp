@@ -9,6 +9,7 @@ namespace yyc {
 struct CInstance {int id;double x,y,hp;};
 template<> ScriptFn At<ScriptFn>(uint32_t);
 }
+#include "couch.h"
 #include "couch_vitals.h"
 #include "couch_actor.cpp"
 #include "couch.cpp"
@@ -16,9 +17,15 @@ namespace sim {
 yyc::CInstance one{1,660,640,3},two{2,676,640,3},mob{3,692,640,20},rock{4,689,640,9};
 yyc::CInstance extras[5]={{5,0,0,20},{6,0,0,20},{7,0,0,20},{8,0,0,20},{9,0,0,20}};
 int extraCount=0, removeOnHit=0;
+int combatState=0, skillCount=64, interruptHit=0;
+yyc::CInstance replacement=one;
+bool replaced=false;
 int room=yyc::kRoomGame,slot=3,gear[4]={114,121,126,118};
 int ammo=6,checks=0,hits=0,dirty=0,folks=0,timer=0,depth=0,harvested=0,lastTool=0,warningCount=0;
-double barrier=0,damage=0,hearts=3;
+double barrier=0,exitX=0,damage=0,hearts=3;
+int guard=0;
+bool camera=false;
+bool failCreate=false;
 bool menu=false,live=false,bag=false,target=false,resource=false,water=false,bridge=false;
 int removeActor=0,stopped=0,invalidated=0;
 bool captured=false,inspecting=false,hostAlive=true;
@@ -40,13 +47,15 @@ void Free(RValue*){}
 BuiltinFn BuiltinAddress(const char*){return nullptr;}
 RValue* GlobalVar(int key){
     static RValue v;
+    if(key==yyc::slot::skillUnlocked){v={};v.kind=kArray;v.i32=932;return &v;}
     CHECK(key==0x527 || key==yyc::slot::saveFile);
     v=Real(key==0x527?0:sim::slot);return &v;
 }
 CInstance* FindInstance(int id){
-    if(id==1 && !hostAlive) return nullptr;
+    if(id==one.id && replaced) return &replacement;
+    if(id==one.id) return hostAlive?&one:nullptr;
     if(id>=5 && id<5+extraCount && extras[id-5].id==id)return &extras[id-5];
-    return id==1?&one:id==2 && live?&two:id==3 && target?&mob:id==4 && resource?&rock:nullptr;
+    return id==2 && live?&two:id==3 && target?&mob:id==4 && resource?&rock:nullptr;
 }
 bool IsDeactivated(const CInstance*) {return false;}
 double GetBuiltinReal(CInstance* p,uint32_t k){
@@ -55,31 +64,39 @@ double GetBuiltinReal(CInstance* p,uint32_t k){
     if(k==va::YYVar_x || k==va::YYVar_bbox_left || k==va::YYVar_bbox_right)return p->x;
     if(k==va::YYVar_y || k==va::YYVar_bbox_top || k==va::YYVar_bbox_bottom)return p->y;
     if(k==va::YYVar_room)return room;
-    if(k==0x01AD8748 || k==0x01AD88E8)return 1344;
+    if(k==0x01AD8748 || k==0x01AD88E8)return coop::couch::IsInterior(room)?(room==24?416:400):1344;
     if(k==0x01AD8750)return 60;
     return 0;
 }
 bool GetVar(int id,int k,RValue* r){
+    if(k==0x197){ CHECK(id==2 && live);*r=Real(damage);return true;}
     if(k==0x535){r->kind=kArray;return true;}
     if(k==0x897)return false;
     if(k==0x603){*r=Real(7);return true;}
     if(k==0x90e){*r=Real(42);return true;}
-    if(k==0x576){CHECK(id==1);*r=Real(hearts);return true;}
+    if(k==0x576){CHECK(id==one.id);*r=Real(hearts);return true;}
     CHECK(k==yyc::slot::hp && FindInstance(id));
     *r=Real(FindInstance(id)->hp);return true;
 }
 void SetVar(int id,int k,RValue* v){
-    if(k==yyc::slot::hp) {CHECK(id==1);one.hp=v->real;}
-    else if(k==0x5a7) {CHECK(id==1);timer=int(v->real);}
-    else if(k==0x197) {CHECK(id==2);damage=v->real;}
+    if(k==yyc::slot::hp) {CHECK(id==one.id);one.hp=v->real;}
+    else if(k==0x5a7) {CHECK(id==one.id);timer=int(v->real);}
+    else if(k==0x197) {CHECK(id==2 && live);damage=v->real;}
     else CHECK(k==0x5df && id>=3);
 }
-bool CallBuiltin(const char* key,CInstance*,int n,RValue*,RValue* out){
-    CHECK(n==1 && std::string(key)=="array_length_1d");*out=Real(4);return true;
+bool CallBuiltin(const char* key,CInstance*,int n,RValue* array,RValue* out){
+    CHECK(n==1 && std::string(key)=="array_length_1d");*out=Real(array->i32==932?skillCount:4);return true;
 }
-RValue ArrayElement(RValue*,int i) {CHECK(i>=0 && i<4);return Real(gear[i]);}
+RValue ArrayElement(RValue* array,int i) {
+    if(array->i32==932){CHECK(i==52 && i<skillCount);return Real(combatState);}
+    CHECK(i>=0 && i<4);return Real(gear[i]);
+}
 double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     auto a=args.begin();std::string n(fn);
+    if((n=="collision_line" || n=="collision_rectangle") && a[4]==276) {
+        CHECK(coop::couch::IsInterior(room));
+        return exitX>0 && (std::min)(a[0],a[2])<=exitX && (std::max)(a[0],a[2])>=exitX?92:kNoOne;
+    }
     if(n=="collision_line") return barrier>0 && (std::min)(a[0],a[2])<=barrier &&
                                                (std::max)(a[0],a[2])>=barrier?91:kNoOne;
     if(n=="collision_rectangle") return barrier>0 && a[0]<=barrier && a[2]>=barrier?91:kNoOne;
@@ -95,7 +112,11 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
         return best?best->id:kNoOne;
     }
     if(n=="object_is_ancestor")return 0;
-    if(n=="view_get_camera")return -1;
+    if(n=="view_get_camera")return camera?42:-1;
+    if(n=="camera_get_view_width")return 160;
+    if(n=="camera_get_view_height")return 112;
+    if(n=="camera_get_view_x")return one.x-80;
+    if(n=="camera_get_view_y")return one.y-56;
     CHECK(false);return 0;
 }
 RValue* __cdecl Water(CInstance*,CInstance*,RValue* r,int,RValue**){*r=Real(water);return r;}
@@ -110,6 +131,10 @@ void PerformEvent(CInstance* p,CInstance* other,int k,int number) {
     CHECK(k==kEvOther && number==kEvUser0 && other==&two && depth==1);
     CHECK(p==&mob || p==&rock || p->id>=5);
     p->hp-=damage;++hits;
+    if(interruptHit==1) hostAlive=false;
+    if(interruptHit==2) menu=true;
+    if(interruptHit==3) live=false;
+    if(interruptHit==4) replaced=true;
     if(removeOnHit) { extras[removeOnHit-5].id=0;removeOnHit=0; }
 }
 }
@@ -117,6 +142,7 @@ namespace couch_input {
 Pad Poll(bool,bool){return sim::report;}
 bool SharedMenu(){return false;}
 void SetSharedMenu(bool,bool){}
+void GuardGuestExit(){++sim::guard;}
 void Vibrate(int,float,int){}
 }
 namespace coop {
@@ -126,9 +152,10 @@ namespace couch {
 void StopViews(yyc::CInstance*){++sim::stopped;}
 void SetViews(yyc::CInstance* a,yyc::CInstance* b,bool){
     if(!a && !b) ++sim::invalidated;
-    else CHECK(sim::hostAlive && sim::live);
+    else CHECK(sim::hostAlive && sim::live &&
+               (sim::room==yyc::kRoomGame || (IsPartyRoom(sim::room) && sim::bag)));
 }
-bool ViewLimits(float& x,float& y){x=y=1300;return true;}
+bool ViewLimits(float& x,float& y){CHECK(sim::room==yyc::kRoomGame);x=y=1300;return true;}
 }
 namespace puppet {
 Swing ReadSwing(yyc::CInstance*){return {};}
@@ -137,6 +164,7 @@ void EndActing(){--sim::depth;}
 bool IsActing(){return sim::depth!=0;}
 void SetEnemiesSeeAll(bool){}
 void Update(yyc::CInstance*,net::PeerId,const State& v){
+    if(sim::failCreate) return;
     sim::live=true;sim::two.x=v.x;sim::two.y=v.y;sim::lastTool=v.tool;
 }
 void Destroy(yyc::CInstance*,net::PeerId){sim::live=false;}
@@ -241,17 +269,61 @@ int main(){
     CHECK(g.rescue.missing && !g.rescue.progress && Active());
     step(89,a);CHECK(P1Down());step(1,a);CHECK(!P1Down() && one.hp==1 && timer==120);
     puts("PASS P1 rescue closes menus, unplug resets progress, reconnect and hold resumes rescue");
-    room=14;step();CHECK(Active() && live);
-    room=yyc::kRoomGame;step();CHECK(Active());
-    for(int special:{9,22,23,24}) {
-        room=special;step();CHECK(!Active() && !live);
-        room=yyc::kRoomGame;step(16,rt);CHECK(!Active());
-        step();CHECK(Active() && live);
+    const int visits=folks;
+    for(int next=14;next<=21;++next) {
+        room=next;
+        const int guarded=guard;
+        bag=captured=inspecting=true;
+        step(1,a|rt,1);
+        CHECK(Active() && live && guard==guarded+1 && folks==visits && g.room==next);
+        CHECK(!bag && !inspecting && !captured && !g.recoil && g.rescue.cooldown>0);
+        CHECK(two.x==one.x+16 && two.y==one.y);
     }
-    room=24;step();room=yyc::kRoomGame;slot=2;step(24);CHECK(!Active());
-    step(1,start);room=22;step();Reset();room=yyc::kRoomGame;step(20);CHECK(!Active());
-    step(1,start);room=22;step();step(1,0,0,0,false);room=yyc::kRoomGame;step(20);CHECK(!Active());
-    puts("PASS dungeon regroup and neutral auto-return after four solo rooms, cancelled by slot change, title or unplug");
+    room=yyc::kRoomGame;step();CHECK(Active() && live && g.rescue.cooldown>0);
+    puts("PASS eight dungeon ids, intact seat and rescue cooldown, closed panels and guarded actions across fades");
+    camera=true;
+    for(int next:{22,23,24}) {
+        // Spawn positions from upstream interior_plans.inc. The synthetic
+        // exit is deliberately placed on the first possible regroup path.
+        room=next;one.x=next==23?184:192;one.y=next==22?264:next==23?268:360;
+        exitX=one.x+8;water=true;step(1,rt,1);
+        CHECK(Active() && live && folks==visits && two.x==one.x-16 && two.y==one.y);
+        step(40,0,1);CHECK(two.x>one.x && two.x+3<exitX);
+        exitX=0;step(80,0,1);CHECK(two.x>one.x+60 && two.x<=one.x+66);
+        bag=true;one.x-=80;step();
+        CHECK(bag && two.x==one.x+16 && two.y==one.y && p.x==two.x);
+        bag=false;water=false;
+        room=yyc::kRoomGame;one.x=660;one.y=640;step();
+        CHECK(Active() && live && two.x==676 && two.y==640 && folks==visits);
+    }
+    camera=false;
+    puts("PASS wizard tower, druid tree and museum regroup, exit exclusion, stock view limits and bag-open follow");
+    room=14;step();g.rescue.cooldown=0;one.hp=-1;step();CHECK(P1Down());
+    step(70,a);CHECK(g.rescue.progress==70);
+    room=15;live=false;step(1,a);
+    CHECK(live && P1Down() && !g.rescue.progress && one.hp==1);
+    step(89,a);CHECK(P1Down());step(1,a);
+    CHECK(!P1Down() && timer==120 && g.rescue.cooldown==600);
+    room=yyc::kRoomGame;step();CHECK(g.rescue.cooldown==599);
+    g.rescue.cooldown=0;one.hp=-3;step();CHECK(P1Down());
+    one.id=10;one.hp=2;one.x+=70;step();
+    CHECK(Active() && live && !P1Down() && one.hp==2 && two.x==one.x+16 && g.player==10);
+    one.id=1;one.x=660;step();
+    puts("PASS dungeon rescue, fresh hold after moving rooms and no fatal HP transfer onto a replacement host");
+    room=9;step();CHECK(!Active() && !live);
+    room=yyc::kRoomGame;step(16,rt);CHECK(!Active());
+    step();CHECK(Active() && live);
+    room=9;step();room=yyc::kRoomGame;slot=2;step(24);CHECK(!Active());
+    step(1,start);room=9;step();Reset();room=yyc::kRoomGame;step(20);CHECK(!Active());
+    step(1,start);room=9;step();step(1,0,0,0,false);room=yyc::kRoomGame;step(20);CHECK(!Active());
+    step(1,start);room=9;step();room=14;step(20);CHECK(!Active());
+    puts("PASS skill auto-return needs neutral input and the original room, slot, session and connected pad");
+    room=24;one.x=192;one.y=360;step(1,start);CHECK(Active() && live);
+    step(1,0,0,0,false);CHECK(!Active() && !live);
+    step(1,start);CHECK(Active() && live && two.x==208);
+    room=yyc::kRoomGame;slot=3;one.x=660;one.y=640;step(20);CHECK(!Active() && !live);
+    step(1,start);room=13;step();room=yyc::kRoomGame;step(20);CHECK(!Active() && !live);
+    puts("PASS interior join and reconnect, changed world and unsupported rooms never resume the old party");
     step(1,start);one.hp=-2;step();CHECK(P1Down());step(720);CHECK(!P1Down() && one.hp==-2);
     puts("PASS expired rescue returns the original fatal health to the native death check");
     one.hp=3;step();
@@ -274,6 +346,25 @@ int main(){
     extraCount=2;removeOnHit=5;
     strike();CHECK(hits==9 && depth==0 && extras[0].hp==14 && !yyc::FindInstance(5));
     puts("PASS directional sword cone, four-hit limit, unique targets, losing a target mid-swing and arc expiry");
+    extras[0].id=5;damage=11;
+    for(int cause=1;cause<=4;++cause) {
+        hits=0;interruptHit=cause;
+        place(mob,16,0);place(extras[0],14,13);place(extras[1],14,-13);
+        strike();
+        CHECK(hits==1 && mob.hp==17 && extras[0].hp==20 && extras[1].hp==20 && depth==0);
+        CHECK(!live || damage==11);
+        hostAlive=live=true;menu=replaced=false;damage=11;interruptHit=0;
+    }
+    puts("PASS sword stops on host removal or replacement, native menu or P2 loss and restores only a live P2's damage");
+    combatState=2;hits=0;place(mob,16,0);strike();
+    CHECK(hits==3 && mob.hp==16 && extras[0].hp==16 && extras[1].hp==16 && damage==11);
+    combatState=1;strike();CHECK(mob.hp==13 && damage==11);
+    skillCount=52;combatState=2;strike();CHECK(mob.hp==10 && damage==11);
+    skillCount=64;extraCount=0;
+    p.tool=126;actor::Equip(&one,0);strike();CHECK(mob.hp==7 && damage==11);
+    p.tool=118;actor::Equip(&one,0);strike();CHECK(mob.hp==1 && damage==11);
+    combatState=0;damage=0;
+    puts("PASS shared Combat adds one per hit to sword, bow and pick, ignoring unlearned and truncated skill lists");
     extraCount=0;hits=0;place(mob,26,0);place(rock,14,0);
     gear[1]=284;p.tool=284;actor::Equip(&one,0);
     strike();CHECK(mob.hp==11 && rock.hp==11 && hits==2);
@@ -378,6 +469,20 @@ int main(){
     step(90,a|rt);CHECK(!g.rescue.progress && P1Down() && ammo==5);
     barrier=0;step(90,a|rt);CHECK(!P1Down() && ammo==5 && one.hp==1);
     puts("PASS rescue cannot cross a wall and holding RT through a successful rescue does not spend an arrow");
+    g.rescue.cooldown=0;one.hp=-2;one.x+=120;step();CHECK(P1Down());
+    step(60,recall);CHECK(g.recall==60);step();CHECK(!g.recall);
+    step(30,recall);step(1,0,0,0,false);CHECK(!g.recall && g.rescue.missing);
+    step(89,recall|a|rt);CHECK(g.recall==89 && !g.rescue.progress && ammo==5);
+    step(1,recall|a|rt);CHECK(!g.recall && !g.rescue.progress && std::abs(one.x-two.x)<=16);
+    CHECK(P1Down() && g.rescue.remaining==720-182 && ammo==5);
+    step(89,a);CHECK(P1Down());step(1,a);CHECK(!P1Down());
+    puts("PASS P1 rescue recall resets on release and disconnect, consumes time and requires a separate nearby assist");
+    g.rescue.cooldown=0;one.hp=-2;step();CHECK(P1Down());
+    room=16;failCreate=true;step();CHECK(P1Down() && g.rescue.abort && !live);
+    step();CHECK(NativeDeathActive() && one.hp==-2 && !live);
+    failCreate=false;room=yyc::kRoomGame;one.hp=2;step();
+    CHECK(!NativeDeathActive() && live && g.rescue.cooldown==600);
+    puts("PASS missing dungeon actor restores the original fatal hit and waits for a verified native respawn");
     const int before=stopped;
     CHECK(g.rescue.cooldown>0);
     bag=captured=inspecting=true; one.hp=0; step(3);

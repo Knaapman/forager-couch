@@ -2,6 +2,7 @@
 #include "couch_tools.h"
 #include "couch_requests.h"
 #include "couch_supplies.h"
+#include "couch_skills.h"
 #include "couch_home.h"
 #include "couch_items.h"
 #include "gui.h"
@@ -15,6 +16,7 @@ struct Panel {
     std::vector<Entry> rows;
     couch_requests::Page quests;
     couch_supplies::Page supplies;
+    couch_skills::Page skills;
     int pos=0, axis=0, hold=0, worn=-1, arrows=0, level=0, points=-1;
     unsigned refresh=0, flash=0;
     std::string message;
@@ -30,6 +32,17 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
     ui.open=true;
     if(ui.flash) --ui.flash;
     const unsigned press=opening?0:pad.pressed;
+    if(ui.skills.open) {
+        if(press & XINPUT_GAMEPAD_B) {
+            ui.skills={};ui.refresh=0;ui.axis=ui.hold=0;
+        } else couch_skills::Step(ui.skills,first,owner,pad);
+        return;
+    }
+    if(!ui.quests.open && !ui.supplies.open && (press & couch_input::kRT)) {
+        couch_skills::Open(ui.skills,first);
+        ui.skills.release=(pad.down&XINPUT_GAMEPAD_A)!=0;
+        return;
+    }
     if(!ui.quests.open && !ui.supplies.open && (press & XINPUT_GAMEPAD_DPAD_LEFT)) {
         ui.supplies={};ui.supplies.open=true;
         couch_supplies::Update(ui.supplies,first,owner,0,counts);
@@ -131,6 +144,10 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
 template<class Bar,class Text>
 void Draw(const Panel& ui,yyc::CInstance* world,int owner,double x,double y,double s,
           int tint,Bar bar,Text text) {
+    if(ui.skills.open) {
+        couch_skills::Draw(ui.skills,owner,x,y,s,tint,bar,text);
+        return;
+    }
     if(ui.supplies.open) {
         couch_supplies::Draw(ui.supplies,world,owner,x,y,s,tint,bar,text);
         return;
@@ -164,7 +181,7 @@ void Draw(const Panel& ui,yyc::CInstance* world,int owner,double x,double y,doub
     } else if(ui.rows.size()>6) {
         text(408,311,"lb rb  "+std::to_string(ui.pos/6+1)+" / "+std::to_string((ui.rows.size()+5)/6),.74,tint,gui::kAlignRight);
     }
-    text(18,347,ui.flash?ui.message:"a equip    x eat",.82,tint);
+    text(18,347,ui.flash?ui.message:"a equip    x eat    rt skills",.73,tint);
     text(18,386,"left supplies   right requests",.67,gold);
 }
 } // namespace coop::couch_loadout

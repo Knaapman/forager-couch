@@ -336,6 +336,7 @@ std::string LabPack(int owner) {
     if(!ui.open) return "closed";
     if(panels[owner-1].quests.open) return "requests";
     if(panels[owner-1].supplies.open) return "supplies";
+    if(panels[owner-1].skills.open) return "skills"+std::to_string(panels[owner-1].skills.skill);
     if(panels[owner-1].open) return "tools";
     return std::string(ui.tips?"help":"bag")+std::to_string(ui.selected);
 }
@@ -360,12 +361,13 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
         return false;
     }
     auto& tools=panels[owner-1];
-    if(tools.open && !tools.quests.open && !tools.supplies.open && (pressed & (XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_LEFT_THUMB))) {
+    const bool child=tools.quests.open || tools.supplies.open || tools.skills.open;
+    if(tools.open && !child && (pressed & (XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_LEFT_THUMB))) {
         tools={};
         bagAxis=bagHold=0;
         return true;
     }
-    if (!opening && ((pressed & XINPUT_GAMEPAD_Y) || (!tools.quests.open && !tools.supplies.open && (pressed & XINPUT_GAMEPAD_B)))) {
+    if (!opening && ((pressed & XINPUT_GAMEPAD_Y) || (!child && (pressed & XINPUT_GAMEPAD_B)))) {
         CloseBag(owner);
         return true;
     }
@@ -490,6 +492,7 @@ PackMark BookmarkBag(int owner) {
     mark.tools=ui.open;
     mark.requests=ui.quests.open;
     mark.supplies=ui.supplies.open;
+    if(ui.skills.open) mark.skill=ui.skills.skill;
     if(mark.supplies && !ui.supplies.rows.empty()) mark.supply=ui.supplies.rows[ui.supplies.pos].item;
     if(pack.selected>=0 && pack.selected<int(pack.totals.size()))
         mark.item=std::next(pack.totals.begin(),pack.selected)->first;
@@ -519,6 +522,8 @@ bool ResumeBag(CInstance* first,int owner,const PackMark& mark) {
     auto item=pack.totals.find(mark.item);
     if(item!=pack.totals.end()) pack.selected=int(std::distance(pack.totals.begin(),item));
     for(int i=0;i<int(ui.rows.size());++i) if(ui.rows[i].item==mark.tool) ui.pos=i;
+    if(mark.tools && !mark.requests && !mark.supplies && mark.skill>=0 && mark.skill<64)
+        couch_skills::Open(ui.skills,first,mark.skill);
     if(mark.requests || mark.supplies) {
         ui.quests.open=mark.requests;
         ui.supplies.open=mark.supplies;
@@ -653,7 +658,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     if(tips) {
         const char* quick1[]={"b or up   personal pack","x   use held tool","right build   a interact","lt+a   quick crafting","stay by p2 to revive","y in pack   full menu","rb to flag   save and exit"};
         const char* quick2[]={"y or up   personal pack","x or rt   use tool","a   use or revive p1","lt+x dodge   lt+b regroup","down eat   right build","a twice   talk or chest","view   co-op settings"};
-        const char* packHelp[]={"in your backpack","l3   tools   a equip","right in tools   requests","left in tools   supplies",
+        const char* packHelp[]={"l3   tools   a equip","rt in tools   skills","right in tools   requests","left in tools   supplies",
             bags?"lt   filter stacks":"one shared bag",bags?"rt   split evenly":"x in tools   eat",
             bags?"x give all   a take all":"y   full menu pauses both"};
         const char* buildHelp[]={"right   open build","lb rb   change category","a   aim   a to place","x in build   land map",

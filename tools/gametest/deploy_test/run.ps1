@@ -54,7 +54,7 @@ try {
     $null = [IO.Directory]::CreateDirectory($game)
     $bridge = Join-Path $sandbox 'catch_error.dll'
     $marker = Join-Path $mod 'installed.sha256'
-    $backup = Join-Path $mod 'Forager-Couch-0.6.0.rollback'
+    $backup = Join-Path $mod 'Forager-Couch-0.7.0.rollback'
     $installed = Join-Path $game 'version.dll'
     $manifest = Join-Path $other 'steamapps\appmanifest_751780.acf'
     $acf = '"appid" "751780" "installdir" "Forager" "buildid" "6160665"'
@@ -89,7 +89,7 @@ try {
     Assert-Installed $normal
     Write-Output 'PASS idempotent install, repaired receipt, verified rollback and repeat upgrade'
     Write-Fixture $backup 'unknown backup'
-    Assert-Refused Rollback 'verified 0.6.0 backup'
+    Assert-Refused Rollback 'verified 0.7.0 backup'
     Assert-Installed $normal
     Write-Fixture $installed $prior
     Assert-Refused Install 'unexpected backup'

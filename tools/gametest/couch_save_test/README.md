@@ -2,12 +2,19 @@
 
 Forager stores the world. The mod stores P2's stats, location, selected weapon, personal level and item allocations in a separate text file under **%LOCALAPPDATA%\ForagerCouch\Profiles**. Steam Cloud does not sync that file. Keep the profile and matching world together. Closing Forager and copying both **%LOCALAPPDATA%\Forager** and **%LOCALAPPDATA%\ForagerCouch\Profiles** gives you a manual backup.
 
+## Upgrading to 0.8.0
+
+- **From 0.7.0** — Matching records carry over automatically. Back up both folders, run the new **Install.cmd** with Forager closed and open the same world on the same PC and Steam account. Join with Start on controller 2. No conversion is needed. **Rollback.cmd** restores the previous mod after a supported upgrade. It leaves the latest world and P2 files in place.
+- **From 0.6.0 or earlier** — Use the old release’s uninstaller before installing 0.8.0. Older records lack a world stamp. If you want to keep those stats for the same island, follow the manual procedure below. A fresh co-op world needs no migration.
+- **If P2 looks new** — Check the active Steam account and world slot before continuing. A replaced world or a cloud rollback can produce a different stamp even when the slot number is unchanged. Keep both records and look for the matching backup before attempting recovery.
+
 ## How the mod chooses a profile
 
 - The active Steam account, save slot, save directory creation time and last observed Data.cin contents must match. A record normally has the name **player2-ACCOUNT-SLOT-TIME.txt**. Additional worlds in the same folder can have a **-W** suffix with an optional counter. The current content stamp is stored *inside* the file. The suffix stays the same during normal play.
 - The mod checks the world every two seconds and again on return to the menu. When P2 has left or you play solo, the stamp on an already matched record can advance with your normal saves. This preserves existing P2 stats and the previous revision. The mod never writes to the world to add an identifier.
 - Another save placed into the same folder between sessions normally starts a fresh P2. The old profile stays intact. An old partner file without a content stamp, including versions through 0.6.0, is kept separately for manual migration. A corrupt file, an unexpected live edit or a missing primary beside an older revision can block writing.
-- The stamp detects different Data.cin contents, not a unique world ID. Two files with identical bytes cannot be distinguished. A world saved outside this mod, a cloud rollback or an interrupted save can leave the last P2 record unmatched. Replacing files while Forager is open can be mistaken for an ordinary autosave. Always exit first.
+- The stamp is a check of Data.cin contents. Two files with identical bytes cannot be distinguished. A world saved outside this mod, a cloud rollback or an interrupted save can leave the last P2 record unmatched. Replacing files while Forager is open can be mistaken for an ordinary autosave. Always exit first.
+- In dungeons and interiors the mod keeps using the same partner record. Indoor coordinates are cleared on return so P2 can regroup near P1. Finish in the overworld and use Forager’s **Save and exit to menu** before closing.
 
 ## Warnings and backups
 
@@ -22,7 +29,7 @@ After a failed final P2 save, the mod tries to store a new **Recovery\recovery-A
 Prefer restoring a matching world and partner backup. Use the helper only if you know the original and current partner files belong to the same island, Steam account and slot. The helper can check account and slot numbers but cannot establish that the island is the same.
 
 1. Back up the entire world and partner folders. Pick the older P2 record, earlier revision or recovery file. Keep its original filename.
-2. Identify the current 0.7 partner file for the intended world. If none exists, join that world with P2 and save normally to create one. Close Forager and Steam. Copy that current file and the older file into separate working folders. Keep the originals intact.
+2. Identify the current stamped partner file for the intended world. A matching 0.7.0 or 0.8.0 file uses the same format. If none exists, join that world with P2 in 0.8.0 and save normally to create one. Close Forager and Steam. Copy that current file and the older file into separate working folders. Keep the originals intact.
 3. Create an empty output folder. Run the following in PowerShell from the package root, substituting paths to **copies** and the empty folder.
 
         powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -Previous "old\player2-111-3-12345.txt" -Current "now\player2-111-3-12345-W6789.txt" -DestinationDirectory "output"
@@ -36,6 +43,6 @@ Use Windows with Visual Studio C++ x86 Build Tools and a Windows SDK. From the p
     tools\gametest\couch_save_test\run.cmd
     powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -SelfTest
 
-The 21 native groups use production save code with synthetic accounts, worlds, notifications and temporary directories. They cover normal saves, account checks, source changes, in-place world replacement, cloud-like rollbacks, solo and post-disconnect saves, first autosave, emergency copies, damaged settings, XP, inventory, contention, malformed files and revisions. The separate helper check covers manual migration, ownership and slot checks, invalid input and refusal to overwrite. Neither test launches Steam or Forager.
+The 22 native groups use production save code with synthetic accounts, worlds, notifications and temporary directories. They cover normal saves, account checks, source changes, in-place world replacement, cloud-like rollbacks, solo and post-disconnect saves, first autosave, emergency copies, damaged settings, XP, inventory, contention, malformed files and revisions. The separate helper check covers manual migration, ownership and slot checks, invalid input and refusal to overwrite. Neither test launches Steam or Forager.
 
 The optional **run.cmd probe** reads the actual Steam user number and compares it with the local Forager Steam Auto-Cloud marker when present. It prints only the outcome. It does not write to the registry or save directory.

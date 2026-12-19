@@ -2,6 +2,8 @@
 #include "yyc.h"
 namespace couch_input { struct Pad; }
 namespace coop::couch_place {
+// A confirmed personal skill choice is routed to this one native Step.
+inline thread_local yyc::CInstance* skillChoice=nullptr;
 bool Install();
 int TimerOwner(yyc::CInstance* self);
 void AdvanceTimer(yyc::CInstance* guest);

@@ -22,6 +22,10 @@ bool available=true, rejectRemoval=false;
 double hostHp=3,hostMax=3,hostEnergy=100,hostLimit=100;
 bool namedEnergy=true;
 int selected=0;
+int points=2,skillCount=64,purchases=0;
+int skillCalls=0,skillOwner=0;
+bool rejectSkill=false,missingSkills=false;
+std::array<int,64> tree{};
 std::array<int,4> toolbar{114,121,126,-4};
 int height=2, dirty=0, callbacks=0, labels=0, debits=0;
 double firstX=0, firstY=0;
@@ -60,6 +64,10 @@ int reqLength=2;
 int piece=0,uses=0,area=yyc::kRoomGame,barrier=-4;
 bool acting=false;
 bool delayed=false;
+int bundle=-4,door=-4,npcKind=48;
+int displayEdge=-4;
+double baseRadius=32;
+double displayY=0,wave=0,guestY=0;
 int payoutType=125, payoutLength=0, payout=0;
 unsigned epoch=0;
 const char* buildings[]={"industrial","furnace","forge","locked","farming","bridge"};
@@ -79,8 +87,10 @@ CInstance collection;
 CInstance npc{865};
 CInstance chest{15};
 CInstance puzzle{16};
+CInstance display;
 CInstance cursors[2];
 CInstance* FindInstance(int id) {
+    if(id==8888) return &display;
     if(id==888) return &npc;
     if(id==778 && fake::piece) return &puzzle;
     if(id==777 && fake::chestKind) return &chest;
@@ -91,6 +101,13 @@ bool IsDeactivated(const CInstance* p) { return fake::unloaded && (p==&npc || p=
 void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
     if(instance==&puzzle) {
         CHECK(type==kEvOther && which==kEvUser0+1 && fake::piece>0 && fake::usable);
+        if(fake::piece==166 || fake::piece==172 || fake::piece==186) {
+            CHECK(player==fake::host && !fake::acting);
+            CHECK(fake::area==(fake::piece==186?22:fake::piece==166?23:24));
+            ++fake::uses;
+            fake::menu=!fake::delayed;
+            return;
+        }
         const bool bell=fake::piece==191;
         CHECK(player==(bell?fake::host:fake::guest) && fake::acting!=bell);
         ++fake::uses;
@@ -108,13 +125,23 @@ void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
     if (fake::dispatch) fake::menu=true;
 }
 double GetBuiltinReal(CInstance* actor,uint32_t key) {
+    if(actor==&display) {
+        if(key==va::YYVar_object_index) return 271;
+        if(key==va::YYVar_bbox_left) return puzzle.x-fake::baseRadius;
+        if(key==va::YYVar_bbox_right) return puzzle.x+fake::baseRadius;
+        if(key==va::YYVar_bbox_top) return fake::displayY-32;
+        CHECK(key==va::YYVar_bbox_bottom);return fake::displayY+32;
+    }
+    if(actor==fake::guest && key==va::YYVar_y) return fake::guestY;
+    if(actor==&puzzle && key==0x01AD8BA8) { CHECK(fake::piece==172);return fake::displayY; }
+    if(actor==&puzzle && key==va::YYVar_y && fake::piece==172) return fake::displayY+fake::wave;
     if(actor==&collection) return key==va::YYVar_object_index ? fake::payoutType : 917;
     if (key==va::YYVar_room) return fake::area;
     if(actor==&puzzle && key==va::YYVar_id) return 778;
     if(actor==&puzzle && key==va::YYVar_object_index) return fake::piece;
     if(actor==&npc || actor==&chest) {
         if(key==va::YYVar_id) return actor==&npc?888:777;
-        if(key==va::YYVar_object_index) return actor==&npc?48:fake::chestKind;
+        if(key==va::YYVar_object_index) return actor==&npc?fake::npcKind:fake::chestKind;
         if(key==va::YYVar_sprite_index) return 1001;
     }
     for(int i=0;i<2;++i) if(actor==&cursors[i]) {
@@ -136,6 +163,7 @@ bool GetVar(int id,int slot,RValue* out) {
     if(id==42 && (slot==0x573 || slot==0x576)) { *out=Real(slot==0x573?fake::hostHp:fake::hostMax); return true; }
     if(id==917 && slot==(fake::payoutType==125?0x146:0xf8)) {out->kind=kArray;out->i32=73;return true;}
     if(id==778 && (slot==0x8ca || slot==0x7d8)) {*out=Real(slot==0x8ca?fake::usable:!fake::usable);return true;}
+    if((id==778 && slot==0x6AF) || (id==777 && slot==0x129)) {*out=Real(fake::bundle);return true;}
     if((id==888 || id==777) && slot==0x8ca){*out=Real(fake::usable);return true;}
     if(id==777 && slot==0x54d){*out=Real(fake::grounded);return true;}
     if(id==888 && slot==0x55a){*out=Real(fake::spoken);return true;}
@@ -151,7 +179,7 @@ bool GetVar(int id,int slot,RValue* out) {
     if(id==42 && slot==0x897) { *out=Real(15); return true; }
     if(id==42 && slot==0x89C) { *out=Real(fake::selected); return true; }
     if(id==42 && slot==0x603) { *out=Real(8); return true; }
-    if(id==42 && slot==0x7BD) { *out=Real(2); return true; }
+    if(id==42 && slot==0x7BD) { *out=Real(fake::points); return true; }
     if ((id==42 || id==43) && slot==0x535) return false; // no equipped gear in fixture
     if (id==200 && slot==0x5cc) { out->kind=kArray; out->i32=2; return true; }
     if (id==100 && slot==0x14c) { *out=Real(fake::duration); return true; }
@@ -229,10 +257,12 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
         CHECK(a[2]==281); return kNoOne; // no loose drops
     }
     if(name=="collision_line") {
+        if(a[4]==276) {CHECK(args.size()==7 && fake::area>=22 && fake::area<=24);return fake::door;}
         CHECK(args.size()==7 && (a[4]==271 || a[4]==195));
+        if(fake::blocker==8888 && a[4]==271 && a[2]!=puzzle.x) return fake::displayEdge;
         return a[4]==195?fake::barrier:fake::blocker;
     }
-    if(name=="object_is_ancestor") { CHECK(a[0]==48 && a[1]==47);return 1; }
+    if(name=="object_is_ancestor") { CHECK(a[0]==fake::npcKind && a[1]==47);return 1; }
     CHECK(args.size()>=1 && a[0]==7);
     if (name=="ds_exists") { CHECK(args.size()==2 && a[1]==5); return fake::available; }
     CHECK(fake::available);
@@ -245,7 +275,12 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
 RValue handle(int id,uint32_t kind=kArray) {
     RValue r{}; r.kind=kind; r.i32=id; return r;
 }
+RValue* GlobalVar(int key) {
+    static RValue skills=handle(74);
+    return key==slot::skillUnlocked && !fake::missingSkills?&skills:nullptr;
+}
 int lengthOf(int id) {
+    if(id==74) return fake::skillCount;
     if(id==73) return fake::payoutLength;
     if(id==72) return fake::reqLength;
     if (id==10) return 6;
@@ -258,6 +293,7 @@ int lengthOf(int id) {
 }
 RValue ArrayElement(RValue* array,int index) {
     CHECK(array->kind==kArray && index>=0 && index<lengthOf(array->i32));
+    if(array->i32==74) return Real(fake::tree.at(index));
     if(array->i32==73) {CHECK(index==(fake::payoutType==125?1:0));return Real(fake::payout);}
     if (array->i32==72) return Real(index?fake::requested:0);
     if (array->i32==10) return handle(11+index);
@@ -404,6 +440,17 @@ template<> ScriptFn At<ScriptFn>(uint32_t address) {
 }
 
 #include "couch_bag.cpp"
+namespace coop::couch_skills {
+bool Purchase(yyc::CInstance* first,int skill,int owner) {
+    CHECK(first && first==fake::host);
+    CHECK((owner==1 || owner==2) && fake::points>0 && fake::tree.at(skill)==1);
+    ++fake::skillCalls;
+    fake::skillOwner=owner;
+    if(fake::rejectSkill) return false;
+    ++fake::purchases;--fake::points;fake::tree[skill]=2;
+    return true;
+}
+}
 
 #include "couch_craft.cpp"
 #include "couch_build.cpp"
@@ -514,11 +561,115 @@ bool SharedMenu() { return fake::shared; }
 void BuildTab() { ++fake::buildTabs; }
 }
 
+// Exercise the real private browser. Purchase itself is a counting double.
+// The YYC effects of learning a skill must be verified inside Forager.
+void TestSkillBrowser(yyc::CInstance* first) {
+    using namespace coop::couch_skills;
+    auto* previous=fake::host;
+    fake::host=first;
+    Page p,q;
+    constexpr unsigned a=XINPUT_GAMEPAD_A, right=XINPUT_GAMEPAD_DPAD_RIGHT;
+    auto steps=[&](Page& page,int owner,unsigned buttons,int frames=1,bool edge=true,bool connected=true) {
+        couch_input::Pad report{};
+        report.connected=connected;
+        report.down=buttons;
+        report.pressed=edge?buttons:0;
+        for(int i=0;i<frames;++i) {
+            Step(page,first,owner,report);
+            report.pressed=0;
+        }
+    };
+    auto fresh=[&]() {
+        fake::skillCalls=fake::skillOwner=fake::purchases=0;
+        fake::points=2;
+        fake::tree.fill(-1);
+        for(int i:{0,16,32,48}) fake::tree[i]=1;
+        Open(p,first);
+        Open(q,first);
+        CHECK(p.tree.valid && q.tree.valid && p.tree.points==2 && !q.charge);
+    };
+    for(int i=0;i<64;++i) CHECK(SkillAt(Column(i),Row(i))==i);
+    CHECK(SkillAt(0,0)==15 && SkillAt(7,7)==63 && SkillAt(3,3)==0 && SkillAt(4,4)==48);
+    CHECK(SkillAt(-1,1)==-1 && SkillAt(8,3)==-1 && SkillAt(1,-1)==-1 && SkillAt(3,8)==-1);
+    fresh();
+    steps(p,1,right,100);steps(q,2,XINPUT_GAMEPAD_DPAD_UP,100);
+    CHECK(p.skill==19 && q.skill==12 && !fake::skillCalls);
+    CHECK(Field(R"({"skillName1":"short","skillName10":"long"})","skillName1")=="short");
+    CHECK(Field(R"({"skillName1":17})","skillName1").empty());
+    const auto lines=Wrap("U alpha*beta**U gamma");
+    CHECK(lines.size()==2 && lines[0]=="- alpha beta" && lines[1]=="- gamma");
+    puts("PASS independent skill cursors, all 64 grid positions, edge clamping and synthetic label formatting");
+
+    fresh();
+    for(int n:{0,63,513}) {fake::skillCount=n;CHECK(!Read(first).valid);}
+    fake::skillCount=64;
+    fake::missingSkills=true;CHECK(!Read(first).valid);fake::missingSkills=false;
+    fake::tree[63]=17;Open(p,first);steps(p,1,a,90);
+    CHECK(!p.tree.valid && !p.charge && !fake::skillCalls);
+    fake::tree[63]=-1;fake::points=-1;CHECK(!Read(first).valid);
+    fake::points=0;Open(p,first);steps(p,1,a,90);CHECK(!p.charge && !fake::skillCalls);
+    fake::points=2;
+    for(int state:{-1,0,2}) {
+        fake::tree[0]=state;Open(p,first);steps(p,1,a,90);
+        CHECK(!p.charge && !fake::skillCalls && fake::points==2);
+    }
+    puts("PASS missing, truncated and invalid trees, locked and learned skills, unavailable or empty points");
+
+    fresh();
+    steps(q,2,a,74);CHECK(q.charge==74 && !fake::skillCalls);
+    steps(q,2,0);steps(q,2,a,34);steps(q,2,a|right);
+    CHECK(q.skill==16 && !q.charge && q.release);
+    steps(q,2,a,80,false);CHECK(!fake::skillCalls);
+    steps(q,2,0);steps(q,2,a,35);steps(q,2,0,1,false,false);
+    steps(q,2,a,90,false);CHECK(!q.charge && !fake::skillCalls);
+    steps(q,2,0);steps(q,2,a,74);CHECK(q.charge==74 && !fake::skillCalls);
+    steps(q,2,a,1,false);CHECK(!q.charge && q.release && q.tree.states[16]==2 && q.tree.points==1);
+    steps(q,2,a,150,false);
+    CHECK(fake::skillCalls==1 && fake::skillOwner==2 && fake::purchases==1 && fake::points==1);
+    puts("PASS skill purchase on step 75 only, release, movement and disconnect interrupt the hold without repeating");
+
+    for(bool priceChanged:{false,true}) {
+        fresh();steps(p,1,a,74);
+        if(priceChanged) --fake::points;
+        else fake::tree[63]=1;
+        steps(p,1,a,1,false);
+        CHECK(!fake::skillCalls && !p.charge && p.release && p.notice);
+        steps(p,1,a,100,false);CHECK(!fake::skillCalls);
+        steps(p,1,0);steps(p,1,a,75);
+        CHECK(fake::skillCalls==1 && fake::skillOwner==1 && fake::tree[0]==2);
+    }
+    puts("PASS changed points or another unlock on step 75 cancels purchase until release and re-confirmation");
+
+    for(int lead:{1,2}) for(bool same:{false,true}) {
+        fresh();fake::points=1;
+        Open(p,first);Open(q,first,same?0:16);
+        steps(p,1,a,74);steps(q,2,a,74);
+        steps(lead==1?p:q,lead,a,1,false);
+        steps(lead==1?q:p,3-lead,a,1,false);
+        CHECK(fake::points==0 && fake::skillCalls==1 && fake::purchases==1 && fake::skillOwner==lead);
+        CHECK(p.tree.states==q.tree.states && !p.charge && !q.charge);
+        CHECK((lead==1?q:p).notice && fake::tree[lead==1 || same?0:16]==2);
+    }
+    puts("PASS simultaneous skill attempts in either order spend one shared point once on identical or different targets");
+
+    fresh();fake::rejectSkill=true;
+    steps(q,2,a,150);
+    CHECK(q.fallback && q.release && !fake::purchases && fake::points==2 && fake::skillCalls==1);
+    fake::rejectSkill=false;steps(q,2,a,75,false);CHECK(!fake::purchases);
+    steps(q,2,0);steps(q,2,a,75);
+    CHECK(!q.fallback && fake::purchases==1 && fake::points==1);
+    puts("PASS rejected native skill attempt preserves points, offers fallback and waits for a new hold");
+    fake::host=previous;
+    fake::tree={};fake::points=2;
+    fake::skillCalls=fake::skillOwner=fake::purchases=0;
+}
+
 int main() {
     std::setvbuf(stdout,nullptr,_IONBF,0);
     using namespace coop::couch_items;
     using fake::grid;
     yyc::CInstance first;
+    TestSkillBrowser(&first);
     auto& share=coop::home::Data().items;
     auto press=[&](unsigned button) {
         couch_input::Pad pad{};
@@ -1314,6 +1465,12 @@ int main() {
     std::puts("PASS placement coexists with the partner pack, closes for either full menu and clears on disconnect");
 
     constexpr unsigned quick=couch_input::kLT | confirm;
+    begin();fake::blocker=123;
+    CHECK(frame(quick,quick) && !craft::Active(1) && !craft::Active(2) && !fake::menu && !fake::debits);
+    begin();fake::blocker=100;
+    CHECK(frame(quick,quick) && craft::Active(1) && craft::Active(2) && !fake::debits);
+    fake::blocker=-4;
+    std::puts("PASS quick crafting for both players blocks through a wall but accepts the station's own collision");
     begin();
     CHECK(frame(quick,quick));
     CHECK(craft::Active(1) && craft::Active(2) && fake::hostBlocked && !fake::menu);
@@ -1516,6 +1673,99 @@ int main() {
     frame(0,confirm);CHECK(!Confirmation().empty());frame(0,confirm);
     CHECK(fake::opened==4 && fake::menu && fake::shared);
     std::puts("PASS supported dungeon treasure event uses the native inventory owner");
+    fake::chestKind=0;
+    for(int room:{22,23,24}) {
+        begin();
+        fake::area=room;fake::piece=room==22?186:room==23?166:172;
+        yyc::puzzle.x=second.x+16;
+        fake::usable=true;fake::bundle=3;
+        const int beforeUses=fake::uses;
+        frame(0,confirm);frame(0,confirm); // a prompt must actually have been drawn
+        CHECK(!fake::menu && fake::uses==beforeUses);
+        CHECK(Confirmation()==(room==22?"a again   read bookcase":room==23?"a again   p1 wardrobe":"a again   open bundle 4"));
+        frame(0,confirm|give);CHECK(!fake::menu && Confirmation().empty());
+        frame(0,confirm);CHECK(!Confirmation().empty());
+        ++yyc::puzzle.x;
+        frame(0,confirm);CHECK(!Confirmation().empty() && fake::uses==beforeUses);
+        if(room==24) {
+            fake::bundle=4;frame(0,confirm);
+            CHECK(!fake::menu && Confirmation()=="a again   open bundle 5");
+        }
+        frame(0,confirm);frame(0,confirm);
+        CHECK(fake::menu && fake::shared && !fake::debits && fake::uses==beforeUses+1);
+        fake::piece=0;
+    }
+    std::puts("PASS P2 bookcase, wardrobe and museum menu require a visible matching confirmation and one native handoff");
+    begin();fake::area=24;fake::piece=172;
+    yyc::puzzle.x=second.x+12;
+    const int beforeInterior=fake::uses;
+    for(int i=0;i<8;++i) {
+        fake::bundle=i==0?-1:i==1?8:0;
+        fake::door=i==2?999:-4;
+        fake::blocker=i==3?123:-4;
+        fake::barrier=i==4?124:-4;
+        fake::usable=i!=5;
+        fake::piece=i==6?173:i==7?166:172;
+        frame(0,confirm);CHECK(Confirmation().empty() && !fake::menu && fake::uses==beforeInterior);
+    }
+    fake::piece=0;
+    std::puts("PASS museum rejects invalid bundles, walls, exits, disabled targets, displays and wrong-room furniture");
+    begin();fake::area=24;fake::piece=172;fake::blocker=8888;
+    yyc::puzzle.x=second.x+40;fake::baseRadius=64;
+    frame(0,confirm);CHECK(Confirmation().empty());
+    fake::baseRadius=32;fake::displayEdge=999;
+    frame(0,confirm);CHECK(Confirmation().empty());
+    fake::displayEdge=-4;yyc::puzzle.x=second.x+46;
+    frame(0,confirm);CHECK(Confirmation().empty());
+    yyc::puzzle.x=second.x+40;
+    frame(0,confirm);CHECK(Confirmation()=="a again   open bundle 1");
+    frame(0,confirm);CHECK(fake::menu && fake::shared && !fake::debits);
+    fake::piece=0;fake::blocker=-4;
+    std::puts("PASS nearby museum stand allows its own solid base only with clear access to the edge of the display");
+    begin();fake::area=24;fake::piece=172;fake::blocker=8888;
+    const double originalX=second.x;
+    second.x=160.8;fake::guestY=275.4;
+    yyc::puzzle.x=160;fake::displayY=240;fake::wave=-8;
+    frame(0,confirm);CHECK(Confirmation().empty());
+    fake::wave=-.1;frame(0,confirm);CHECK(Confirmation()=="a again   open bundle 1");
+    for(int i=0;i<36;++i) {
+        fake::wave=-double(i%9)*.5;
+        frame(0,0);
+        CHECK(!fake::menu && Confirmation()=="a again   open bundle 1");
+    }
+    fake::wave=-3.97;frame(0,confirm);
+    CHECK(fake::shared && fake::menu && !fake::debits);
+    second.x=originalX;fake::guestY=fake::displayY=fake::wave=0;
+    fake::piece=0;fake::blocker=-4;
+    std::puts("PASS museum confirmation survives a moving bundle above the fixed farming pedestal while rejecting out-of-range motion");
+    begin();fake::area=24;fake::requestCount=1;
+    yyc::npc.x=second.x+12;
+    const int beforeTalk=fake::conversations;
+    fake::npcKind=48;frame(0,confirm);CHECK(Confirmation().empty());
+    fake::npcKind=53;fake::reqLength=3;frame(0,confirm);CHECK(Confirmation().empty());
+    fake::reqLength=2;fake::requested=3;frame(0,confirm);CHECK(Confirmation().find("request 3")!=std::string::npos);
+    fake::requested=5;frame(0,confirm);
+    CHECK(fake::conversations==beforeTalk && Confirmation().find("request 5")!=std::string::npos);
+    frame(0,confirm);
+    CHECK(fake::conversations==beforeTalk+1 && fake::shared && fake::menu && !fake::debits);
+    fake::npcKind=48;fake::requestCount=0;
+    std::puts("PASS museum archaeologist request confirms current cost, refuses unknown rows and delegates to the game");
+    for(int room:{22,24}) {
+        begin();fake::area=room;fake::usable=true;fake::grounded=true;
+        yyc::chest.x=second.x+10;
+        const int prior=fake::opened;
+        fake::chestKind=room==22?150:151;
+        frame(0,confirm);CHECK(Confirmation().empty());
+        fake::chestKind=room==22?151:150;
+        if(room==24) {
+            fake::bundle=-4;frame(0,confirm);CHECK(Confirmation().empty());
+            fake::bundle=7;
+        }
+        frame(0,confirm);CHECK(fake::opened==prior && !Confirmation().empty());
+        frame(0,confirm);CHECK(fake::opened==prior+1 && fake::shared && !fake::debits);
+        fake::chestKind=0;
+    }
+    std::puts("PASS only a tower small chest or an identified museum reward is offered, always through native confirmation");
     fake::area=8;fake::chestKind=0;
     begin();
     // Let both controllers page, filter and transfer while a synthetic player

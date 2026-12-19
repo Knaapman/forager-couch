@@ -7,7 +7,8 @@ bool Open(yyc::CInstance* first,int owner);
 int Selection(int owner);
 bool Resume(yyc::CInstance* first,int owner,int tile);
 void Close(int owner);
-// True requests the native map. Close keeps the requested tile until FocusSign.
+// A reviews, then confirms a fresh private offer. Only Y requests the native
+// map (true). Close keeps that requested tile until FocusSign, never a quote.
 bool Step(yyc::CInstance* first,const couch_input::Pad& pad,int owner);
 void Draw(int owner,bool bottom);
 void Observe(yyc::CInstance* first);

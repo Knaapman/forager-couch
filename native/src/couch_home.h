@@ -7,6 +7,7 @@ namespace coop::home {
 struct Settings {
     int enabled=1, view=0, bags=1, color1=0, color2=1;
     int friendly=0, difficulty=1, progression=1, hud=1, swap=0, rumble=1, dutch=0, backups=1;
+    int xpPace=2; // Team XP while joined. 0 full, 1 two thirds, 2 five ninths.
 };
 struct Partner {
     float hp=3, hpMax=3, energy=100, energyMax=100, x=0, y=0;

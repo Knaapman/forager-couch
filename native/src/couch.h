@@ -5,6 +5,11 @@
 
 namespace coop::couch {
 constexpr net::PeerId kPeer = 1; // Only while the network session is inactive.
+// Upstream dungeons.cpp and interiors.cpp use these room ids. The skill
+// tree (9) is a menu with a temporary avatar, never a playable party room.
+constexpr bool IsDungeon(int room) { return room>=14 && room<=21; }
+constexpr bool IsInterior(int room) { return room>=22 && room<=24; }
+constexpr bool IsPartyRoom(int room) { return room==yyc::kRoomGame || IsDungeon(room) || IsInterior(room); }
 bool InstallViews();
 void SetViews(yyc::CInstance*,yyc::CInstance*,bool toggle);
 bool SplitRequested();

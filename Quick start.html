@@ -8,20 +8,21 @@ h2{font-size:1.17em;line-height:1.25;margin:.1em 0 .75em}p{margin:.5em 0}strong,
 .tag{color:#a6bad2;font-size:.81em;letter-spacing:.14em;font-weight:700;text-transform:uppercase}
 section{display:grid;grid-template-columns:repeat(2,1fr);gap:1em}
 article,footer{background:#17263a;border-top:.2em solid #7fe8d5;padding:1.15em 1.3em;border-radius:.2em .2em .7em .7em}
-article+article{border-color:#ffcb83}article+article h2{color:#ffcb83}
+article:nth-child(even){border-color:#ffcb83}article:nth-child(even) h2{color:#ffcb83}
 dl{margin:0;display:grid;grid-template-columns:max-content auto;gap:.45em 1em}dt{font-weight:600}dd{margin:0;color:#dce7f3}
 kbd{font-family:inherit;font-weight:650;font-size:.9em;color:#fff;background:#2c4361;border-radius:.33em;padding:0 .34em .09em;white-space:nowrap;box-shadow:0 2px 0 #081321}
 footer{border:none}aside{font-size:.87em;color:#a6bad2}
 @media(max-width:850px){section{grid-template-columns:1fr}dl{grid-template-columns:minmax(5em,32%) auto}main{margin:1em auto}}
-@media print{body{color:#17263a;background:white;font-size:11pt}article,footer{background:white;border:1px solid #678}strong,h2,em,article+article h2,aside,dd,.tag,kbd{color:#17263a}kbd{background:white;box-shadow:none;padding:0}section{grid-template-columns:1fr 1fr}main{margin:0;width:100%}}
+@media print{body{color:#17263a;background:white;font-size:11pt}article,footer{background:white;border:1px solid #678;break-inside:avoid}strong,h2,em,article:nth-child(even) h2,aside,dd,.tag,kbd{color:#17263a}kbd{background:white;box-shadow:none;padding:0}section{grid-template-columns:1fr 1fr}main{margin:0;width:100%}}
 </style>
 <main>
-<header><div class="tag">Forager Couch &nbsp; / &nbsp; 0.7.0 &nbsp; / &nbsp; Steam 4.1.9</div>
+<header><div class="tag">Forager Couch &nbsp; / &nbsp; 0.8.0 &nbsp; / &nbsp; Steam 4.1.9</div>
 <h1>Two controllers, one island</h1>
-<p>For a fresh install, close Forager, back up your saves, extract the ZIP and run <strong>Install.cmd</strong> once. Keep the folder for <strong>Uninstall.cmd</strong> or, after upgrading from 0.6.0, <strong>Rollback.cmd</strong>.</p>
-<p>Turn on both pads. Start Forager in Steam. If asked, press <kbd>→</kbd> then <kbd>A</kbd> for Controller. Choose <strong>Play → + → Classic</strong> for a fresh world. Once P1 can walk, P2 presses <kbd>Start</kbd>.</p>
+<p>Close Forager, back up your world and partner files, extract the ZIP into a new folder and run <strong>Install.cmd</strong> once. Keep the folder for <strong>Uninstall.cmd</strong> or, after upgrading from 0.7.0, <strong>Rollback.cmd</strong>.</p>
+<p>Turn on both pads. Start Forager in Steam. If asked, press <kbd>→</kbd> then <kbd>A</kbd> for Controller. Load your co-op world or choose <strong>Play → + → Classic</strong> for a fresh one. Once P1 can walk, P2 presses <kbd>Start</kbd>.</p>
 <p>If the Play screen ignores the first pad, press <kbd>Start</kbd> once on P1 and then <kbd>A</kbd>. Hold <kbd>X</kbd> to harvest. P2 can also hold <kbd>RT</kbd>. Use the same Steam profile and PC when you return to your world.</p>
-<p><strong>P1 on the left, P2 on the right.</strong> Watch your own hearts and green stamina bar. The <strong>Team XP</strong> bar and skill points belong to both of you. For an extra cyan bar on P2, open <kbd>View</kbd>. From the first setting press <kbd>RB</kbd> then <kbd>↓</kbd>. Set <em>P2 level</em> to Personal, then press <kbd>B</kbd>.</p></header>
+<p><strong>P1 on the left, P2 on the right.</strong> Watch your own hearts and green stamina bar. The <strong>Team XP</strong> bar and skill points belong to both of you. For an extra cyan bar on P2, open <kbd>View</kbd>. From the first setting press <kbd>RB</kbd> then <kbd>↓</kbd>. Set <em>P2 level</em> to Personal, then press <kbd>B</kbd>.</p>
+<p><strong>Team XP pace</strong> sits just below Co-op on the first page of P2’s <kbd>View</kbd> menu. Use <kbd>←</kbd> or <kbd>→</kbd> and save with <kbd>B</kbd>. The default <em>80% more effort</em> gives 5/9 of normal XP for the same work. If each of you keeps up your solo pace, you gain about 11% more XP together. Choose <em>50% more effort</em> for 2/3 XP or <em>Normal</em> for full XP. Solo stays at full XP.</p></header>
 <section>
 <article><h2>Personal menus · both players</h2>
 <dl><dt>D-pad ↑</dt><dd>Open your backpack. P1 can also use B and P2 can use Y.</dd>
@@ -40,27 +41,39 @@ footer{border:none}aside{font-size:.87em;color:#a6bad2}
 <dt>X or RT</dt><dd>Gather or attack. A sword can sweep across nearby enemies.</dd>
 <dt>LT + X</dt><dd>Release B. Hold LT and tap X to dodge where you move or aim.</dd>
 <dt>LB / RB</dt><dd>Cycle available weapons.</dd>
-<dt>A</dt><dd>Use a station or puzzle. Stand near a fallen P1 and hold A before the rescue timer runs out.</dd>
+<dt>A</dt><dd>Use a station or puzzle. Hold near a fallen P1 for a rescue.</dd>
 <dt>D-pad ↓</dt><dd>Eat from your share.</dd>
 <dt>D-pad →</dt><dd>Open your own Build menu.</dd>
 <dt>LT + B</dt><dd>Regroup with P1. While down, hold for about 1.5 seconds to return for help.</dd>
 <dt>Click RS</dt><dd>Change the camera layout.</dd>
 <dt>Click LS</dt><dd>In the world, borrow or return P1 controls.</dd>
 <dt>View</dt><dd>Settings. Press X to check both pads.</dd>
-<dt>View + Start</dt><dd>Leave. Press Start to rejoin.</dd></dl>
-<p><em>If P2 falls</em>, stand beside them with P1 for a few seconds.</p></article>
+<dt>View + Start</dt><dd>Leave. Press Start to rejoin.</dd></dl></article>
 <article><h2>Tools and requests</h2>
 <dl><dt>Up then LS</dt><dd>Open the backpack, then click the left stick for tools. P1 uses the toolbar. P2 chooses a pickaxe, sword or bow.</dd>
 <dt>X in Tools</dt><dd>Eat from your share for health or energy.</dd>
 <dt>Left in tools</dt><dd>Supplies. Tap LT to eat a selected food. X gives one and RT splits. A lets P1 send one or P2 eat the selected food.</dd>
 <dt>Right in tools</dt><dd>See nearby item requests. Use LB / RB to browse and A to mark an island. </dd>
+<dt>RT in Tools</dt><dd>Open your skill tree. Both players share points and unlocks.</dd>
 <dt>B</dt><dd>Go back one page.</dd></dl></article>
+<article><h2>Team skills · two cursors, one tree</h2>
+<dl><dt>↑ · L3 · RT</dt><dd>Open the pack, click the left stick for Tools, then tap RT. Browse with the stick or D-pad.</dd>
+<dt>Hold A</dt><dd>In the overworld, choose an available skill. Release the stick and hold A alone for 75 game steps. Check for Learned and one fewer shared point.</dd>
+<dt>B</dt><dd>Back to Tools. Release A if the tree changes during a hold.</dd>
+<dt>Y · LB</dt><dd>Open the original tree via Gear → Skills. Use this for Pet. Press A to inspect, then hold A to learn. B returns to the island.</dd></dl>
+<p><em>Learn for both</em> spends one team point while your partner keeps playing. The full tree can pause play. Release both pads on return and press Start on P2 if needed.</p></article>
 <article><h2>Quick crafting</h2>
 <dl><dt>LT + A</dt><dd>View recipes or check a running job. P2 can also use A at supported stations. Press X on a running job to toggle a reminder.</dd>
 <dt>Up / Down</dt><dd>Choose a recipe. Change pages with LB / RB.</dd>
 <dt>Left / Right</dt><dd>Set quantity. X switches between one and the maximum, up to ten. A starts the job.</dd>
-<dt>Y</dt><dd>At an idle station, open the shared menu. Craft two from backpack stock. Once finished, try LT + A again. During a job, Y uses the normal station action and may interrupt it.</dd></dl>
-<p>Only matching batches are remembered for the current room and session. Start with a furnace.</p></article>
+<dt>Y</dt><dd>Open an idle station’s full menu to make a new recipe. During a job, Y can interrupt it.</dd></dl>
+<p><strong>Teach a recipe</strong> by making a batch of two stackable items from backpack stock. Or make one, collect it, keep it and use LT + A then Y at the same station to make another single. Two matching singles teach one at a time. Try LT + A again when the station is free. Only eligible recipes carry over until you leave co-op or change rooms.</p></article>
+<article><h2>Queue one more batch</h2>
+<dl><dt>LT + A</dt><dd>Check a running station in the overworld.</dd>
+<dt>A</dt><dd>Choose Next batch. Pick the recipe and quantity. If the quantity changes, review it again.</dd>
+<dt>A again</dt><dd>Queue your batch. You can have one follow-up per station between you.</dd>
+<dt>B</dt><dd>Cancel the follow-up. The current job keeps running.</dd></dl>
+<p><em>Stay nearby and keep your panel open.</em> Materials stay shared until the order starts. Leaving, disconnecting, opening a shared screen or running out of stock can cancel the order.</p></article>
 <article><h2>Build · either player</h2>
 <dl><dt>D-pad →</dt><dd>Open Build while walking. Click RS on a structure to track missing materials. Click it again to stop.</dd>
 <dt>LB / RB</dt><dd>Change category. Use ↑ ↓ to choose a structure.</dd>
@@ -68,11 +81,12 @@ footer{border:none}aside{font-size:.87em;color:#a6bad2}
 <dt>B</dt><dd>Stop building.</dd></dl>
 <p>Build at the same time, or have one player gather materials. <em>Watch for enemies.</em></p></article>
 <article><h2>Buy land · either player</h2>
-<dl><dt>X in Build</dt><dd>Browse your own map. Click RS to mark an island for both players for 30 seconds. To buy, pick a tile beside land you own.</dd>
-<dt>A</dt><dd>Release A and the sticks. Wait for the shared map and the Buy Land signs. Move to the right sign if needed.</dd>
-<dt>A again</dt><dd>Buy after checking the sign and current price.</dd>
-<dt>B</dt><dd>Back out.</dd></dl>
-<p>The map can pan away from both characters. Look for the colours and island codes beside the status indicators.</p></article>
+<dl><dt>→ then X</dt><dd>In the overworld open Build, then your private map. Pick a gold tile next to owned land. Click RS to mark it for both players for 30 seconds.</dd>
+<dt>A</dt><dd>Release the stick and review the island code, price and coins left.</dd>
+<dt>A again</dt><dd>Spend from the shared wallet to buy for both players. Review again if the price or map changes.</dd>
+<dt>B</dt><dd>Cancel the offer. B again returns to Build.</dd>
+<dt>Y</dt><dd>Use the shared map if needed. Check the highlighted sign and price before buying there.</dd></dl>
+<p>The private map keeps play running. The full map can pause and pan away. Look for your colour and island code beside the status indicators.</p></article>
 <article><h2>When the other player opens a full menu</h2>
 <p>The world may pause. With Extra HUD on, look for the pack prompt by the player portraits.</p>
 <dl><dt>D-pad ↑</dt><dd>Open your small backpack. Use ↑ or ↓ to browse.</dd>
@@ -85,7 +99,16 @@ footer{border:none}aside{font-size:.87em;color:#a6bad2}
 <dt>A</dt><dd>Read the prompt for a request or chest. The game can spend your shared key or materials.</dd>
 <dt>A again</dt><dd>Confirm before the prompt fades. Only confirm a price you recognise.</dd></dl>
 <p>For a free puzzle action, press A once. P1 handles room changes and unsupported interactions.</p></article>
+<article><h2>Through doors together</h2>
+<p><strong>P1 leads through doors.</strong> Release the controls during the transition. P2 regroups near P1. Stay on the same screen in dungeons, the Wizard Tower, Druid Tree and Museum. Either player can still press <kbd>↑</kbd> for a private backpack.</p>
+<p>As P2, aim at a supported object and tap <kbd>A</kbd> alone. Read the prompt and tap A again to confirm. Try the bookcase, P1’s wardrobe or a museum bundle. Some actions open a shared menu.</p>
+<p>Return to the overworld to build, buy land, use quick crafting or try a private skill purchase.</p></article>
+<article><h2>Rescue your partner</h2>
+<dl><dt>P2 down</dt><dd>P1 stands beside P2 with a clear path for about 1½ seconds.</dd>
+<dt>P1 down</dt><dd>Look for the timer. P2 stands close and holds A for about 1½ seconds before the 12-second window closes.</dd>
+<dt>Separated</dt><dd>P2 holds LT + B for about 1½ seconds to regroup. Release it and start the rescue separately.</dd></dl>
+<p>Times assume 60 steps per second. A shared menu, room transition or recent rescue can prevent another rescue. If both fall, revive P2 after P1 returns.</p></article>
 </section>
-<footer><h2>Save together</h2><p>P1 presses <kbd>↑</kbd> then <kbd>Y</kbd> for the shared menu. Use <kbd>RB</kbd> to reach the flag. Choose <strong>Save and exit to menu</strong> with <kbd>A</kbd>. Wait for the title screen. If the shortcut fails, P2 can leave with View + Start so P1 can use the usual B menu.</p><p>P2’s progress stays on this PC. Steam Cloud only handles the game save. See the <a href="tools/gametest/couch_save_test/README.md" style="color:inherit">recovery guide</a> if a save warning persists or if you want to bring P2 over from 0.6.0.</p></footer>
-<aside>Tested in Steam Forager with two virtual Xbox controllers. Physical controllers still need a check. See the <a href="START.md" style="color:inherit">full controls</a> and <a href="TESTS.md" style="color:inherit">test results</a>.</aside>
+<footer><h2>Save together</h2><p>P1 presses <kbd>↑</kbd> then <kbd>Y</kbd> for the shared menu. Use <kbd>RB</kbd> to reach the flag. Choose <strong>Save and exit to menu</strong> with <kbd>A</kbd>. Wait for the title screen. If the shortcut fails, P2 can leave with View + Start so P1 can use the usual B menu.</p><p>P2’s progress stays on this PC. Steam Cloud only handles the game save. Matching 0.7.0 profiles carry over automatically. See the <a href="tools/gametest/couch_save_test/README.md" style="color:inherit">recovery guide</a> for persistent warnings or to bring an unstamped partner from 0.6.0 or earlier into the same world.</p></footer>
+<aside>Live checks use virtual controllers. Physical controllers still need a check. See the <a href="START.md" style="color:inherit">full controls</a> and <a href="TESTS.md" style="color:inherit">test results</a>.</aside>
 </main></html>

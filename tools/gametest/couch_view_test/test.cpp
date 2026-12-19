@@ -9,8 +9,11 @@
 #include <string>
 #define CHECK(e) do { if(!(e)) { std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#e); std::exit(1); } } while(false)
 namespace yyc {
-struct CInstance {int id; double x,y;};
+struct CInstance {int id; double x,y; int object=22;};
 template<> ScriptFn At<ScriptFn>(uint32_t);
+template<> EventFn At<EventFn>(uint32_t);
+using Element=RValue*(__cdecl*)(RValue*,int);
+template<> Element At<Element>(uint32_t);
 }
 #include "couch_vitals.h"
 #include "couch_land.cpp"
@@ -32,35 +35,158 @@ bool browsing[2]{},missing=false,shared=false,settings=false,aim=false,firstAim=
 std::vector<std::string> labels;
 std::map<int,yyc::RValue> edges;
 int writes=0;
+unsigned epoch=0;
+struct Islands {
+    bool canBuy=true,main=true,native=false,receiver=false,duplicate=false,irregular=false;
+    bool failedSpawn=false,failedDebit=false,noSign=false,locked=false,shortTable=false;
+    int generated=0,spawns=0,saves=0,debits=0;
+    double amount=30,wallet=100,region=3,selected=0;
+    yyc::CInstance helper{800,0,0,0};
+    std::array<bool,49> owned{};
+    std::vector<yyc::CInstance> signs;
+    yyc::RValue feat{};
+    Islands() { owned[24]=true; }
+};
+Islands islands;
 }
 namespace yyc {
+using sim::islands;
 uintptr_t g_imageDelta=0;
 RValue Real(double x){RValue v{};v.real=x;return v;}
 double ToReal(const RValue& x){return x.real;}
 bool IsNumber(const RValue& x){return x.kind==kReal;}
 void Free(RValue*){}
 RValue* GlobalVar(int slot){return &sim::edges[slot];}
-CInstance* FindInstance(int id){return id==1?&sim::one:id==2 && !sim::missing?&sim::two:nullptr;}
+CInstance* FindInstance(int id){
+    if(islands.receiver && id==islands.helper.id) return &islands.helper;
+    for(auto& o:islands.signs) if(o.id==id) return &o;
+    return id==1?&sim::one:id==2 && !sim::missing?&sim::two:nullptr;
+}
 double GetBuiltinReal(CInstance* p,uint32_t k) {
     if(k==va::YYVar_room) return sim::room;
+    if(k==va::YYVar_object_index) return p->object;
     if(k==va::YYVar_x) return p->x;
     if(k==va::YYVar_y) return p->y;
     CHECK(k==va::YYVar_id); return p->id;
 }
-bool GetVar(int id,int key,RValue* out){CHECK(id==1 && key==0x10c);*out=Real(100);return true;}
-void SetVar(int,int,RValue*){++sim::writes;}
-RValue* __cdecl Land(CInstance*,CInstance*,RValue* r,int n,RValue** a) {
-    CHECK(n==0||n==2);
-    *r=Real(!n || (a[0]->real==3 && a[1]->real==3));return r;
+bool GetVar(int id,int key,RValue* out){
+    auto* p=FindInstance(id);
+    CHECK(p);
+    if(id==1 && key==0x10c) *out=Real(islands.wallet);
+    else if(p->object==0 && key==0x793) *out=Real(islands.selected);
+    else if(p->object==229 && key==0x139) *out=Real(islands.amount);
+    else if(p->object==229 && key==0xb4) *out=Real(islands.region);
+    else CHECK(false);
+    return true;
+}
+void SetVar(int id,int key,RValue* value){
+    if(id==islands.helper.id && key==0x793 && islands.receiver) {
+        islands.selected=value->real;
+        return;
+    }
+    CHECK(id==1 && key==0x10c);
+    ++sim::writes;
+    ++islands.debits;
+    if(!islands.failedDebit) islands.wallet=value->real;
+}
+void __cdecl MakeOffers(CInstance* self,CInstance* other) {
+    CHECK(self==other && self==&islands.helper && islands.receiver && islands.selected==kNoOne);
+    CHECK(!islands.native && islands.main && islands.canBuy && islands.signs.empty());
+    ++islands.generated;
+    if(islands.noSign) return;
+    for(int t:{23,25,17,31}) if(!islands.owned[t]) {
+        islands.signs.push_back({900+t,96.+192*(t%7),96.+192*(t/7),229});
+    }
+    if(islands.duplicate) islands.signs.push_back({999,480,672,229});
+    if(islands.irregular) ++islands.signs.front().x;
+}
+template<> EventFn At<EventFn>(uint32_t addr) {
+    CHECK(addr==0x00df6040);
+    return MakeOffers;
+}
+bool CallBuiltin(const char* name,CInstance* p,int n,RValue* args,RValue* out) {
+    CHECK(std::string(name)=="array_length_1d" && p==&sim::one && n==1 && args[0].kind==kArray);
+    *out=Real(islands.shortTable?77:80);
+    return true;
+}
+RValue ArrayElement(RValue* array,int index) {
+    CHECK(!islands.shortTable && array==GlobalVar(0x41a) && index==77);
+    return Real(islands.locked);
+}
+RValue* __cdecl UpdateArray(RValue* array,int index) {
+    CHECK(!islands.locked && !islands.shortTable && array==GlobalVar(0x415) && index==77);
+    return &islands.feat;
+}
+template<> Element At<Element>(uint32_t addr) {
+    CHECK(addr==0x016b61f0);
+    return UpdateArray;
+}
+template<uint32_t address>
+RValue* __cdecl Land(CInstance* self,CInstance* other,RValue* r,int n,RValue** a) {
+    CHECK(self==other);
+    *r=Real(0);
+    if constexpr(address==0x008427a0) {
+        CHECK(n==2);
+        const int t=int(a[0]->real+7*a[1]->real);
+        CHECK(t>=0 && t<49);
+        *r=Real(islands.owned[t]);
+    } else if constexpr(address==0x00763750) {
+        CHECK(self->object==229 && n==3 && self->x==a[0]->real && self->y==a[1]->real);
+        CHECK(a[2]->real==islands.region && islands.wallet>=0 && islands.debits>0);
+        CHECK(islands.canBuy && islands.main && !islands.native);
+        const int t=self->id-900;
+        CHECK(t>=0 && t<49 && !islands.owned[t]);
+        if(!islands.failedSpawn) islands.owned[t]=true;
+        ++islands.spawns;
+    } else {
+        CHECK(!n);
+        if constexpr(address==0x0083f650) *r=Real(islands.canBuy);
+        else if constexpr(address==0x00834420) *r=Real(islands.main);
+        else if constexpr(address==0x004ef1c0) *r=Real(double(std::count(islands.owned.begin(),islands.owned.end(),true)));
+        else {
+            static_assert(address==va::Script_SaveGame);
+            CHECK(self->object==229 && islands.owned[self->id-900]);
+            ++islands.saves;
+        }
+    }
+    return r;
 }
 template<> ScriptFn At<ScriptFn>(uint32_t addr) {
-    CHECK(addr==0x008427a0 || addr==0x0083f650);return Land;
+    switch(addr) {
+    case 0x008427a0: return Land<0x008427a0>;
+    case 0x0083f650: return Land<0x0083f650>;
+    case 0x00834420: return Land<0x00834420>;
+    case 0x00763750: return Land<0x00763750>;
+    case 0x004ef1c0: return Land<0x004ef1c0>;
+    case va::Script_SaveGame: return Land<va::Script_SaveGame>;
+    default: CHECK(false); return nullptr;
+    }
 }
 double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     const std::string name(fn); auto a=args.begin();
     if(name=="display_get_gui_width") return sim::width;
     if(name=="display_get_gui_height") return sim::height;
-    if(name=="instance_number") return 0;
+    if(name=="instance_number") return a[0]==229 ? double(islands.signs.size()) : a[0]==228 && islands.native;
+    if(name=="instance_find") {
+        CHECK(a[0]==229 && args.size()==2);
+        return islands.signs.at(size_t(a[1])).id;
+    }
+    if(name=="instance_create_depth") {
+        CHECK(args.size()==4 && a[3]==0 && !islands.receiver && islands.signs.empty());
+        islands.receiver=true;
+        return islands.helper.id;
+    }
+    if(name=="instance_destroy") {
+        CHECK(args.size()==1 && FindInstance(int(a[0])));
+        if(a[0]==islands.helper.id) islands.receiver=false;
+        else {
+            auto& signs=islands.signs;
+            auto it=std::find_if(signs.begin(),signs.end(),[&](const CInstance& c){return c.id==a[0];});
+            CHECK(it!=signs.end());
+            signs.erase(it);
+        }
+        return 0;
+    }
     if(name=="sprite_get_width" || name=="sprite_get_height") {
         CHECK(args.size()==1 && a[0]==0);
         return name=="sprite_get_height"?24:sim::spriteWidth;
@@ -104,7 +230,10 @@ yyc::CInstance* Focus(int i){
 }
 }
 namespace coop::couch_items {bool BagOpen(int n){return sim::browsing[n-1];}}
-namespace couch_input {bool SharedMenu(){return sim::shared;}}
+namespace couch_input {
+bool SharedMenu(){return sim::shared;}
+unsigned FocusEpoch(){return sim::epoch;}
+}
 namespace coop::home {
 Settings& Config(){static Settings s;return s;}
 Partner& Data(){static Partner p;return p;}
@@ -221,6 +350,98 @@ int main() {
     CHECK(!press(1,128));couch_land::Reset();CHECK(Marker(1)==-1 && Marker(2)==-1);
     CHECK(!writes);
     puts("PASS two independent island pins, expiry, clearing, no confirmation or world writes");
+
+    {
+        constexpr unsigned accept=XINPUT_GAMEPAD_A,back=XINPUT_GAMEPAD_B,map=XINPUT_GAMEPAD_Y;
+        auto fresh=[](){
+            couch_land::Reset();islands=Islands{};
+            edges[0x41a].kind=edges[0x415].kind=yyc::kArray;
+            CHECK(Resume(&one,1,23) && Resume(&one,2,23));
+            CHECK(!islands.receiver && islands.signs.empty() && islands.generated==2);
+        };
+        auto tap=[&](int owner,unsigned b=XINPUT_GAMEPAD_A){
+            CHECK(!press(owner,b));
+            CHECK(!islands.receiver && islands.signs.empty());
+            if(b) couch_land::Draw(owner,false);
+        };
+        auto shows=[](int owner,const char* s) {
+            labels.clear();
+            couch_land::Draw(owner,false);
+            return std::find(labels.begin(),labels.end(),std::string(s))!=labels.end();
+        };
+        for(int owner:{1,2}) {
+            fresh(); CHECK(!press(owner,accept) && !press(owner,accept) && !islands.debits);
+            couch_land::Draw(owner,false);
+            ++epoch;tap(owner);CHECK(!islands.debits);
+            tap(owner,XINPUT_GAMEPAD_RIGHT_THUMB|accept);tap(owner);
+            CHECK(!islands.debits);
+            fresh(); tap(owner);
+            CHECK(shows(owner,"a buy c4") && shows(owner,"left 70"));
+            CHECK(shows(3-owner,"a review c4") && !islands.debits);
+            tap(owner,back);
+            CHECK(Selection(owner)==23 && shows(owner,"a review c4"));
+            tap(owner); tap(owner,XINPUT_GAMEPAD_DPAD_RIGHT);tap(owner,XINPUT_GAMEPAD_DPAD_LEFT);
+            tap(owner); CHECK(!islands.debits);
+            for(int i=0;i<480;++i) tap(owner,0);
+            tap(owner); CHECK(!islands.debits);
+            couch_input::Pad dropped{};
+            CHECK(!couch_land::Step(&one,dropped,owner) && !couch_land::Active(owner));
+            CHECK(Resume(&one,owner,23)); tap(owner);
+            CHECK(!islands.debits && press(owner,map) && pending==23 && panels[owner-1].quote.tile==-1);
+            CHECK(!islands.spawns && !islands.saves);
+            fresh(); tap(1); tap(2);
+            CHECK(!islands.debits);
+            tap(owner); tap(3-owner);
+            CHECK(islands.debits==1 && islands.wallet==70 && islands.saves==1 && islands.spawns==1);
+            CHECK(islands.owned[23] && islands.feat.real==4.1 && panels[0].owned[23] && panels[1].owned[23]);
+            CHECK(shows(owner,"land purchased") && shows(3-owner,"land unavailable"));
+            CHECK(Resume(&one,3-owner,25));
+            islands.locked=true;
+            tap(3-owner);tap(3-owner);
+            CHECK(islands.wallet==40 && islands.saves==2 && islands.owned[25] && islands.feat.real==4.1);
+            fresh();CHECK(Resume(&one,2,25));tap(1);tap(2);
+            tap(owner);tap(3-owner);
+            CHECK(islands.wallet==70 && islands.debits==1 && islands.saves==1);
+            CHECK(panels[2-owner].quote.tile>=0);
+            tap(3-owner);CHECK(islands.wallet==40 && islands.debits==2 && islands.saves==2);
+        }
+        puts("PASS both owners, cancel, expiry, disconnect, simultaneous islands, shared wallet, save and feat");
+        fresh();tap(1);islands.amount=38;tap(1);
+        CHECK(!islands.debits && shows(1,"price or map changed") && shows(1,"38"));
+        islands.region=4;tap(1);CHECK(!islands.debits);
+        islands.wallet=37;tap(1);
+        CHECK(!islands.debits && shows(1,"not enough coins"));
+        islands.wallet=38;tap(1);CHECK(!islands.debits);
+        islands.shortTable=true;tap(1);CHECK(islands.wallet==0 && islands.saves==1 && islands.owned[23]);
+        fresh();tap(1);islands.owned[23]=true;tap(1);CHECK(!islands.debits);
+        fresh();tap(1);islands.owned[24]=false;tap(1);CHECK(!islands.debits);
+        fresh();CHECK(Resume(&one,1,22));tap(1);tap(1);CHECK(!islands.debits);
+        fresh();tap(1);islands.canBuy=false;tap(1);CHECK(!islands.debits && !press(1,map));
+        fresh();tap(1);islands.main=false;tap(1);CHECK(!islands.debits && press(1,map));
+        fresh();tap(1);islands.native=true;tap(1);CHECK(!islands.debits && islands.generated==3);
+        fresh();tap(1);room=14;tap(1);CHECK(!islands.debits && !couch_land::Active(1));room=yyc::kRoomGame;
+        fresh();tap(1);islands.signs.push_back({923,480,672,229});
+        CHECK(!press(1,accept) && !islands.debits && islands.signs.size()==1 && !islands.receiver);
+        for(int variant=0;variant<7;++variant) {
+            fresh(); tap(2);
+            if(variant==0) islands.duplicate=true;
+            if(variant==1) islands.irregular=true;
+            if(variant==2) islands.noSign=true;
+            if(variant==3) islands.amount=0;
+            if(variant==4) islands.amount=3.25;
+            if(variant==5) islands.region=-1;
+            if(variant==6) islands.amount=std::numeric_limits<double>::quiet_NaN();
+            tap(2);tap(2);
+            CHECK(!islands.debits && !islands.saves && !islands.spawns && shows(2,"use y to buy"));
+        }
+        fresh();islands.failedDebit=true;tap(2);tap(2);
+        CHECK(!islands.spawns && !islands.saves && islands.wallet==100);
+        fresh();islands.failedSpawn=true;tap(1);tap(1);
+        CHECK(islands.spawns==1 && !islands.saves && islands.wallet==100 && !islands.owned[23]);
+        CHECK(shows(1,"purchase failed"));
+        couch_land::Reset();islands=Islands{};
+        puts("PASS land repricing, stale balance, world and sign validation, fallback, debit failure and refund");
+    }
 
     StopViews(&one);
     const auto menuFrame=[]() {
@@ -422,4 +643,53 @@ int main() {
         }
     }
     puts("PASS mirrored P2 HUD, 128 cases for heart upgrades, half hearts, stamina limits and stacked views");
+
+    StopViews(&one);
+    one.x=192;one.y=264;
+    two.y=264;
+    cameras[0].x=21;cameras[0].y=130;
+    for(int roomId=14;roomId<=24;++roomId) for(int w:{1024,1280,3840}) {
+        room=roomId;
+        width=w==1024?1024:1280;
+        height=w==1024?768:720;
+        cameras[0].pw=w;
+        cameras[0].ph=w==1024?768:w*9./16;
+        cameras[0].w=180*width/height;
+        for(int mask:{1,2,3}) for(int delta:{-80,-16,16,80}) {
+            two.x=one.x+delta;
+            browsing[0]=(mask&1)!=0;
+            browsing[1]=(mask&2)!=0;
+            frame();
+            CHECK(!cameras[0].visible && cameras[1].visible && edges.empty());
+            CHECK(cameras[0].x==21 && cameras[0].y==130 && cameras[0].h==180);
+            CHECK(mode==1 || mode==3);
+            if(width==1280 && std::abs(delta)==16) CHECK(mode==1 && !cameras[2].visible);
+            const auto scale=(std::min)({width/1000.,height/(mode==3?878.:660.),1.4});
+            for(int i=0;i<2;++i) {
+                const auto& c=cameras[mode==1?1:i+1];
+                const auto& actor=i?two:one;
+                CHECK(c.visible && actor.y-20>c.y && actor.y+10<c.y+c.h);
+                const double left=(mode==3 && width>1.55*height?.109*width:24*scale)+432*scale;
+                const double right=456*scale;
+                CHECK((actor.x-14-c.x)*width/c.w>(browsing[0] && (mode==1 || !i)?left:0));
+                CHECK((actor.x+14-c.x)*width/c.w<width-(browsing[1] && (mode==1 || i)?right:0));
+            }
+            browsing[0]=browsing[1]=false;
+            SetViews(nullptr,nullptr,false);EndWorld(&one,&one);
+            CHECK(cameras[0].visible && !cameras[1].visible && !cameras[2].visible && !layout.active);
+        }
+    }
+    puts("PASS 396 indoor layouts, either or both backpacks, movement camera preserved and original view restored");
+    room=22;two.x=208;browsing[1]=true;
+    for(int i=0;i<3;++i) {
+        cameras[i].surface=12;frame();
+        CHECK(!layout.active && cameras[0].visible && !cameras[1].visible && !cameras[2].visible);
+        cameras[i].surface=-1;
+    }
+    cameras[1].visible=true;frame();CHECK(!layout.active && cameras[1].visible && cameras[0].visible);
+    cameras[1].visible=false;frame();CHECK(layout.active);
+    shared=true;frame();CHECK(!layout.active && cameras[0].visible);
+    shared=false;frame();CHECK(layout.active);
+    room=9;frame();CHECK(!layout.active && cameras[0].visible);
+    puts("PASS occupied indoor views and render targets untouched, native menu handoff and skill screen restoration");
 }

@@ -6,13 +6,16 @@
 #include "couch_input.cpp"
 #include <vector>
 
-namespace coop::home { void SaveSettings() {} }
+namespace coop::home {
+int savedPace=-1;
+void SaveSettings() {savedPace=Config().xpPace;}
+}
 namespace coop::couch { const char* ToolName() { return "pickaxe"; } }
 namespace coop::gui {
 double width=1280,height=720;
 double GuiWidth(){return width;}
 double GuiHeight(){return height;}
-struct Row { double x,y;std::string value; };
+struct Row { double x,y;std::string value; double scale; int align; };
 std::vector<Row> rows;
 bool checkMargin=false;
 void Text(double x,double y,const std::string& str,double scale,int,int align) {
@@ -22,7 +25,7 @@ void Text(double x,double y,const std::string& str,double scale,int,int align) {
         CHECK(align==kAlignCenter && x-half>=0 && x+half<=85.*width/1280.);
         CHECK(y>=85.*(std::min)({width/1280.,height/720.,1.45}) && y<.91*height);
     }
-    rows.push_back({x,y,str});
+    rows.push_back({x,y,str,scale,align});
 }
 void Fill(const Rect& r,int,double){
     CHECK(r.x1>=0 && r.y1>=0 && r.x1<=r.x2 && r.y1<=r.y2 && r.x2<=width && r.y2<=height);
@@ -397,7 +400,61 @@ int main(){
     CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true));
     std::puts("PASS real report format and two supply panels, live stock and independent navigation");
 
+    fake::tree.fill(-1);
+    for(int i:{0,16,32,48}) fake::tree[i]=1;
+    fake::points=2;
+    Frame(kRT,kRT);Frame();
+    CHECK(gui::Has("team skills  p1") && gui::Has("team skills  p2",true) && !fake::menu && !SharedMenu());
+    CHECK(BookmarkBag(1).skill==0 && BookmarkBag(2).skill==0);
+    Frame(Right,Down);Frame();
+    CHECK(BookmarkBag(1).skill==16 && BookmarkBag(2).skill==32);
+    Frame(0,0,-30000,30000);Frame();
+    CHECK(BookmarkBag(1).skill==0 && BookmarkBag(2).skill==48);
+    Frame(B,B);Frame();
+    CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true) && !fake::menu && !SharedMenu());
+    puts("PASS RT in both tool panels opens private skills, two sticks and D-pads move independently and B returns");
+
+    Frame(kRT,kRT);Frame();
+    for(int tick=0;tick<74;++tick) Frame(A,A);
+    CHECK(!fake::skillCalls && gui::Has("learn for both") && gui::Has("learn for both",true));
+    Frame(A,A);
+    CHECK(fake::points==1 && fake::purchases==1 && fake::skillOwner==1 && fake::tree[0]==2);
+    CHECK(gui::Has("both learned") && gui::Has("both learned",true));
+    for(int tick=0;tick<80;++tick) Frame(A,A);
+    CHECK(fake::skillCalls==1 && !fake::menu && !SharedMenu());
+    Frame();Frame(0,Down);Frame();
+    fake::rejectSkill=true;
+    for(int tick=0;tick<90;++tick) Frame(0,A);
+    CHECK(fake::skillCalls==2 && fake::purchases==1 && fake::points==1);
+    CHECK(gui::Has("y for full tree",true) && gui::Has("use gear > skills",true));
+    fake::rejectSkill=false;
+    Frame();Frame(B,B);Frame();
+    CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true));
+    puts("PASS simultaneous raw A holds resolve once, both see the unlock and a rejected P2 attempt shows native help");
+
     Frame(B,B);Frame();Frame(B,B);Frame();Frame();
+    for(int owner:{1,2}) {
+        auto turn=[&](unsigned actor=0,unsigned partner=0) {
+            return owner==1?Frame(actor,partner):Frame(partner,actor);
+        };
+        turn(Up,Up);turn();turn(64,64);turn();turn(kRT,kRT);turn();
+        turn(Right,Down);turn();
+        CHECK(BookmarkBag(owner).skill==16 && BookmarkBag(3-owner).skill==32);
+        for(int i=0;i<42;++i) turn(0,A);
+        CHECK(panels[2-owner].skills.charge==42);
+        turn(Y,A);
+        for(int i=0;i<15;++i) turn();
+        CHECK(fake::menu && SharedMenu()==(owner==2) && !BagOpen(1) && !BagOpen(2));
+        turn(B);
+        for(int i=0;i<12;++i) turn();
+        CHECK(!fake::menu && !SharedMenu() && !BagOpen(owner) && BagOpen(3-owner));
+        CHECK(BookmarkBag(3-owner).skill==32 && !panels[2-owner].skills.charge);
+        CHECK(fake::purchases==1 && fake::skillCalls==2 && fake::points==1);
+        turn(0,B);turn();CHECK(BookmarkBag(3-owner).tools && BookmarkBag(3-owner).skill==-1);
+        turn(0,B);turn();turn(0,B);turn();
+        CHECK(!BagOpen(1) && !BagOpen(2) && !fake::menu);
+    }
+    puts("PASS Y from either skills panel opens the full menu and restores only the other cursor without a partial hold");
     for(int owner:{1,2}) {
         home::ResetPanel();
         Reset();
@@ -418,4 +475,58 @@ int main(){
         CHECK(!SharedMenu());
     }
     puts("PASS native skill room remembers either opener across the fade, releases B and returns control to P1");
+    home::ResetPanel();
+    Reset();
+    home::Config()={};
+    Frame();Frame(0,XINPUT_GAMEPAD_BACK);Frame();
+    CHECK(home::SettingsOpen() && gui::Has("team xp pace",true) && gui::Has("80% more effort",true));
+    auto key=[](unsigned button){Frame(0,button);Frame();};
+    key(Down);
+    CHECK(home::Config().xpPace==2 && gui::Has("5/9 team xp   solo unchanged",true));
+    CHECK(gui::Has("two at solo pace   11% faster",true));
+    key(Right);
+    CHECK(home::Config().xpPace==0 && gui::Has("full team xp   solo unchanged",true));
+    key(Right);
+    CHECK(home::Config().xpPace==1 && gui::Has("2/3 team xp   solo unchanged",true));
+    key(Right);
+    CHECK(home::Config().xpPace==2 && home::Config().view==0 && home::Config().progression==1);
+    for(auto dim:{std::pair<int,int>{960,540},{1024,768},{1280,720},{1920,1080},{3840,2160}}) {
+        gui::width=dim.first; gui::height=dim.second;
+        for(int view:{1,2,3}) for(int nl:{0,1}) {
+            home::Config().dutch=nl;
+            for(int pace:{2,1,0}) {
+                home::Config().xpPace=pace;
+                Frame(0,0,0,0,view);
+                bool panel=false;
+                int labels=0;
+                const double left=view==3 ? 0 : gui::width/2;
+                const double top=view==3 ? gui::height/2 : 0;
+                double right=0,line=-1;
+                for(const auto& item:gui::rows) {
+                    if(item.value=="couch co-op") panel=true;
+                    if(!panel) continue;
+                    ++labels;
+                    const double width=16*item.scale*home::Translate(item.value).size();
+                    const double x=item.x-(item.align==gui::kAlignRight?width:item.align==gui::kAlignCenter?width/2:0);
+                    CHECK(x>=left && x+width<=gui::width && item.y>=top && item.y<=gui::height);
+                    CHECK(line!=item.y || x>right);
+                    right=x+width;
+                    line=item.y;
+                }
+                CHECK(labels==21);
+            }
+        }
+    }
+    home::Config().dutch=0;
+    key(XINPUT_GAMEPAD_DPAD_LEFT);
+    CHECK(home::Config().xpPace==2);
+    key(Down);key(Right);
+    CHECK(home::Config().view==1 && home::Config().xpPace==2);
+    key(XINPUT_GAMEPAD_DPAD_LEFT);key(Up);key(Up);
+    key(XINPUT_GAMEPAD_RIGHT_SHOULDER);key(Down);
+    CHECK(gui::Has("p2 level",true) && gui::Has("team xp   one skill tree",true));
+    key(XINPUT_GAMEPAD_LEFT_SHOULDER);key(XINPUT_GAMEPAD_DPAD_LEFT);key(B);
+    CHECK(!home::SettingsOpen() && home::savedPace==1 && home::Config().view==0 && home::Config().progression);
+    CHECK(!SharedMenu() && !fake::menu);
+    puts("PASS XP pace controller navigation, save, camera and level independence, 90 simulated TV layouts");
 }

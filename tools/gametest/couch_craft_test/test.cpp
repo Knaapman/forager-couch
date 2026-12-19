@@ -23,6 +23,7 @@ namespace sim {
 using namespace yyc;
 CInstance p1{1,22,0},p2{2,22,100},station{100,501,0},other{101,501,100};
 std::map<int,int> bag;
+std::map<int,int> spent;
 std::vector<double> cost;
 std::string note;
 std::map<int,std::string> labels;
@@ -32,7 +33,11 @@ std::set<std::string> text;
 }
 
 namespace yyc {
-CInstance* FindInstance(int id) { return id==100?&sim::station:id==101?&sim::other:nullptr; }
+CInstance* FindInstance(int id) {
+    if(id==1) return &sim::p1;
+    if(id==2) return &sim::p2;
+    return id==100?&sim::station:id==101?&sim::other:nullptr;
+}
 bool IsDeactivated(const CInstance* actor) { return actor->asleep; }
 double GetBuiltinReal(CInstance* actor,uint32_t key) {
     if(key==va::YYVar_id) return actor->id;
@@ -184,6 +189,14 @@ bool Backpack(yyc::CInstance* first,std::map<int,int>& counts) {
     CHECK(first==&sim::p1); ++sim::reads;
     counts=sim::bag;return !sim::brokenBag;
 }
+void ReconcileSpend(yyc::CInstance* first,const std::map<int,int>& before) {
+    CHECK(first==&sim::p1);
+    for(auto [id,n]:before) {
+        const auto it=sim::bag.find(id);
+        const int used=n-(it==sim::bag.end()?0:it->second);
+        if(used>0) sim::spent[id]+=used;
+    }
+}
 std::string Label(yyc::CInstance*,int id){
     const auto it=sim::labels.find(id);
     return it==sim::labels.end()?"item "+std::to_string(id):it->second;
@@ -213,7 +226,7 @@ void Ready() {
     missingSlot=menu=locked=failedWrite=brokenBag=false;
     debits=gains=reads=0;time=90;limit=10;failItem=-1;jobSize=2;
     rowSize=7;fault=recipient=0;
-    text.clear();note.clear();labels.clear();
+    text.clear();note.clear();labels.clear();spent.clear();
 }
 void Press(int owner,unsigned button) {
     couch_input::Pad pad{};
@@ -236,6 +249,35 @@ void VerifyEmpty() {
 void Teach() {
     Reset();Ready(); StartWatch(); Buy(station); EndWatch(); Ready();
     CHECK(learned.size()==1 && learned.at(501).size()==1);
+}
+void Busy(CInstance& target,int owner) {
+    target.item=target.original=54;target.duration=90;target.runs=2;target.timer=45;
+    CHECK(Inspect(&p1,&target,owner) && ForOwner(owner).phase==Phase::Status);
+}
+void Queue(CInstance& target,int owner) {
+    Busy(target,owner);
+    Press(owner,XINPUT_GAMEPAD_A);
+    CHECK(ForOwner(owner).phase==Phase::Next);
+    Press(owner,XINPUT_GAMEPAD_DPAD_RIGHT);
+    Press(owner,XINPUT_GAMEPAD_A);
+    CHECK(ForOwner(owner).phase==Phase::Waiting && ForOwner(owner).quantity==2);
+    CHECK(target.item==54 && target.runs==2 && !debits && !gains && !menu);
+    for(int i=0;i<25;++i) {
+        Observe(&p1,&p2,false);
+        Press(owner,0);
+    }
+    CHECK(ForOwner(owner).phase==Phase::Waiting && !debits);
+    target.runs=1;
+    Press(owner,0);
+}
+void Finish(CInstance& target) {
+    target.item=-4;target.runs=0;target.timer=0;
+}
+void FullCraft(CInstance& target,int owner,int runs=1) {
+    CHECK(Inspect(&p1,&target,owner));
+    Press(owner,XINPUT_GAMEPAD_Y);
+    CHECK(menu && !Active(owner));
+    StartWatch();Buy(target,40,runs);EndWatch();Finish(target);
 }
 }
 int main() {
@@ -518,4 +560,142 @@ int main() {
     for(int i=0;i<15;++i) EndWatch();
     CHECK(observation.requested==kNoOne);
     std::puts("PASS the exact station and owner survive a delayed Y handoff and expire after a failed handoff");
+
+    for(int owner:{1,2}) {
+        Teach();auto& target=owner==1?station:other;
+        const auto initial=bag;
+        Queue(target,owner);
+        Draw(&p1,true,owner);
+        CHECK(text.count("queued") && text.count("b cancel") && text.count("keep this panel open"));
+        Press(owner,Y);Press(owner,A);Press(owner,XINPUT_GAMEPAD_X);Press(owner,Right);
+        CHECK(!menu && bag==initial && target.runs==1 && target.item==54 && ForOwner(owner).quantity==2);
+        Finish(target);Press(owner,0);Press(owner,0);
+        CHECK(!Active(owner) && target.item==40 && target.runs==2 && debits==4 && !gains);
+        CHECK(bag.at(0)==18 && bag.at(4)==6 && recipient==owner);
+        if(owner==2) CHECK(spent.size()==4 && spent.at(0)==6 && spent.at(4)==4);
+        else CHECK(spent.empty());
+    }
+    std::puts("PASS each owner can queue a private follow-up, pay only at idle and spend the correct share once");
+
+    for(int i=0;i<16;++i) {
+        Teach();Queue(other,2);
+        if(i==0) Press(2,B);
+        if(i==1) p2.x+=39;
+        if(i==2) other.x+=1;
+        if(i==3) other.kind=502;
+        if(i==4) other.asleep=true;
+        if(i==5) locked=true;
+        if(i==6) cost[1]+=1;
+        if(i==7) sim::time=45;
+        if(i==8) sim::limit=1;
+        if(i==9) bag[4]=3;
+        if(i==10) jobSize=3;
+        if(i==11) missingSlot=true;
+        if(i==12) {other.item=52;Press(2,0);}
+        if(i==13) {other.runs=4;Press(2,0);}
+        if(i==14) {couch_input::Pad lost{};Step(&p1,&p2,lost,2);}
+        if(i==15) Reset();
+        const auto initial=bag;
+        Finish(other);Press(2,0);Press(2,A);
+        CHECK(!Active(2) && !debits && !gains && spent.empty() && initial==bag && other.item==-4 && other.runs==0);
+    }
+    std::puts("PASS B, disconnect, reset, invalid job, lost reach or a changed recipe, price or stock cancel without payment");
+
+    for(int i=0;i<2;++i) {
+        Teach();Queue(other,2);const auto initial=bag;
+        if(i) failedWrite=true;else failItem=4;
+        Finish(other);Press(2,0);
+        CHECK(!Active(2) && other.item==-4 && !other.runs && other.original==54);
+        CHECK(bag==initial && debits==4 && gains==(i?4:3) && spent.empty());
+    }
+    std::puts("PASS failed payments or writes on a deferred batch refund only actual debits and leave allocation unchanged");
+
+    for(int winner:{1,2}) {
+        Teach();p2.x=0;const int partner=3-winner;
+        Busy(station,1);Busy(station,2);
+        Press(1,A);Press(2,A);
+        Press(winner,A);Press(partner,A);
+        CHECK(ForOwner(winner).phase==Phase::Waiting && ForOwner(partner).phase==Phase::Next);
+        CHECK(note=="partner queued a batch" && !debits && !menu);
+        Press(partner,B);
+        CHECK(Inspect(&p1,&station,partner));
+        Press(partner,Y);Press(partner,A);
+        CHECK(ForOwner(partner).phase==Phase::Status && !menu && station.item==54);
+        station.runs=1;Press(winner,0);
+        Finish(station);Press(partner,A);Press(winner,0);
+        CHECK(!Active(1) && !Active(2) && station.item==40 && station.runs==1 && debits==4);
+    }
+    std::puts("PASS one reservation per station, with either player winning and no mixed cancellation or duplicate start");
+
+    Teach();bag[4]=6;
+    Queue(station,1);Queue(other,2);
+    CHECK(debits==0);
+    Finish(station);Finish(other);
+    Press(1,0);Press(2,0);
+    CHECK(!Active(1) && !Active(2) && station.item==40 && other.item==-4);
+    CHECK(debits==4 && bag.at(4)==2 && spent.empty() && note=="next batch cancelled");
+    std::puts("PASS simultaneous completions at separate stations recheck shared stock and never shrink a queued batch");
+
+    Teach();Busy(station,1);Press(1,A);Press(1,Right);
+    Draw(&p1,true,1);CHECK(text.count("a queue x2") && !text.count("y full menu   pauses both"));
+    Press(1,Y);CHECK(!menu && hostPanel.phase==Phase::Next);
+    Finish(station);Press(1,A);
+    CHECK(Active(1) && hostPanel.phase==Phase::Browse && !debits);
+    Press(1,A|Y);CHECK(Active(1) && !menu && !debits);
+    Press(1,A);CHECK(!Active(1) && station.item==40 && station.runs==2);
+    std::puts("PASS a finishing job cannot repurpose a preview confirmation or mixed input as a purchase or native action");
+
+    Teach();Queue(other,2);CHECK(Bookmark(2)==101);Close(2);
+    Finish(other);CHECK(Resume(&p1,&p2,2,101));Press(2,0);
+    CHECK(panel.phase==Phase::Browse && panel.quantity==1 && !debits && spent.empty());
+    Close(2);
+    Busy(other,2);Press(2,A);Press(2,A);Finish(other);Press(2,0);
+    CHECK(!Active(2) && !debits && !gains && note=="next batch cancelled");
+    std::puts("PASS a shared-menu interruption or an aborted multi-run job cannot revive an earlier payment instruction");
+
+    Reset();Ready();station.kind=109;locked=true;
+    CHECK(Inspect(&p1,&station,1) && hostPanel.recipes.empty());
+    Press(1,A|Y);CHECK(!menu && Active(1) && !debits);
+    Press(1,Y);CHECK(menu && !Active(1) && !debits);
+    std::puts("PASS an idle furnace without matching rows keeps the explicit native Y fallback");
+
+    Reset();Ready();FullCraft(other,2);
+    CHECK(learned.empty() && singles.size()==1);
+    bag[40]=1;
+    FullCraft(other,2);
+    CHECK(learned.at(501).size()==1 && singles.empty() && recipient==2);
+    CHECK(Inspect(&p1,&station,1) && hostPanel.recipes.size()==1 && hostPanel.recipes[0].available==1);
+    Press(1,XINPUT_GAMEPAD_X);Press(1,Right);
+    Draw(&p1,true,1);CHECK(text.count("one at a time") && hostPanel.quantity==1);
+    Press(1,A);CHECK(station.item==40 && station.runs==1 && debits==4);
+    Ready();FullCraft(station,1,2);
+    CHECK(learned.at(501).size()==1 && learned.at(501).front().batchLimit==10);
+    CHECK(Inspect(&p1,&other,2) && panel.recipes[0].available==3);
+    std::puts("PASS two exact single purchases plus backpack output teach a single-run recipe, then a proven batch raises its limit");
+
+    for(int i=0;i<9;++i) {
+        Reset();Ready();FullCraft(station,1);
+        if(i) bag[40]=1;
+        if(i==1) cost[1]+=1;
+        if(i==2) station.x=7;
+        if(i==3) station.kind=502;
+        if(i==4) Reset();
+        if(i==5) locked=true;
+        if(i==6) {StartWatch();Buy(station,40,1);EndWatch();}
+        else if(i==7) FullCraft(other,2);
+        else {
+            if(i==8) sim::time=15;
+            FullCraft(station,1);
+        }
+        VerifyEmpty();
+    }
+    std::puts("PASS one-off purchases and ambiguous, reset, moved, mismatched or uncollected singles stay out of quick crafting");
+
+    for(int i=0;i<2;++i) {
+        Teach();Queue(station,1);
+        if(i) Observe(&p1,nullptr,false);else Observe(&p1,&p2,true);
+        Finish(station);EndWatch();Press(1,0);
+        CHECK(!Active(1) && !debits && !gains && station.item==-4 && !station.runs);
+    }
+    std::puts("PASS external global screens and missing actors cancel a waiting batch even without a bookmark");
 }

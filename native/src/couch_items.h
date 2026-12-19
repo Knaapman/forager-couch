@@ -21,6 +21,7 @@ struct PackMark {
     int item=-1,filter=0,help=0,tool=-1,request=-1;
     bool tools=false,requests=false,supplies=false;
     int supply=-1;
+    int skill=-1;
 };
 PackMark BookmarkBag(int owner);
 bool ResumeBag(yyc::CInstance* first,int owner,const PackMark& mark);

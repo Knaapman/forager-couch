@@ -167,12 +167,38 @@ uint64_t WorldStamp(){
     for(unsigned char c:file.bytes) { value^=c; value*=1099511628211ull; }
     return value ? value : 1;
 }
+// Keep the v2 controls file readable after rolling back to 0.7. Pace is
+// a machine preference, independent of the world and partner save format.
+constexpr wchar_t paceFile[]=L"xp-pace.txt";
+bool ParsePace(const std::string& bytes,int& pace) {
+    std::istringstream in(bytes);
+    in.imbue(std::locale::classic());
+    std::string tag;
+    int value=-1;
+    if(!(in>>tag>>value) || tag!="v1" || !Valid(value,2)) return false;
+    in>>std::ws;
+    if(!in.eof()) return false;
+    pace=value;
+    return true;
+}
+bool CommitPace(const fs::path& root,int pace) {
+    ProfileRead file;
+    const auto target=root/paceFile;
+    int current=Settings{}.xpPace;
+    if(!Valid(pace,2) || !file.Open(target) ||
+       (!file.bytes.empty() && !ParsePace(file.bytes,current))) return false;
+    if(current==pace) return true;
+    file.Close();
+    return Write(target,"v1 "+std::to_string(pace)+"\n");
+}
 Settings LoadConfig(){
     auto root=Root();
-    ProfileRead file;
+    ProfileRead file,pace;
     Settings c;
-    if(!root.empty() && file.Open(root/L"controls.txt") && ParseConfig(file.bytes,c)) return c;
-    return {};
+    if(root.empty()) return c;
+    if(!file.Open(root/L"controls.txt") || !ParseConfig(file.bytes,c)) c={};
+    if(pace.Open(root/paceFile)) ParsePace(pace.bytes,c.xpPace);
+    return c;
 }
 bool CommitConfig(const fs::path& target,const std::string& bytes){
     // Fall back to defaults for this session without silently replacing
@@ -443,8 +469,9 @@ void SaveSettings(){
     s.imbue(std::locale::classic());
     s<<"v2 "<<c.enabled<<" "<<c.view<<" "<<c.bags<<" "<<c.color1<<" "<<c.color2<<" "<<c.friendly<<" "<<c.difficulty<<" "<<c.progression<<" "<<c.hud<<" "<<c.swap<<" "<<c.rumble<<" "<<c.dutch<<" "<<c.backups<<"\n";
     auto root=Root();
-    if(root.empty() || !s || !CommitConfig(root/L"controls.txt",s.str())) Notify("settings write failed");
-    else Log("couch: settings %s",s.str().c_str());
+    if(root.empty() || !s || !CommitConfig(root/L"controls.txt",s.str()) || !CommitPace(root,c.xpPace))
+        Notify("settings write failed");
+    else Log("couch: team xp pace %d settings %s",c.xpPace,s.str().c_str());
 }
 void BeforeJoin(){
     if(slot>=0 && (!account || Account()!=account)){
@@ -474,7 +501,7 @@ void BeforeJoin(){
 }
 void BeginFrame(yyc::CInstance* p){
     int room=int(yyc::GetBuiltinReal(p,yyc::va::YYVar_room));
-    if(room!=yyc::kRoomGame && (room<14 || room>21)) return;
+    if(!couch::IsPartyRoom(room)) return;
     auto v=yyc::GlobalVar(yyc::slot::saveFile);
     if(!v || !yyc::IsNumber(*v)) return;
     const double raw=yyc::ToReal(*v);
@@ -486,6 +513,8 @@ void BeginFrame(yyc::CInstance* p){
         account=Account();
         if(!account) Log("couch: unverified save owner, P2 persistence suspended for slot %d",slot);
     }
+    // Tick restores the overworld actor after this frame's first possible flush.
+    if(inDungeon && room==yyc::kRoomGame) data.x=data.y=0;
     inDungeon=room!=yyc::kRoomGame;
     if(GetTickCount64()<next) return;
     next=GetTickCount64()+2000;
@@ -513,6 +542,7 @@ void EndSession(){
     stamp=0; basePath.clear(); pendingReminder=0; pendingWarned=separateWorld=false;
     Log("couch: closed p2 slot %d dirty %d",slot,int(dirty));
     backupAt=0;backupWarned=identityWarned=writeWarned=previousWarned=false;
+    inDungeon=false;
     slot=-1;account=0;dirty=blocked=false;next=0;path.clear();committed.clear();data={};ResetPanel();
 }
 }

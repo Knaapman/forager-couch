@@ -8,8 +8,8 @@ $original=$worker.PriorityClass
 try {
     $worker.PriorityClass='Idle'
     $total=0
-    $required=@{input=1; bag=79; actor=24; view=11; craft=19; place=11; save=21; backup=4}
-    foreach($part in 'input','bag','actor','view','craft','place','save','backup') {
+    $required=@{input=1; bag=96; actor=32; view=15; craft=30; place=11; save=22; backup=4; learn=8; xp=10}
+    foreach($part in 'input','bag','actor','view','craft','place','save','backup','learn','xp') {
         $script=Join-Path $PSScriptRoot ("couch_"+$part+"_test\run.cmd")
         $report=@(& $script)
         $exit=$LASTEXITCODE
@@ -27,7 +27,7 @@ try {
     if($installedChecks -lt 9) { throw 'Offline installer fixture returned too few passing checks' }
     Write-Output "deployment passed $installedChecks groups"
     $total+=$installedChecks
-    Write-Output "All nine offline suites passed ($total groups). This command checks simulated cases only."
+    Write-Output "All eleven offline suites passed ($total groups). This command checks simulated cases only."
 } finally {
     $worker.PriorityClass=$original
 }

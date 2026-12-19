@@ -10,6 +10,6 @@ The nine groups exercise upgrading a recognised copy, repairing a missing receip
 
 ## Using the installer when Forager is closed
 
-Keep the extracted release in a writable folder. **Install.cmd** upgrades the exact known 0.6.0 DLL and keeps a verified copy in **Forager-Couch-0.6.0.rollback** in that folder. **Rollback.cmd** restores the copy. **Uninstall.cmd** removes the recognised co-op DLL and its receipt, preserving the rollback copy. A matching verified release can recover from a missing receipt. A receipt alone never authorises replacing a foreign DLL.
+Keep the extracted release in a writable folder. **Install.cmd** upgrades the exact known 0.7.0 DLL and keeps a verified copy in **Forager-Couch-0.7.0.rollback** in that folder. **Rollback.cmd** restores the copy. **Uninstall.cmd** removes the recognised co-op DLL and its receipt, preserving the rollback copy. A matching verified release can recover from a missing receipt. A receipt alone never authorises replacing a foreign DLL.
 
 The old mod folder remains separate. After upgrading, use the commands in the new folder. Unknown DLLs, unrecognised receipts and altered backups require inspection. Keep those files intact and use the original package or a fresh extraction. All three commands leave game progress untouched.

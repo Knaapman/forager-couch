@@ -19,9 +19,18 @@ constexpr const char* names[] = {"cream","sky","rose","mint","gold","lilac"};
 constexpr const char* views[]={"auto","shared","side by side","top and bottom"};
 constexpr const char* levels[]={"easy","normal","hard"};
 constexpr const char* outfits[]={"none","crown","halo","sparks"};
-constexpr const char* options[]={"co-op","camera","inventory","p1 colour","p2 colour","p2 decoration",
+constexpr const char* paces[]={"normal","50% more effort","80% more effort"};
+constexpr const char* earnings[]={"full team xp   solo unchanged","2/3 team xp   solo unchanged","5/9 team xp   solo unchanged"};
+constexpr const char* together[]={"two at solo pace   twice as fast","two at solo pace   33% faster","two at solo pace   11% faster"};
+enum SettingRow {
+    Enabled,TeamPace,Camera,Inventory,ColorOne,ColorTwo,Decoration,Friendly,
+    Damage,Level,Hud,Controllers,Rumble,Backups,Language
+};
+constexpr const char* options[]={"co-op","team xp pace","camera","inventory","p1 colour","p2 colour","p2 decoration",
     "friendly fire","p2 damage taken","p2 level","extra hud","controllers","rumble","auto backups","language"};
 constexpr int count=int(sizeof(options)/sizeof(*options));
+constexpr int firstPageRows=Damage;
+static_assert(count==Language+1);
 struct Panel {
     couch_input::Pad second;
     bool testing=false,open=false,help=false,pending=false,waiting=false,connected=false;
@@ -35,45 +44,48 @@ struct Panel {
 std::string Value(int index) {
     const auto& c=Config();
     switch(index){
-    case 0:return c.enabled?"enabled":"disabled";
-    case 1:return views[c.view];
-    case 2:return c.bags?"p2 share":"shared";
-    case 3:return names[c.color1];
-    case 4:return names[c.color2];
-    case 5:return outfits[Data().cosmetic];
-    case 6:return c.friendly?"on":"off";
-    case 7:return levels[c.difficulty];
-    case 8:return c.progression?"shared":"personal";
-    case 9:return c.hud?"on":"off";
-    case 11:return c.rumble?"on":"off";
-    case 12:return c.backups?"on":"off";
-    case 13:return c.dutch?"nederlands":"english";
-    default:return ui.swap?"swapped":"normal";
+    case Enabled:return c.enabled?"enabled":"disabled";
+    case TeamPace:return paces[c.xpPace];
+    case Camera:return views[c.view];
+    case Inventory:return c.bags?"p2 share":"shared";
+    case ColorOne:return names[c.color1];
+    case ColorTwo:return names[c.color2];
+    case Decoration:return outfits[Data().cosmetic];
+    case Friendly:return c.friendly?"on":"off";
+    case Damage:return levels[c.difficulty];
+    case Level:return c.progression?"shared":"personal";
+    case Hud:return c.hud?"on":"off";
+    case Controllers:return ui.swap?"swapped":"normal";
+    case Rumble:return c.rumble?"on":"off";
+    case Backups:return c.backups?"on":"off";
+    case Language:return c.dutch?"nederlands":"english";
+    default:return {};
     }
 }
 void Change(int d) {
     auto& c=Config();
     auto cycle=[&](int& n,int m){ n=(n+m+d)%m; };
     switch(ui.row){
-    case 0:c.enabled^=1;break;
-    case 1:cycle(c.view,4);break;
-    case 2:c.bags^=1;break;
-    case 3:cycle(c.color1,6); break;
-    case 4:cycle(c.color2,6); break;
-    case 5:cycle(Data().cosmetic,4);Dirty();break;
-    case 6:c.friendly^=1;break;
-    case 7:cycle(c.difficulty,3);break;
-    case 8:{
+    case Enabled:c.enabled^=1;break;
+    case TeamPace:cycle(c.xpPace,3);break;
+    case Camera:cycle(c.view,4);break;
+    case Inventory:c.bags^=1;break;
+    case ColorOne:cycle(c.color1,6); break;
+    case ColorTwo:cycle(c.color2,6); break;
+    case Decoration:cycle(Data().cosmetic,4);Dirty();break;
+    case Friendly:c.friendly^=1;break;
+    case Damage:cycle(c.difficulty,3);break;
+    case Level:{
         auto& p=Data();
         if(c.progression){ p.level=p.personalLevel; p.xp=p.personalXP; }
         else { p.personalLevel=p.level; p.personalXP=p.xp; }
         c.progression^=1;Dirty();break;
     }
-    case 9:c.hud^=1;break;
-    case 11:c.rumble^=1;if(c.rumble)couch_input::Vibrate(2,.5f,160);break;
-    case 12:c.backups^=1;break;
-    case 13:c.dutch^=1;break;
-    default:ui.swap^=1;break;
+    case Hud:c.hud^=1;break;
+    case Controllers:ui.swap^=1;break;
+    case Rumble:c.rumble^=1;if(c.rumble)couch_input::Vibrate(2,.5f,160);break;
+    case Backups:c.backups^=1;break;
+    case Language:c.dutch^=1;break;
     }
 }
 void Close(bool commit=true) {
@@ -138,19 +150,23 @@ void SettingsPanel(double w,double h,double left=0,double top=0) {
             text(640,97+i*30,docs[i],colors[1],.84,gui::kAlignRight);
         }
     } else {
-        const int offset=ui.row/7*7;
-        for(int i=offset;i<offset+7;++i){
-            const double r=103+(i-offset)*46.;
+        const int offset=ui.row<firstPageRows?0:firstPageRows;
+        const int end=offset?count:firstPageRows;
+        const double spacing=offset?46.:40.;
+        for(int i=offset;i<end;++i){
+            const double r=101+(i-offset)*spacing;
             bool sel=i==ui.row;
-            if(sel) band(r-21,42,blue);
+            if(sel) band(r-spacing/2+2,spacing-4,blue);
             text(26,r,options[i],sel?colors[1]:white,1.);
-            int color=i==3?colors[Config().color1]:i==4?colors[Config().color2]:colors[4];
+            int color=i==ColorOne?colors[Config().color1]:i==ColorTwo?colors[Config().color2]:colors[4];
             text(638,r,Value(i),color,.96,gui::kAlignRight);
         }
-        center(425,offset?"lb   2 / 2   rb":"lb   1 / 2   rb",colors[1]);
+        if(ui.row==TeamPace) center(425,earnings[Config().xpPace],colors[1]);
+        else center(425,offset?"lb   2 / 2   rb":"lb   1 / 2   rb",colors[1]);
     }
     band(455,2,blue);
-    if(!ui.help && ui.row==8) center(485,Config().progression?
+    if(!ui.help && ui.row==TeamPace) center(485,together[Config().xpPace],colors[4],.82);
+    else if(!ui.help && ui.row==Level) center(485,Config().progression?
         "team xp   one skill tree":"p2 earns extra levels   skills stay shared",colors[4],.73);
     else center(485,ui.help?"left help   right build   up pack   down eat":"up down select   left right change",white,.75);
     center(519,"a or b to save and close",colors[1],.85);
@@ -290,7 +306,8 @@ bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
     const int axis=pad.y<-.6?1:pad.y>.6?2:pad.x<-.6?4:pad.x>.6?8:0;
     if(axis!=ui.axis) press|=axis;
     ui.axis=axis;
-    if(press&(XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER)) ui.row=(ui.row+7)%count;
+    if(press&(XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER))
+        ui.row=ui.row<firstPageRows?(std::min)(count-1,ui.row+firstPageRows):ui.row-firstPageRows;
     if(press&XINPUT_GAMEPAD_DPAD_UP) ui.row=(ui.row+count-1)%count;
     if(press&XINPUT_GAMEPAD_DPAD_DOWN) ui.row=(ui.row+1)%count;
     if(press&XINPUT_GAMEPAD_DPAD_LEFT) Change(-1);
@@ -307,16 +324,16 @@ void Draw(yyc::CInstance* world,int view) {
     // Release private backpack bindings here or B cannot exit the tree.
     // Keep ownership across the fade between Gear and the grid.
     const int room=int(yyc::GetBuiltinReal(world,yyc::va::YYVar_room));
-    if(room==9 || (room>=22 && room<=24)) {
+    if(room==9) {
         if(couch::Active()) {
             couch_input::Personal(false,false);
             if(!ui.skillRoom) {
                 ui.skillRoom=true;
-                const bool guest=room==9 && ui.guestTransition>0;
+                const bool guest=ui.guestTransition>0;
                 couch_input::SetSharedMenu(guest);
                 Log("couch: special room %d controls P%d",room,couch_input::SharedMenu()?2:1);
             }
-            if(c.hud && room==9) {
+            if(c.hud) {
                 const bool guest=couch_input::SharedMenu();
                 gui::Text(28,30,guest?"p2":"p1",.9,Color(guest?c.color2:c.color1),gui::kAlignCenter);
             }

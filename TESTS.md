@@ -1,39 +1,55 @@
-# Forager Couch 0.7.0 playtest
+# Forager Couch 0.8.0 playtest
 
-Windows, Steam Forager 4.1.9, build 6160665. One instance, one disposable Classic world, English game text, 1280 × 720 game window. The tests below used two **virtual Xbox 360 controllers** connected to Windows XInput. They exercised the regular mod through Steam. The test game started with ordinary resources, with no lab commands or granted items. Physical controllers have not been tested.
+Tested through Steam on Windows with Forager 4.1.9, build 6160665. One game process, English, 1280 × 720, a disposable Classic world and **two virtual Xbox 360 controllers** connected through Windows XInput. Physical controllers and the full campaign still need playtesting.
 
-## What ran in the game
+## Installed release
 
-These observations span successive 0.7.0 builds. The last release candidates repeated controller joining, both menu owners, the skill tree, side-by-side crafting, simultaneous bridge placement, solo return and saving and reloading.
+We used the same DLL as the Windows download. We continued a 0.7.0 test world with two bridges and a furnace. No items, XP, coins, travel or points were granted in this run.
 
-| Scenario | Observed result |
+| Scenario | What happened |
 |---|---|
-| Join, move and gather | Start joined P2 in a Classic world. Both independently mined or gathered while the other moved, attacked or browsed a personal panel. Pickups appeared in the real backpack. |
-| HUD and cameras | Each character had separate hearts and stamina. Checked shared, side-by-side and stacked views. The native XP bar remained visible. A skill point notice originally overlapped the new display. The updated build left it clear. |
-| Two backpacks | Left sticks moved separate highlights on two 4 × 2 grids. Tested allocation, transfer and splitting. Simultaneous attempts to use the last citrus consumed one. P1 sent berries and P2 ate them. |
-| Building | P1 built and walked on a bridge while P2 mined. P2 placed a furnace. Later the two controllers confirmed different bridge tiles in one synchronized input report. Both structures appeared. Ten wood became two, one allocated to each player. Both bridges survived reloading. |
-| Crafting | P2 made coal for two wood. Both confirmed different jobs at the same furnace. One iron ingot started, ore went from 12 to 10 and coal from one to zero. The other player saw the busy state. P2 picked up the ingot. |
-| Shared skills | P2 finished mining an ore deposit and the team reached level 2 with one skill point. Fixed a blocked Back button and a switch to the wrong controller in the skill room. On the final build P2 opened the tree, backed out of a skill preview, opened it again, held A to learn Industry and left with B. P1 separately opened and exited the same tree. Both players returned. |
-| Shared unlocks | The same furnace went from seven recipes to nine on both controllers. P1 highlighted Steel while P2 highlighted Glass. Both saw all nine again after a reload. Only the recipe availability was checked for these two items. |
-| Optional personal levels | With personal leveling enabled, P2 reached level 4 with 2 XP and a stamina cap of 106. Those values persisted across restart. Returning to the default shared mode followed team level 2, with a stamina cap of 102. Skills stayed shared. |
-| Hunger and rescue | P2 exhausted stamina, lost three hearts and went down while P1 remained healthy and mobile. Moving P1 next to P2 restored P2 with two hearts and 30 stamina. P2 then built the furnace. |
-| Disconnect and solo | Removed and reconnected each virtual pad individually. P2 could rejoin with Start. Reconnected both together. After P2 left with View + Start the solo menu worked. P2 could join again. |
-| Saves | Across five process restarts and a return to the title, checked the partner’s current health, stamina, tool, stack shares and level. The final reload restored four allocated stacks and 28.3 stamina. Close saves reported no pending writes. |
+| Upgrade and join | Loaded solo. Start on pad 2 brought back the earlier partner with three hearts, 24.7 stamina and four allocated stacks. |
+| Two players | Both moved, gathered, attacked and ate. RT divided berries. The camera split both vertically and horizontally as we moved apart and merged when we regrouped. |
+| Team level | The team went from level 2 to 3 and earned one point. We started with 80% more effort, tried Normal during part of gathering and restored the default before buying. This run does not measure the time to level at a single setting. |
+| Team skills | P1 highlighted Carpentry and P2 highlighted Economy at the same time. P2 learned Economy for the team. The point was spent once and the shared wallet gained 40 coins. |
+| Land | P1 reviewed and bought the eastern island for 30 coins while P2 browsed buildings. The wallet showed 10. P1 explored the new island while P2 stayed near the furnace. |
+| Reload | Saved and loaded solo. The new island, level 3 and 10 coins remained. P2 rejoined with two hearts, 28.6 stamina and five allocated stacks. We could see Economy learned and Storage available. |
+| Reconnect | Disconnected the virtual second controller while building. P1 returned to solo. After reconnecting, Start brought P2 back and movement worked. The last save reported no pending writes. |
 
-The earlier 0.6.0 diagnostic build separately exercised enemy damage, P2 rescuing P1, both falling, a land purchase and forced dungeon entry and return. Those tests used simulated input and test setup commands. They are historical evidence only. The new P1 rescue countdown and temporary heart masking have offline coverage in 0.7.0.
+[See the screenshots](https://github.com/Knaapman/forager-couch/blob/v0.8.0/docs/PLAY.md) · [Earlier tests of building, crafting, rescues and the full skill tree](https://github.com/Knaapman/forager-couch/blob/v0.7.0/TESTS.md)
+
+## Separate in-game diagnostics
+
+Development builds used a disposable profile with test grants, scripted awards, upgraded equipment and forced room travel. The public build excludes the diagnostic commands.
+
+- **Skill contention.** After Magic, both pads tried to learn Combat together. Two points became one. Combat revealed Evasion and Renewal in both the compact and original trees after a reload. When two different purchases competed, the second hold cancelled. P2 released A and learned Renewal while P1 walked. The upgraded pickaxe survived the purchase and reload. P2's tested damage increased from two to three after Combat.
+- **Land and crafting.** P2 bought land while P1 moved, then P1 bought another plot. The wallet went from 165 to 135 to 75 and survived a reload. At the furnace we tried coal, an iron ingot and a queued coal batch. The last two wood were deducted when the furnace became available.
+- **Rooms.** Tested party movement and both backpacks in the Wizard Tower, Druid Tree, Museum and Ancient Tomb. Checked P2 rejoin, attacks in the tomb, one ordinary door exit and P2 control of the bookcase, wardrobe and museum bundle screens. No museum donation was completed.
+
+### XP measurements
+
+Each setting scales future base awards before the game's bonuses. The mod carries fractions between awards to handle small gains. Switching pace or resetting play clears the fraction. Solo keeps the original rate. The saved XP and level requirement stay intact.
+
+| Team XP pace | Base rate | Nine separate 1 XP awards with Magic | One 9 XP award with Magic |
+|---|---|---:|---:|
+| 80% more effort | 5/9 | 5 | 6 |
+| 50% more effort | 2/3 | 6 | 7 |
+| Normal | Full | 9 | 11 |
+
+Forager applies the Magic bonus and rounds down per award. When each player matches a solo player's output, the default works out to roughly 11% faster team progress before bonuses and rounding. World automation, travel and time spent in menus can change that estimate.
 
 ## Offline verification
 
-Run the following from the package root after installing the compiler prerequisites in [COUCH.md](COUCH.md#rebuild).
+With the [build prerequisites](COUCH.md#rebuild), run these from the package root.
 
     powershell.exe -NoProfile -File tools\gametest\offline.ps1
     powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -SelfTest
 
-The nine offline suites exercise 179 groups. Input 1, backpack and menu 79, actor 24, camera 11, crafting 19, placement 11, saving 21, backup 4 and deployment 9. The recovery command has its own check. These tests use fixtures. They do not measure real hardware, launch the game or change a Steam world.
+All 238 groups passed across eleven suites. Input 1, backpack and menus 96, actor 32, camera 15, crafting 30, placement 11, saving 22, backup 4, skills 8, XP 10 and deployment 9. The separate recovery self-test also passed. These checks use fixtures and simulated input.
 
 ## Before trusting a long campaign
 
-- Use two physical controllers on a new Classic world. Check the actual TV’s legibility, stick drift, vibration, Steam Input ordering, waking from sleep and reconnection.
-- Private panels keep the world live. Enemies and hunger remain a risk. Full menus, unique conversations, purchases and the skill tree can pause or move the whole game. A single station accepts one active job. Special rooms can temporarily remove P2.
-- Late bosses, puzzles, rare weapons, every passive ability, every station, long sessions and all room transitions have not been played through. P2 is a separate local actor with custom movement and combat. Native mechanics can still target P1.
-- Keep backups. P2’s profile lives on this PC. Real power loss, restoration across machines and arbitrary mod combinations are unverified. Report issues with the Steam build, controller models, display resolution, steps and which player opened the menu. Keep saves and personal account data private.
+- Start on a new Classic world. Test both physical pads, Steam Input ordering, waking from sleep, TV legibility, stick drift, vibration and reconnection.
+- Private panels keep the world moving, including hunger and enemies. Full menus, dialogue and the original skill tree can pause play or move the camera. Use the original tree for Pet. P1 leads through doors. Both players stay in one room.
+- Both players draw from one stock of items. A station handles one active job. Stay in reach with the panel open for a follow-up batch. Some effects and interactions still target P1. Coverage of weapons, skill effects, bosses, puzzles, stations and door combinations is incomplete.
+- Keep local backups of the world and partner profile together. The P2 record is local. Power loss, recovery across PCs, long campaigns and other mods remain unverified. When reporting issues include the Steam build, controller models, resolution, steps and which player opened the menu. Keep personal files and account information private.

@@ -6,9 +6,9 @@ Install the Visual Studio C++ x86 tools and Windows SDK. Run the following in Po
 .\tools\gametest\couch_craft_test\run.cmd
 ```
 
-The test binary compiles the production station code against simulated game objects, scripts, inventory and controller reports. It uses synthetic prices and a few representative item numbers. It neither runs Forager nor reads a real controller, save or Steam session. A passing run prints 19 PASS lines and exits with status 0.
+The test binary compiles the production station code against simulated game objects, scripts, inventory and controller reports. It uses synthetic prices and a few representative item numbers. It neither runs Forager nor reads a real controller, save or Steam session. A passing run prints 30 PASS lines and exits with status 0.
 
-The checks cover the private panels, delayed native menu handoff, observed batches, 36 candidate recipe shapes, six ingredients, price and batch changes, concurrent jobs, read-only status, reminders, interruption recovery and safe refunds. Twelve cases change the station, materials or recipe during the final debit. Synthetic results cannot establish actual item eligibility, native event timing, timer units, menus, rewards or TV readability.
+The checks cover the private panels, delayed native menu handoff, observed batches and singles, 36 candidate recipe shapes, six ingredients, price and batch changes, concurrent jobs, status, reminders, follow-up orders, interruption recovery and refunds. Twelve cases change the station, materials or recipe during the final debit. The tests also exercise both players trying to queue at one station, different stations competing for the last materials, and cancellation before payment. Synthetic results cannot establish actual item eligibility, native event timing, timer units, menus, rewards or TV readability.
 
 ## What the mod recognizes
 
@@ -24,4 +24,16 @@ Use **Up / Down** for rows and **LB / RB** for pages. **Left / Right** adjust qu
 
 Use **LT + A** while a job is running. Check the item, remaining runs and percentage against the native timer. Invalid timer data hides the percentage. **X** toggles a reminder for that player, replacing any previous station reminder. Close with **B**, walk away and check for a single alert when the queue becomes idle. Sleeping stations may delay the alert. Cancellation can also empty a queue. The alert does not grant anything. Press Y alone to try the normal action at a running station. This can interrupt a job. Verify that pressing A and Y together does nothing in this panel.
 
+### Prepare a follow-up batch
+
+On the running job screen, press **A** to see available quick recipes. Pick a recipe and quantity, then press **A** again to queue it. Leave this panel open. Your partner can keep playing. The order pays from shared materials and starts automatically when the station becomes free. **B** cancels only the follow-up order. No materials are reserved. Each station accepts one follow-up at a time.
+
+Try cancelling before the first job finishes. Repeat with both players at the same furnace. Check that the first order wins, and only that order pays. Try spending the materials at another station before the first one finishes. The order must cancel if the requested amount is no longer available. A shared menu, disconnect, change of room, leaving range or losing the station also cancels it. Orders are not saved.
+
+The mod must see the previous job reach one remaining run before it goes idle. A jump straight to idle from several runs cancels the follow-up. If the last run is cancelled outside the panel, the resulting idle state can still start a follow-up. Cancel your follow-up with **B** before interrupting the current job.
+
+### Learn more recipes
+
 For another repeatable job, use **Y** at an idle station and craft two items in a single batch using only the backpack. The mod can learn batches of 2 to 1,000 if the exact inventory change, queue, recipe, unlock and duration agree. Reopen **LT + A** when the job finishes. One-off purchases, ambiguous activity, vault-funded examples and discounted charges that differ from the raw table do not qualify. Leaving co-op or changing rooms clears reminders and learned recipes.
+
+You can also use **Y** twice at the same idle station to craft one item each time. Collect the first output into your backpack and leave it there before starting the second job. A matching increase in the output stack and two matching charges can unlock a private recipe limited to one run at a time. A later demonstration of a multi-run batch can raise that limit. Check that cancelling the first job or failing to collect its output leaves an unknown recipe unavailable.

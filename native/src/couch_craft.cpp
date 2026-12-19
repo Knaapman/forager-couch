@@ -30,6 +30,7 @@ struct Recipe {
     int expectedDuration=0;
     std::vector<int> stock;
     bool recognized=false;
+    int batchLimit=kMaxBatch;
 };
 struct Candidate {
     int id=kNoOne, object=kNoOne;
@@ -40,8 +41,12 @@ struct Job {
     double fraction=-1;
     std::string label;
 };
+// The native queue holds just one job. A follow-up only exists in its
+// controller's open panel and is never written to the station or the save.
+enum class Phase { Browse, Status, Next, Waiting };
 struct Panel {
     Candidate target;
+    Phase phase=Phase::Browse;
     int row=0;
     int quantity=1;
     int tick=0;
@@ -54,6 +59,10 @@ struct Panel {
 };
 Panel hostPanel, panel;
 Panel& ForOwner(int owner) { return owner==1 ? hostPanel : panel; }
+bool PartnerQueued(int owner,int id) {
+    const auto& partner=ForOwner(3-owner);
+    return partner.phase==Phase::Waiting && partner.target.id==id;
+}
 
 // Keep only plain numbers, strings and copied costs. No borrowed GML values
 // or instance pointers may survive the frame. Never persist observed recipes.
@@ -81,6 +90,12 @@ struct Observation {
 };
 Observation observation;
 std::map<int,std::vector<Recipe>> learned;
+struct SingleProof {
+    Candidate station;
+    int item,held,duration;
+    Cost price;
+};
+std::map<int,SingleProof> singles;
 
 std::string Kind(CInstance* station) {
     if(!station || IsDeactivated(station)) return {};
@@ -339,6 +354,26 @@ bool Paid(const Counts& before,const Counts& after,const Cost& cost,int runs) {
     return expected==after;
 }
 
+// Two separate, paid single crafts at the same explicitly selected station
+// can demonstrate a repeatable backpack supply. Require the previous output
+// to have entered the bag in between. Never infer a multi-run allowance.
+bool RepeatedSingle(const Candidate& target,int item,int duration,const Cost& cost) {
+    if(observation.requested!=target.id) return false;
+    const auto prior=singles.find(target.id);
+    const auto stack=observation.before.find(item);
+    const int held=stack==observation.before.end()?0:stack->second;
+    if(prior!=singles.end()) {
+        const auto& proof=prior->second;
+        if(proof.item==item && proof.held<held && proof.duration==duration &&
+           proof.price==cost && Same(FindInstance(target.id),proof.station)) {
+            singles.erase(prior);
+            return true;
+        }
+    } else if(singles.size()>=64) singles.erase(singles.begin());
+    singles[target.id]={target,item,held,duration,cost};
+    return false;
+}
+
 void Learn(CInstance* first,CInstance* second) {
     if(observation.stations.empty()) return;
     int item=0,runs=0;
@@ -350,9 +385,7 @@ void Learn(CInstance* first,CInstance* second) {
         if(found || !Running(first,candidate.id,item,runs)) return;
         found=&candidate;
     }
-    // Require actual multi-run evidence. In particular a one-off gear
-    // purchase must never turn into a repeatable recipe.
-    if(!found || runs<2 || runs>1000 || !Matches(found->id,kOriginal,item)) return;
+    if(!found || runs<1 || runs>1000 || !Matches(found->id,kOriginal,item)) return;
     if(found->object==kFurnace && (item==4 || (item>=23 && item<=25))) return;
     auto cost=Ingredients(first,item,true);
     Counts after;
@@ -360,9 +393,13 @@ void Learn(CInstance* first,CInstance* second) {
        !Paid(observation.before,after,cost,runs) || Read(first,kItemGet,item,12)!=1) return;
     const int duration=Read(first,kItemGet,item,7);
     if(duration<=0 || duration>3600 || !Matches(found->id,kDuration,duration)) return;
+    if(runs==1 && !RepeatedSingle(*found,item,duration,cost)) return;
+    singles.erase(found->id);
     auto& list=learned[found->object];
     auto it=std::find_if(list.begin(),list.end(),[&](const auto& r){return r.item==item;});
+    if(runs==1 && it!=list.end()) return;
     Recipe recipe{item,couch_items::Label(first,item),0,std::move(cost),duration,{}};
+    if(runs==1) recipe.batchLimit=1;
     if(it!=list.end()) *it=std::move(recipe);
     else if(list.size()<64) {
         list.push_back(std::move(recipe));
@@ -379,7 +416,7 @@ int Available(CInstance* first,const Recipe& recipe,std::vector<int>* stock=null
         if(stock) stock->push_back(have);
         n=(std::min)(n,have/entry.second);
     }
-    return std::clamp(n,0,kMaxBatch);
+    return std::clamp(n,0,recipe.batchLimit);
 }
 
 bool Valid(CInstance* first,const Recipe& recipe) {
@@ -402,6 +439,27 @@ void Refresh(CInstance* first,Panel& ui) {
     }
     const int limit=(std::max)(1,ui.recipes[ui.row].available);
     ui.quantity=std::clamp(ui.quantity,1,limit);
+}
+
+void ListRecipes(CInstance* first,Panel& ui) {
+    ui.recipes.clear();
+    ui.row=0;
+    ui.quantity=1;
+    if(ui.target.object==kFurnace) for (const int item : {4,23,24,25}) {
+        auto cost=Ingredients(first,item);
+        if (cost.empty() || Read(first,kItemGet,item,12)!=1) continue;
+        for (auto ingredient:cost)
+            Log("couch: recipe=%d needs %d of item %d",item,ingredient.second,ingredient.first);
+        ui.recipes.push_back({item,couch_items::Label(first,item),0,cost,0,{}});
+    }
+    AddSupplies(first,ui);
+    auto it=learned.find(ui.target.object);
+    if(it!=learned.end()) for(const auto& row:it->second) {
+        if(!Valid(first,row) || std::any_of(ui.recipes.begin(),ui.recipes.end(),
+                [&](const auto& r){return r.item==row.item;})) continue;
+        ui.recipes.push_back(row);
+    }
+    Refresh(first,ui);
 }
 
 bool Affordable(CInstance* first,const Recipe& recipe,int quantity) {
@@ -512,12 +570,31 @@ bool Start(CInstance* first,CInstance* actor,const Candidate& target,const Recip
     Log("couch: P%d quick craft %d x%d at %d duration %.0f",owner,recipe.item,quantity,station,time.real);
     return true;
 }
+
+void Commit(CInstance* first,CInstance* actor,int owner) {
+    auto& ui=ForOwner(owner);
+    const auto& recipe=ui.recipes[ui.row];
+    const int quantity=ui.quantity;
+    // Measure P2's share at the actual payment, including deferred batches.
+    // A preview, refund or payment from a vault consumes no backpack share.
+    Counts before;
+    const int host=Integer(GetBuiltinReal(first,va::YYVar_id));
+    if(owner==2 && home::Config().bags) couch_items::Backpack(first,before);
+    bool uncertain=false;
+    const bool ok=Start(first,actor,ui.target,recipe,quantity,uncertain,owner);
+    Close(owner);
+    if(!before.empty() && FindInstance(host)==first) couch_items::ReconcileSpend(first,before);
+    if (ok && quantity>1)
+        home::Notify(std::string(home::Config().dutch?"gestart x":"craft started x")+std::to_string(quantity),owner);
+    else home::Notify(uncertain?"check station and materials":ok?"craft started":"craft unavailable",owner);
+}
 }  // namespace
 
 bool Supports(CInstance* station) { return !Kind(station).empty(); }
 void Reset() {
     observation={};
     learned.clear();
+    singles.clear();
     reminders[0]=reminders[1]={};
     bookmarks[0]=bookmarks[1]={};
     polling=0;
@@ -526,7 +603,7 @@ void Reset() {
 }
 void Observe(CInstance* first,CInstance* second,bool menu) {
     if(!first || !second || GetBuiltinReal(first,va::YYVar_room)!=kRoomGame) {
-        observation={};
+        Reset();
         return;
     }
     if(!menu) {
@@ -534,6 +611,12 @@ void Observe(CInstance* first,CInstance* second,bool menu) {
         if(observation.menu || (observation.requested>0 && --observation.timeout<=0)) observation={};
         if(++polling%20==0) PollReminders(first);
         return;
+    }
+    // Never let an order survive a shared screen, even for an interaction
+    // that did not pass through the usual bookmark and restore path.
+    for(int owner:{1,2}) if(ForOwner(owner).phase==Phase::Waiting) {
+        Close(owner);
+        home::Notify("next batch cancelled",owner);
     }
     // The global menu flag can precede creation of the crafting UI.
     if(!observation.menu) { observation.menu=true; observation.probe=12; }
@@ -569,6 +652,7 @@ static bool Show(CInstance* first,CInstance* station,int owner,bool inspect) {
                 ui={};
                 ui.target=target;
                 ui.name=kind;
+                ui.phase=Phase::Status;
                 ui.job={item,runs,Progress(id),label};
                 return true;
             }
@@ -579,23 +663,13 @@ static bool Show(CInstance* first,CInstance* station,int owner,bool inspect) {
     }
     ui={};
     ui.name=kind;
-    if(target.object==kFurnace) for (const int item : {4,23,24,25}) {
-        auto cost=Ingredients(first,item);
-        if (cost.empty() || Read(first,kItemGet,item,12)!=1) continue;
-        for (auto ingredient:cost)
-            Log("couch: recipe=%d needs %d of item %d",item,ingredient.second,ingredient.first);
-        ui.recipes.push_back({item,couch_items::Label(first,item),0,cost,0,{}});
-    }
-    AddSupplies(first,ui);
-    auto it=learned.find(target.object);
-    if(it!=learned.end()) for(const auto& row:it->second) {
-        if(!Valid(first,row) || std::any_of(ui.recipes.begin(),ui.recipes.end(),
-                [&](const auto& r){return r.item==row.item;})) continue;
-        ui.recipes.push_back(row);
-    }
-    if (ui.recipes.empty() && target.object==kFurnace) { home::Notify("no recipes available",owner); return false; }
     ui.target=target;
-    Refresh(first,ui);
+    ListRecipes(first,ui);
+    if (!inspect && ui.recipes.empty() && target.object==kFurnace) {
+        Close(owner);
+        home::Notify("no recipes available",owner);
+        return false;
+    }
     Log("couch: P%d %s %d preview, %zu recipes",owner,ui.name.c_str(),id,ui.recipes.size());
     return true;
 }
@@ -630,7 +704,9 @@ std::string LabFurnace(int owner) {
     const auto& ui=ForOwner(owner);
     auto label=ui.name;
     std::replace(label.begin(),label.end(),' ','_');
-    if(ui.job.item>=0) return label+"_running_"+std::to_string(ui.job.item)+"x"+std::to_string(ui.job.runs);
+    if(ui.phase==Phase::Status) return label+"_running_"+std::to_string(ui.job.item)+"x"+std::to_string(ui.job.runs);
+    if(ui.phase==Phase::Next) label+="_next_";
+    if(ui.phase==Phase::Waiting) label+="_queued_";
     return label+std::to_string(ui.row)+"x"+std::to_string(ui.quantity);
 }
 #endif
@@ -642,41 +718,80 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     const int id=ui.target.id;
     CInstance* station=FindInstance(id);
     CInstance* actor=owner==1 ? first : second;
-    if ((pad.pressed & XINPUT_GAMEPAD_B) || !InReach(first,actor,ui.target)) {
+    const bool waiting=ui.phase==Phase::Waiting;
+    if ((pad.pressed & XINPUT_GAMEPAD_B) || !InReach(first,actor,ui.target) ||
+        (waiting && !pad.connected)) {
+        if(waiting) home::Notify("next batch cancelled",owner);
         Close(owner);
         return false;
     }
-    if(ui.job.item>=0) {
+    // Holding LT to use quick crafting is fine. A chord must never request
+    // the game's full menu or inadvertently interrupt a native job.
+    auto alone=[&](unsigned button) {
+        return pad.pressed==button && !(pad.down & ~(button|couch_input::kLT));
+    };
+    const bool taken=PartnerQueued(owner,id);
+    if(ui.phase!=Phase::Browse) {
         int item=0,runs=0;
-        if(!Running(first,id,item,runs) || item!=ui.job.item) {
-            if(Idle(first,id)) {
-                if(Tracking(ui,owner)) reminders[owner-1]={};
+        const bool running=Running(first,id,item,runs);
+        if(!running && Idle(first,id)) {
+            if(Tracking(ui,owner)) reminders[owner-1]={};
+            if(waiting) {
+                // A cancelled multi-run job or an unreadable price must not
+                // trigger a replacement purchase. Never resize a queued job.
+                if(ui.job.runs==1 && !taken && Affordable(first,ui.recipes[ui.row],ui.quantity))
+                    Commit(first,actor,owner);
+                else {
+                    Close(owner);
+                    home::Notify("next batch cancelled",owner);
+                }
+            } else if(ui.phase==Phase::Next && !taken) {
+                // Consume the transition frame. A stale A/Y from the busy
+                // screen cannot start anything once this becomes an idle menu.
+                ui.job={};
+                ui.phase=Phase::Browse;
+                const int shown=ui.quantity;
+                Refresh(first,ui);
+                ui.batchChanged|=shown!=ui.quantity;
                 home::Notify("station free",owner);
+            } else {
+                Close(owner);
+                home::Notify(taken?"partner queued a batch":"station free",owner);
             }
+            return false;
+        }
+        if(!running || item!=ui.job.item || runs>ui.job.runs) {
+            if(waiting) home::Notify("next batch cancelled",owner);
             Close(owner);
             return false;
         }
         ui.job.runs=runs;
         ui.job.fraction=Progress(id);
-        // Keep access to the vanilla busy-station interaction. Never
-        // turn a mixed input or a late A press into a native cancellation.
-        if(pad.pressed==XINPUT_GAMEPAD_Y) {
-            Close(owner);
-            PerformEvent(station,first,kEvOther,kEvUser0+1);
-            return true;
+        if(waiting) return false;
+        if(ui.phase==Phase::Status) {
+            if(alone(XINPUT_GAMEPAD_X)) {
+                if(Tracking(ui,owner)) reminders[owner-1]={};
+                else reminders[owner-1]={ui.target,item,ui.job.label};
+            } else if(taken) {
+                if(alone(XINPUT_GAMEPAD_A) || alone(XINPUT_GAMEPAD_Y))
+                    home::Notify("partner queued a batch",owner);
+            } else if(alone(XINPUT_GAMEPAD_Y)) {
+                Close(owner);
+                PerformEvent(station,first,kEvOther,kEvUser0+1);
+                return true;
+            } else if(alone(XINPUT_GAMEPAD_A)) {
+                ListRecipes(first,ui);
+                if(ui.recipes.empty()) home::Notify("no quick recipes",owner);
+                else ui.phase=Phase::Next;
+            }
+            return false;
         }
-        if(pad.pressed & XINPUT_GAMEPAD_X) {
-            if(Tracking(ui,owner)) reminders[owner-1]={};
-            else reminders[owner-1]={ui.target,item,ui.job.label};
-        }
-        return false;
-    }
-    if(!Idle(first,id)) {
-        home::Notify("station busy",owner);
+    } else if(!Idle(first,id) || taken) {
+        home::Notify(taken?"partner queued a batch":"station busy",owner);
         Close(owner);
         return false;
     }
-    if (pad.pressed & XINPUT_GAMEPAD_Y) {
+    if (alone(XINPUT_GAMEPAD_Y) && ui.phase==Phase::Browse) {
         observation={};
         observation.requested=id;
         observation.timeout=12;
@@ -686,7 +801,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         return true;
     }
     if(ui.recipes.empty()) return false;
-    const bool confirm=(pad.pressed & XINPUT_GAMEPAD_A)!=0;
+    const bool confirm=alone(XINPUT_GAMEPAD_A);
     // Confirm only a quantity the player has already seen. A simultaneous
     // inventory change must not turn a requested batch into a smaller purchase.
     if (++ui.tick%12==0 && !confirm) {
@@ -738,12 +853,13 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
             ui.warning=75;
             return false;
         }
-        bool uncertain=false;
-        const bool ok=Start(first,actor,ui.target,chosen,quantity,uncertain,owner);
-        Close(owner);
-        if (ok && quantity>1)
-            home::Notify(std::string(home::Config().dutch?"gestart x":"craft started x")+std::to_string(quantity),owner);
-        else home::Notify(uncertain?"check station and materials":ok?"craft started":"craft unavailable",owner);
+        if(ui.phase==Phase::Next) {
+            if(taken) home::Notify("partner queued a batch",owner);
+            else {
+                ui.phase=Phase::Waiting;
+                Log("couch: P%d queued item %d x%d after %d at %d",owner,chosen.item,quantity,ui.job.item,id);
+            }
+        } else Commit(first,actor,owner);
     }
     return false;
 }
@@ -755,7 +871,8 @@ void Draw(CInstance* world,bool bottom,int owner) {
     const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
     const double x=owner==1 ? (bottom && w>1.55*h ? .109*w : 24*s) :  w-456*s;
     const double y=h*(bottom ? (owner==1 ? .25 : .75) : .5)-207*s;
-    const int accent=owner==1 ? home::Color(home::Config().color1) : gui::Rgb(145,246,255), gold=gui::Rgb(255,230,151), white=gui::kWhite;
+    const int accent=home::Color(owner==1 ? home::Config().color1 : home::Config().color2);
+    const int gold=gui::Rgb(255,230,151), white=gui::kWhite;
     auto text=[&](double dx,double dy,const std::string& str,double scale,int colour,int align=gui::kAlignLeft){
         gui::Text(x+dx*s,y+dy*s,str,scale*s,colour,align);
     };
@@ -765,8 +882,29 @@ void Draw(CInstance* world,bool bottom,int owner) {
     gui::Box9(1266,5,{x,y,x+432*s,y+414*s},8,1.5*s);
     const auto heading=std::string(owner==1?"p1 ":"p2 ")+ui.name;
     text(18,30,heading,(std::min)(1.04,13./heading.size()),accent);
-    text(412,30,"b close",.80,white,gui::kAlignRight);
-    if(ui.job.item>=0) {
+    const bool waiting=ui.phase==Phase::Waiting;
+    const bool taken=PartnerQueued(owner,ui.target.id);
+    text(412,30,waiting?"b cancel":"b close",.80,white,gui::kAlignRight);
+    if(waiting) {
+        const auto& job=ui.job;
+        const auto& recipe=ui.recipes[ui.row];
+        band(52,2,gui::Rgb(46,66,92));
+        text(18,82,"in progress",.82,gold);
+        text(412,82,"x"+std::to_string(job.runs),.82,gold,gui::kAlignRight);
+        couch_items::DrawIcon(world,job.item,x+44*s,y+126*s,38*s);
+        text(87,126,job.label,(std::min)(.94,16./(std::max)(1.,double(job.label.size()))),white);
+        band(165,9,gui::Rgb(46,66,92));
+        if(job.fraction>0) gui::Fill({x+10*s,y+165*s,x+(10+412*job.fraction)*s,y+174*s},gold);
+        text(18,210,"queued",.82,accent);
+        text(412,210,"x"+std::to_string(ui.quantity),.85,accent,gui::kAlignRight);
+        couch_items::DrawIcon(world,recipe.item,x+44*s,y+257*s,38*s);
+        text(87,257,recipe.name,(std::min)(.94,16./(std::max)(1.,double(recipe.name.size()))),white);
+        band(300,2,gui::Rgb(46,66,92));
+        text(18,337,"keep this panel open",.81,accent);
+        text(18,377,"pays and starts when free",.75,white);
+        return;
+    }
+    if(ui.phase==Phase::Status) {
         const auto& job=ui.job;
         band(52,2,gui::Rgb(46,66,92));
         text(18,84,"in progress",.82,gold);
@@ -780,8 +918,9 @@ void Draw(CInstance* world,bool bottom,int owner) {
             band(273,12,gui::Rgb(46,66,92));
             if(job.fraction>0) gui::Fill({x+10*s,y+273*s,x+(10+412*job.fraction)*s,y+285*s},accent);
         }
-        text(18,336,Tracking(ui,owner)?"x stop reminder":"x alert when free",.81,accent);
-        text(18,378,"y native action   may pause",.72,white);
+        text(18,309,taken?"partner queued a batch":"a next batch",.8,gold);
+        text(18,344,Tracking(ui,owner)?"x stop reminder":"x alert when free",.8,accent);
+        if(!taken) text(18,378,"y native action   may pause",.72,white);
         return;
     }
     if(ui.recipes.empty()) {
@@ -811,6 +950,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
     text(18,246,"have / need",.77,white);
     if(ui.batchChanged) text(412,246,"qty changed",.77,gold,gui::kAlignRight);
     else if(ui.warning) text(412,246,"check recipe",.77,gui::Rgb(255,154,151),gui::kAlignRight);
+    else if(ui.recipes[ui.row].batchLimit==1) text(412,246,"one at a time",.72,accent,gui::kAlignRight);
     else text(412,246,ui.quantity==1?"x max":"x one",.77,accent,gui::kAlignRight);
     const auto& recipe=ui.recipes[ui.row];
     const size_t columns=recipe.cost.size()>4?3:2;
@@ -823,8 +963,11 @@ void Draw(CInstance* world,bool bottom,int owner) {
         text(left+18,dy,label,(std::min)(.79,(columns==2?8.:5.)/label.size()),have<need?gui::Rgb(250,148,148):white);
     }
     band(330,2,gui::Rgb(46,66,92));
-    text(18,352,std::string(ui.batchChanged?"a review x":dutch?"a maak x":"a craft x")+std::to_string(ui.quantity),.8,accent);
+    const bool next=ui.phase==Phase::Next;
+    text(18,352,std::string(ui.batchChanged?"a review x":next?"a queue x":dutch?"a maak x":"a craft x")+std::to_string(ui.quantity),.8,accent);
     text(412,352,dutch?"links/rechts aantal":"left/right qty",.72,gold,gui::kAlignRight);
-    text(18,389,"y full menu   pauses both",.75,gold);
+    if(taken) text(18,389,"partner queued a batch",.75,gold);
+    else if(next) text(18,389,"starts when free   "+std::to_string(ui.job.runs)+" left",.73,gold);
+    else text(18,389,"y full menu   pauses both",.75,gold);
 }
 } // namespace coop::couch_craft

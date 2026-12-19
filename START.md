@@ -1,11 +1,13 @@
-# Forager Couch 0.7.0 • Quick start
+# Forager Couch 0.8.0 • Quick start
 
-**For a fresh install or upgrade from 0.6.0**, close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder. **Uninstall.cmd** removes local co-op. After an eligible upgrade, **Rollback.cmd** restores the 0.6.0 mod. Neither script changes the saves. Older P2 records are kept for [manual migration](tools/gametest/couch_save_test/README.md).
+**Install or upgrade from 0.7.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 0.7.0 mod. These scripts leave your saves in place.
+
+**Already playing on 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. For 0.6.0 or earlier, remove the old mod with its own uninstaller before installing 0.8.0. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
 
 ## Play with two controllers
 
 1. Turn on two XInput controllers and open **Forager** in Steam. On **Input Method**, press **Right** on the first D-pad to highlight **Controller**, then **A**. If the Play screen ignores the pad, press **Start** on the first pad once.
-2. Select **Play → + → Classic** for a fresh world. Leave existing saves alone. On later visits choose the co-op world.
+2. Select **Play → + → Classic** for a fresh world, or load your existing Classic co-op world.
 3. When you can walk, press **Start** on controller 2. Look for the coloured P2 character and the second set of hearts on the right. If P2 does not appear, close any menu and release both sticks before pressing Start again. If co-op was disabled, tap View on the second controller, switch co-op back on, close with B and press Start.
 4. Press **D-pad Up** on either pad. While the backpack is open, the other player can walk and harvest or open their own backpack. Press **B** to close yours. Auto view leaves space for each panel. When you are close together with both packs open, look between the two panels for both characters.
 
@@ -16,6 +18,16 @@
 P1's hearts and green stamina bar are on the left. P2's are on the right, in the lower half when you choose Top and bottom. Each player takes damage and spends stamina separately. To eat, open your pack with **D-pad Up**, click the **left stick**, then press **X**. For a specific food, press **D-pad Left** in Tools and tap **LT** on the food in Supplies.
 
 **TEAM XP** is the shared level bar. Both players help unlock skills. By default P2 follows that level, including when joining a world in progress. The Team XP label makes room for Forager’s skill point notice whenever a point is waiting.
+
+**Choose how quickly the team levels.** Tap **View** on P2. On the first settings page, highlight **Team XP pace** just below **Co-op**. Press Left or Right to change it, then **A** or **B** to save. The setting affects shared XP while P2 is playing. Solo play stays at the ordinary rate.
+
+| Team XP pace | XP for the same work | If both players each match a solo player’s output |
+|---|---|---|
+| **80% more effort** (default) | 5/9 of normal | About 11% faster together |
+| **50% more effort** | 2/3 of normal | About 33% faster together |
+| **Normal** | Full XP | Twice as fast together |
+
+For example, two awards worth 90 XP each give the team 100 XP at the default pace, before any bonuses. Forager rounds individual gains, so totals can vary slightly.
 
 For an extra **cyan P2 bar**, tap **View** on P2. From the first setting press **RB**, then **D-pad Down** once to reach **P2 level**. Switch **Shared** to **Personal** with D-pad Right and press **B** to save. P2 earns 1 personal XP per damaging hit or 3 for the finishing blow. Each level takes 10 times the current level in XP, up to level 100. Personal levels affect P2's maximum hearts and stamina. Skill points and world unlocks still belong to both of you.
 
@@ -53,17 +65,33 @@ Press **Left** on the tools page to see **Supplies**. Either player can tap **LT
 
 Click the **right stick** in the pack to open controller help. Use LB and RB to switch between the four pages covering your controls, backpack, building and crafting.
 
-## Repeat a recipe
+## Craft and queue a batch
 
-At a supported station press **LT + A**. Basic furnace recipes work once unlocked. For another recipe at an idle station, press **Y** to open the full menu. Make two ordinary stackable items in one batch, paying entirely from your pack. Once the station finishes, try **LT + A** there again. The mod remembers eligible recipes only when the observed job, costs and timing match. Leaving co-op or changing rooms clears them. A running job can show remaining runs and progress. Press **X** there to turn on or clear your own reminder. Each person can watch one station. **Y on a running job** invokes the game's normal station action, which could interrupt the job. Other recipes may be available immediately if the game data matches.
+At a supported station in the overworld, press **LT + A**. Choose a recipe with Up or Down and change the quantity with Left or Right. Tap **X** for one or the maximum, up to ten. Check the materials and tap **A** to start. If you see **Review**, check the updated quantity and tap A again.
+
+**While a job is running**, press **LT + A** to check progress. Tap **X** for a reminder or **A** for **Next batch**. Choose a recipe and quantity, then tap **A** to queue it. Stay close and **keep that panel open**. The first player to queue gets the next turn. Materials stay available to both players until the station frees up. If the stock still covers the order, it pays and starts then. Press **B** to cancel the follow-up. Leaving, disconnecting or opening a shared menu also clears it. **Y** on a running job invokes the game's ordinary action and can interrupt that job.
+
+**Add a recipe.** Open an idle station with **LT + A**, then **Y** for its full menu. Make two ordinary stackable items in one batch, paying entirely from the backpack. Alternatively, make one item, collect it into the backpack and keep it there. Use **LT + A → Y** again at that same station and make one more of the same item. Two matching singles teach a one-at-a-time recipe. Try **LT + A** again when the station is free. Only eligible recipes with matching costs and timing are remembered. Leaving co-op or changing rooms clears them.
 
 ## Build and buy land
 
 **Build separately.** Press **D-pad Right** while walking. Use **LB / RB** to change category, then **Up / Down** to choose a structure. Press **A** to preview it. Move your cursor with the left stick or D-pad and tap **A** to place each piece. Press **B** to stop. Click the right stick on a building in the list to track what you still need. Select the same row and click again to clear it. Both of you can build at once. The game checks the tile and shared materials when you confirm. Enemies can still hit you.
 
-**Scout land separately.** Press **X** inside Build. Click the right stick to mark an island for you both for 30 seconds. Click again to clear it. Move to a tile beside an owned island. **B** takes you back. Press **A** to request the shared map. Release A and both sticks. Wait for the Buy Land signs. If the intended sign is not highlighted, move to it manually. Check the sign and current price before pressing **A again** to buy. A price on the small map can be out of date.
+**Buy without pausing your partner.** In the overworld, press **D-pad Right → X**. Move to a gold tile directly above, below, left or right of owned land. Click the right stick to mark it for both players for 30 seconds. Click again to clear it.
 
-**Learn a skill together.** Either player opens their backpack with Up, then presses Y for the full menu, LB for Gear and A on Skills. The small P1 or P2 in the corner shows who is in control. Use the left stick to choose a skill. Press A to inspect it, then hold A until the tree expands and the point count changes. This can take several seconds. B returns to the tree or to the island. Let both sticks go neutral during the return. The unlock applies to the team.
+1. Release the stick and tap **A** to review. Check the island code, cost and coins left. The earlier **Last price** can change.
+2. Tap **A again** to spend coins from **the shared wallet** and buy the island for both players. **B** cancels the offer. Press B again to return to Build.
+3. If the price changes, your partner buys land or the offer expires, review the new numbers before confirming. **Y** opens the full map if you need it. This can pause both players. Release both sticks, check which sign is highlighted and verify its price before buying there.
+
+## Spend a shared skill point
+
+**Either player** can press **D-pad Up**, click the **left stick (L3)** for Tools, then tap **RT** for **Team skills**. Browse with the stick or D-pad. Both players can have this panel open, each with a separate cursor. **B** returns to Tools.
+
+**Learn for both.** In the overworld, highlight an **Available** skill, release all controls and hold **A alone** until the bar fills (75 game steps). Each unlock costs one team point. Check for **Learned** and one fewer point. If your partner unlocks another skill during your hold, release A and check the updated tree.
+
+**Prefer Forager’s original skill tree?** Either player can open it from the backpack with **D-pad Up → Y → LB → Gear → Skills**. Use this shared screen for **Pet** or if the private panel cannot complete a purchase. Press **A** on **Skills**. The small P1 or P2 in the corner shows who has control. Choose a skill, press A to inspect it, then hold A until the tree expands and the point count changes. This can take several seconds. B returns to the tree or the island. Release both sticks while returning. If P2 does not reappear, press Start on pad 2 once you can walk.
+
+## When a full menu opens
 
 **Shared screens.** The full menus can pause the world. The owner indicator shows who has control. The other player can press **Up** for a compact backpack when the prompt is visible. Up or Down changes stack. D-pad Left gives one, Right takes one, X gives the whole stack and RT splits. B closes only this small panel. Keep Extra HUD on for this feature. Transfers and splitting require **Inventory → P2 share** in the View settings.
 
@@ -73,7 +101,7 @@ After the full menu closes, leave the other pad neutral for a moment to return t
 
 **To save**, P1 presses **Up → Y**, then **RB** three times from Items to reach the flag. Choose **Save and exit to menu** and confirm with A. To quit from Play on the title screen, press **Up**, wait for the highlight to move, press **Left** and check **Exit** is selected before pressing **A**. If the menu shortcut fails, have P2 leave with View + Start, release all buttons, then use P1’s ordinary B menu. Rejoin with Start after loading.
 
-**Keep using the same Steam profile and PC for your island.** The mod stores P2 locally by account, world slot, save folder and a check of the saved world contents. Steam Cloud can sync Forager worlds, but the partner record stays on this PC. On a new world, **P2 profile waiting for world save** can appear until Forager saves for the first time. Wait for **P2 profile saved**. If the warning persists, save normally and see the [recovery guide](tools/gametest/couch_save_test/README.md). **New P2 profile - old copy kept** means the previous record did not match. This can happen after a cloud rollback or an upgrade from 0.6.0.
+**Keep using the same Steam profile and PC for your island.** The mod stores P2 locally by account, world slot, save folder and a check of the saved world contents. Steam Cloud can sync Forager worlds, but the partner record stays on this PC. On a new world, **P2 profile waiting for world save** can appear until Forager saves for the first time. Wait for **P2 profile saved**. If the warning persists, save normally and see the [recovery guide](tools/gametest/couch_save_test/README.md). **New P2 profile - old copy kept** means the previous record did not match. This can happen after a cloud rollback, a replaced world or an older save without a world stamp.
 
 ## Player 2 in the world
 
@@ -94,7 +122,16 @@ After the full menu closes, leave the other pad neutral for a moment to return t
 | Tap View / Back | Co-op settings. Use LB or RB to change page, arrows to adjust and A or B to save. |
 | Hold View / Back and press Start | Leave co-op. Press Start to join again. |
 
-**Reviving** works in both directions. If P2 falls, P1 stands nearby. If stranded, P2 can hold LT + B for about 1.5 seconds to regroup for the rescue. Keep a clear path between the players. If P1 falls in the Classic overworld, watch for the empty heart and rescue timer. Get close with P2 and hold **A** until the bar fills. If time runs out or both players fall, Forager handles the death. A second fatal hit during the cooldown follows the normal death rules. In a dungeon stay together and let P1 use exits.
+## Doors and rescues
+
+**P1 leads through doors.** In dungeons (rooms 14–21), the Wizard Tower, Druid Tree and Museum (22–24), stay in the same room and share the game camera. Release sticks and buttons as the room changes. P2 regroups near P1. Either player can reopen a private backpack with **Up**. Return to the overworld for building, land, quick crafting and private skill purchases.
+
+P2 can aim at supported objects such as the tower bookcase, the Druid Tree wardrobe or a museum bundle. Tap **A alone**, read the prompt and tap A again to confirm. The wardrobe changes P1’s appearance. The game handles donations and can open a shared screen. Let P1 handle doors and anything without a prompt.
+
+- **P2 down** — P1 stands alongside for 90 game steps, about 1½ seconds. Keep a clear path between you.
+- **P1 down** — Look for the empty heart and timer. P2 gets close and holds **A** for 90 steps within the 720-step window, about 12 seconds at 60 steps per second. Rescue can also be available in the shared-camera rooms.
+- **Separated** — P2 can hold **LT + B** for 90 steps to regroup. Release it and start the rescue separately. The timer keeps running.
+- **No rescue timer** — A room transition, shared screen or recent rescue can send a fatal hit straight to Forager. If time runs out or both fall, the game handles P1’s death. Revive P2 after P1 returns.
 
 ## If one controller is missing
 

@@ -29,6 +29,10 @@ template<> ScriptFn At<ScriptFn>(uint32_t address);
 #include "couch_place.cpp"
 #undef _ReturnAddress
 #include "couch_bag.cpp"
+namespace yyc { RValue* GlobalVar(int){CHECK(false);return nullptr;} }
+namespace coop::couch_skills {
+bool Purchase(yyc::CInstance*,int,int) {CHECK(false);return false;}
+}
 
 // Host meals use these accessors in the bag translation unit. None
 // should run when exercising building or stock reconciliation.

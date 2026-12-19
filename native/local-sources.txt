@@ -17,6 +17,7 @@ couch_home.cpp
 couch_input.cpp
 couch_items.cpp
 couch_land.cpp
+couch_learn.cpp
 couch_language.cpp
 couch_place.cpp
 couch_save.cpp

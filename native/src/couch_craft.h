@@ -9,8 +9,9 @@ void Observe(yyc::CInstance* first,yyc::CInstance* second,bool menu);
 void Reset();
 // Both panels run on the game thread. The first player holds the shared materials.
 bool Open(yyc::CInstance* first, yyc::CInstance* station, int owner=2);
-// Inspect includes a read-only panel for running jobs. Resume re-resolves
-// the station after a shared menu. It never restores an old price or batch.
+// Inspect includes progress and private selection of a follow-up batch.
+// Only an open, connected panel can start that batch on reaching idle.
+// Resume re-resolves the station and never restores an old price or order.
 bool Inspect(yyc::CInstance* first, yyc::CInstance* station, int owner=2);
 int Bookmark(int owner);
 bool Resume(yyc::CInstance* first, yyc::CInstance* actor, int owner, int id);

@@ -1,4 +1,4 @@
-// Personal island browser. Only the native Buy Land tab handles purchases.
+// Each player reviews a separate quote against the same world and wallet.
 #include "couch_land.h"
 #include "couch_home.h"
 #include "couch.h"
@@ -8,30 +8,47 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <string>
+#include <vector>
 
 namespace coop::couch_land {
 namespace {
 using namespace yyc;
 constexpr int side=7, span=192, count=side*side;
-constexpr int menu=228, sign=229, cost=0x139, coins=0x10c;
+constexpr int menu=228, sign=229, cost=0x139, coins=0x10c, biome=0xb4;
 constexpr int selectX=0x79a, selectY=0x79b, selected=0x793;
 constexpr uint32_t hasIsland=0x008427a0, canBuy=0x0083f650;
+constexpr uint32_t mainZone=0x00834420, makeOffers=0x00df6040, spawnLand=0x00763750;
+struct Price { double value=-1, region=-1; };
+struct Quote {
+    int tile=-1, player=-1;
+    Price price{};
+    int remaining=0;
+    unsigned epoch=0;
+    bool shown=false;
+};
+enum class Notice { None, Locked, Funds, Changed, Fallback, Bought, Failed };
 struct Panel {
     bool open=false;
     int tile=24, direction=0, repeat=0, warning=0, ticks=0;
+    Notice notice=Notice::None;
+    Quote quote{};
     int players[2]={-1,-1};
     double money=-1;
     std::array<bool,count> owned{};
 };
-struct Price { double value=-1; };
 Panel panels[2];
 std::array<Price,count> prices{};
+bool purchasing=false;
 int pending=-1;
 struct Pin { int tile=-1; ULONGLONG until=0; };
 Pin pins[2];
 bool Valid(int owner) { return owner==1 || owner==2; }
 bool World(CInstance* p) { return p && GetBuiltinReal(p,va::YYVar_room)==kRoomGame; }
+int InstanceId(double value) {
+    return value>0 && value<=(std::numeric_limits<int>::max)() && std::floor(value)==value ? int(value) : -1;
+}
 double Read(int id,int key) {
     RValue v{};
     const double n=GetVar(id,key,&v) && IsNumber(v) ? ToReal(v) : -1;
@@ -62,25 +79,190 @@ bool Adjacent(const Panel& ui,int i) {
 void Refresh(CInstance* p,Panel& ui) {
     ui.players[0]=Tile(p);
     ui.players[1]=Tile(puppet::Instance(couch::kPeer));
-    ui.money=Read(int(GetBuiltinReal(p,va::YYVar_id)),coins);
+    const int player=InstanceId(GetBuiltinReal(p,va::YYVar_id));
+    ui.money=player>0 && FindInstance(player)==p ? Read(player,coins) : -1;
     for (int i=0;i<count;++i) ui.owned[i]=Check(p,hasIsland,i);
 }
-int Signs(CInstance* p,int target) {
+// Only the explicitly opened full map may use existing sale signs.
+int Signs(CInstance* p,int target,std::vector<int>* generated=nullptr) {
     const double n=CallReal(p,"instance_number",{double(sign)});
-    if (!(n>=1 && n<=count)) return -1;
+    if (!(n>=1 && n<=count*2 && std::floor(n)==n)) return -1;
     int match=-1;
     std::array<Price,count> seen{};
+    std::array<bool,count> occupied{};
+    bool valid=n<=count;
     for (int i=0;i<int(n);++i) {
-        const int id=int(CallReal(p,"instance_find",{double(sign),double(i)}));
-        auto* obj=FindInstance(id);
-        if (!obj || GetBuiltinReal(obj,va::YYVar_object_index)!=sign) continue;
+        const int id=InstanceId(CallReal(p,"instance_find",{double(sign),double(i)}));
+        auto* obj=id>0 ? FindInstance(id) : nullptr;
+        if (!obj || GetBuiltinReal(obj,va::YYVar_object_index)!=sign) { valid=false; continue; }
+        if (generated) generated->push_back(id);
         const int t=Tile(obj,true);
-        if (t<0) continue;
-        seen[t].value=Read(id,cost);
+        if (t<0 || occupied[t]) { valid=false; continue; }
+        occupied[t]=true;
+        const double amount=Read(id,cost),region=Read(id,biome);
+        if (!(amount>0 && amount<=999999999 && std::floor(amount)==amount &&
+              region>=0 && region<=255 && std::floor(region)==region)) continue;
+        seen[t]={amount,region};
         if (t==target) match=id;
     }
+    if (!valid) return -1;
     prices=seen;
     return match;
+}
+// objPlayerMenu Other_11 builds the native signs from the current difficulty,
+// skills, buff and biome. Its non-main-zone branch handles mouse purchases,
+// so never run it there. Use an inert receiver for the selectedLand field.
+// These instances live for a single call, never across a Step or Draw.
+struct Offers {
+    CInstance* first;
+    int receiver=-1;
+    std::vector<int> generated;
+    explicit Offers(CInstance* p):first(p) {}
+    Offers(const Offers&)=delete;
+    Offers& operator=(const Offers&)=delete;
+    int Get(int tile) {
+        prices={};
+        if (!World(first) || !Check(first,canBuy) || !Check(first,mainZone)) return -1;
+        if (CallReal(first,"instance_number",{double(menu)})!=0 ||
+            CallReal(first,"instance_number",{double(sign)})!=0) {
+            Log("couch: native land menu or signs still active");
+            return -1;
+        }
+        receiver=InstanceId(CallReal(first,"instance_create_depth",{0,0,0,object::objEmpty}));
+        auto* temp=receiver>0 ? FindInstance(receiver) : nullptr;
+        if (!temp || GetBuiltinReal(temp,va::YYVar_object_index)!=object::objEmpty) return -1;
+        auto none=Real(kNoOne);
+        SetVar(receiver,selected,&none);
+        if (Read(receiver,selected)!=kNoOne) {
+            Log("couch: land offer receiver unavailable");
+            return -1;
+        }
+        At<EventFn>(makeOffers)(temp,temp);
+        const int match=Signs(first,tile,&generated);
+        if (tile>=0 && match<0) Log("couch: no valid land sign for tile %d among %d",tile,int(generated.size()));
+        return match;
+    }
+    void Retire(int id,int type) {
+        auto* o=id>0 ? FindInstance(id) : nullptr;
+        // SpawnLand or SaveGame may have removed the host. A surviving
+        // temporary instance can retire itself without touching that pointer.
+        if (o && GetBuiltinReal(o,va::YYVar_object_index)==type)
+            CallReal(o,"instance_destroy",{double(id)});
+    }
+    ~Offers() {
+        for (int id:generated) Retire(id,sign);
+        Retire(receiver,object::objEmpty);
+    }
+};
+void Tell(Panel& ui,Notice n) {
+    ui.notice=n;
+    ui.warning=n==Notice::None ? 0 : 120;
+    ui.quote={};
+}
+// The native sign updates the land feat after the purchase. Preserve the
+// game's copy-on-write semantics and never grow an absent or short array.
+void UpdateFeat(CInstance* first) {
+    constexpr int unlocked=0x41a,progress=0x415,feat=77;
+    constexpr uint32_t landsOwned=0x004ef1c0,writeElement=0x016b61f0;
+    for (int slot:{unlocked,progress}) {
+        auto* v=GlobalVar(slot);
+        if (!v || (v->kind & kKindMask)!=kArray) return;
+        auto array=*v;
+        RValue size{};
+        const bool ok=CallBuiltin("array_length_1d",first,1,&array,&size) &&
+                      IsNumber(size) && ToReal(size)>feat;
+        Free(&size);
+        if (!ok) return;
+    }
+    const auto done=ArrayElement(GlobalVar(unlocked),feat);
+    if (!(IsNumber(done) || (done.kind & kKindMask)==kBool) || ToReal(done)!=0) return;
+    RValue n{};
+    At<ScriptFn>(landsOwned)(first,first,&n,0,nullptr);
+    const double owned=IsNumber(n) ? ToReal(n) : -1;
+    Free(&n);
+    if (!(owned>=1 && owned<=count)) return;
+    using ArrayWrite=RValue*(__cdecl*)(RValue*,int);
+    auto* entry=At<ArrayWrite>(writeElement)(GlobalVar(progress),feat);
+    if (entry && IsNumber(*entry)) *entry=Real(owned*2.05);
+}
+void Review(CInstance* first,int owner,Panel& ui) {
+    const int t=ui.tile,player=InstanceId(GetBuiltinReal(first,va::YYVar_id));
+    const Quote previous=ui.quote;
+    Tell(ui,Notice::None);
+    if (player<0 || FindInstance(player)!=first || !ui.owned[24] ||
+        !Adjacent(ui,t) || !Check(first,canBuy)) { Tell(ui,Notice::Locked); return; }
+    Offers offers(first);
+    const int id=offers.Get(t);
+    auto* seller=id>0 ? FindInstance(id) : nullptr;
+    if (!seller) {
+        Tell(ui,Notice::Fallback);
+        Log("couch: P%d land offer unavailable at tile %d, use Y for full map",owner,t);
+        return;
+    }
+    const auto price=prices[t];
+    ui.money=Read(player,coins);
+    if (ui.money<price.value) { Tell(ui,Notice::Funds); return; }
+    if (!previous.shown || previous.tile!=t || previous.player!=player ||
+        previous.epoch!=couch_input::FocusEpoch() ||
+        previous.price.value!=price.value || previous.price.region!=price.region) {
+        if (previous.shown) Tell(ui,Notice::Changed);
+        ui.quote={t,player,price,480,couch_input::FocusEpoch(),false};
+        Log("couch: P%d land quote tile %d price %.0f balance %.2f",owner,t,price.value,ui.money);
+        return;
+    }
+    // Both controllers run on the game thread. Recheck the whole border and
+    // balance after the generator, then invalidate both quotes on success.
+    Refresh(first,ui);
+    const double before=ui.money,after=before-price.value;
+    if (!ui.owned[24] || !Adjacent(ui,t) || !Check(first,canBuy) || !Check(first,mainZone) ||
+        FindInstance(id)!=seller || Tile(seller,true)!=t || Read(id,cost)!=price.value ||
+        Read(id,biome)!=price.region || FindInstance(player)!=first ||
+        CallReal(first,"instance_number",{double(menu)})!=0) { Tell(ui,Notice::Locked); return; }
+    if (!(after>=0 && after<before)) { Tell(ui,Notice::Funds); return; }
+    auto balance=Real(after);
+    SetVar(player,coins,&balance);
+    if (Read(player,coins)!=after) { Tell(ui,Notice::Failed); return; }
+    RValue x=Real(span/2+span*(t%side)),y=Real(span/2+span*(t/side)),region=Real(price.region);
+    RValue* args[]={&x,&y,&region};
+    RValue out{};
+    At<ScriptFn>(spawnLand)(seller,seller,&out,3,args);
+    Free(&out);
+    // Both scripts can trigger other events. Never read a destroyed player,
+    // refund into a different world, or pass a retired sign back to the game.
+    const auto stillHere=[&]() {
+        if (FindInstance(player)==first && World(first)) return true;
+        Log("couch: world or host changed during purchase of tile %d",t);
+        Reset();
+        return false;
+    };
+    if (!stillHere()) return;
+    if (!Check(first,hasIsland,t)) {
+        // Undo only this debit. A spawn hook may have changed the wallet too.
+        if (FindInstance(player)==first && Read(player,coins)==after) {
+            auto restore=Real(before);
+            SetVar(player,coins,&restore);
+        }
+        ui.money=FindInstance(player)==first ? Read(player,coins) : -1;
+        Tell(ui,Notice::Failed);
+        Log("couch: land ownership not confirmed at tile %d, wallet %.2f",t,ui.money);
+        return;
+    }
+    UpdateFeat(first);
+    if (!stillHere()) return;
+    auto* context=FindInstance(id);
+    if (context!=seller || GetBuiltinReal(context,va::YYVar_object_index)!=sign || Tile(context,true)!=t)
+        context=first;
+    RValue saved{};
+    At<ScriptFn>(va::Script_SaveGame)(context,context,&saved,0,nullptr);
+    Free(&saved);
+    if (!stillHere()) return;
+    for (auto& panel:panels) if (panel.open) {
+        if (panel.quote.tile>=0) Tell(panel,Notice::Changed);
+        Refresh(first,panel);
+    }
+    prices[t]={};
+    Tell(ui,Notice::Bought);
+    Log("couch: P%d bought land tile %d price %.0f wallet %.2f -> %.2f",owner,t,price.value,before,ui.money);
 }
 std::string Amount(double n) {
     if (!(n>=0)) return "?";
@@ -112,7 +294,7 @@ void Observe(CInstance* first) { if (World(first)) Signs(first,-1); }
 
 bool Open(CInstance* first,int owner) {
     pending=-1;
-    if (!Valid(owner) || !World(first)) return false;
+    if (!Valid(owner) || !World(first) || purchasing) return false;
     Close(owner);
     if (!Check(first,canBuy)) {
         home::Notify(home::Config().dutch?"land niet beschikbaar":"land unavailable",owner);
@@ -121,6 +303,7 @@ bool Open(CInstance* first,int owner) {
     auto& ui=panels[owner-1];
     Refresh(first,ui);
     if (!ui.owned[24]) return false;
+    Offers(first).Get(-1);
     ui.open=true;
     if (ui.players[owner-1]>=0) ui.tile=ui.players[owner-1];
     Log("couch: P%d land preview at %d,%d",owner,ui.tile%side,ui.tile/side);
@@ -135,23 +318,34 @@ bool Resume(CInstance* first,int owner,int tile) {
 }
 
 bool Step(CInstance* first,const couch_input::Pad& pad,int owner) {
-    if (!Active(owner)) return false;
-    if (!World(first) || !pad.connected || (pad.pressed & XINPUT_GAMEPAD_B)) {
+    if (!Active(owner) || purchasing) return false;
+    auto& ui=panels[owner-1];
+    if (!World(first) || !pad.connected) {
         Close(owner);
         return false;
     }
-    auto& ui=panels[owner-1];
+    if (pad.pressed & XINPUT_GAMEPAD_B) {
+        if (ui.quote.tile>=0) Tell(ui,Notice::None);
+        else Close(owner);
+        return false;
+    }
     if (pad.pressed & XINPUT_GAMEPAD_RIGHT_THUMB) {
+        Tell(ui,Notice::None);
         ToggleMarker(owner,ui.tile);
         return false;
     }
     if (pad.pressed & XINPUT_GAMEPAD_Y) {
-        pending=-1;
-        return Check(first,canBuy);
+        Tell(ui,Notice::None);
+        Refresh(first,ui);
+        if (!Check(first,canBuy)) { Tell(ui,Notice::Locked); return false; }
+        pending=Adjacent(ui,ui.tile) ? ui.tile : -1;
+        return true;
     }
     const bool a=(pad.pressed & XINPUT_GAMEPAD_A)!=0;
     if (++ui.ticks%30==0 || a) Refresh(first,ui);
-    if (ui.warning) --ui.warning;
+    if (ui.warning && --ui.warning==0) ui.notice=Notice::None;
+    if (ui.quote.remaining && (--ui.quote.remaining==0 || ui.quote.epoch!=couch_input::FocusEpoch() ||
+        !Adjacent(ui,ui.tile))) Tell(ui,Notice::None);
     const unsigned d=pad.down | pad.pressed;
     int dir=0;
     if (d & XINPUT_GAMEPAD_DPAD_LEFT) dir=-1;
@@ -165,15 +359,16 @@ bool Step(CInstance* first,const couch_input::Pad& pad,int owner) {
         const int t=ui.tile+dir;
         if (t>=0 && t<count && (std::abs(dir)==side || t/side==ui.tile/side)) ui.tile=t;
         ui.repeat=20;
-        ui.warning=0;
+        Tell(ui,Notice::None);
         return false;
     }
     if (ui.repeat) --ui.repeat;
-    if (!a) return false;
-    if (!Adjacent(ui,ui.tile) || !Check(first,canBuy)) { ui.warning=75; return false; }
-    pending=ui.tile;
-    Log("couch: P%d requested land map at %d,%d",owner,pending%side,pending/side);
-    return true;
+    if (a && !dir) {
+        purchasing=true;
+        Review(first,owner,ui);
+        purchasing=false;
+    }
+    return false;
 }
 
 void FocusSign(CInstance* first) {
@@ -187,7 +382,7 @@ void FocusSign(CInstance* first) {
     if (!m || GetBuiltinReal(m,va::YYVar_object_index)!=menu ||
         !Check(first,canBuy) || Check(first,hasIsland,t)) return;
     // The game's initial cursor is over the central island. Its selectedLand
-    // can still be noone. Never generate a confirmation button or call SpawnLand.
+    // can still be noone. Full map focus never confirms a purchase.
     const auto valid=[](double n) {
         return n>=span/2 && n<span*side && std::fmod(n-span/2,span)==0;
     };
@@ -201,7 +396,7 @@ void FocusSign(CInstance* first) {
 
 void Draw(int owner,bool bottom) {
     if (!Active(owner)) return;
-    const auto& ui=panels[owner-1];
+    auto& ui=panels[owner-1];
     const auto& cfg=home::Config();
     const bool nl=cfg.dutch!=0;
     const double w=gui::GuiWidth(),h=gui::GuiHeight();
@@ -219,9 +414,10 @@ void Draw(int owner,bool bottom) {
     };
     gui::Box9(1266,5,{x,y,x+432*s,y+414*s},8,1.5*s);
     text(18,27,std::string(owner==1?"p1 ":"p2 ")+(nl?"land kopen":"buy land"),1.,accent);
-    text(414,27,nl?"b terug":"b back",.8,white,gui::kAlignRight);
+    const bool review=ui.quote.tile==ui.tile;
+    text(414,27,review?(nl?"b annuleren":"b cancel"):(nl?"b terug":"b back"),.8,white,gui::kAlignRight);
     box(10,49,412,36,gui::Rgb(37,34,48));
-    text(18,67,nl?"munten":"coins",.8,soft);
+    text(18,67,nl?"gedeelde munten":"shared coins",.8,soft);
     text(414,67,Amount(ui.money),.9,gold,gui::kAlignRight);
     for (int i=0;i<count;++i) {
         const int left=20+34*(i%side),top=102+34*(i/side);
@@ -253,21 +449,39 @@ void Draw(int owner,bool bottom) {
     text(344,219,"p2",.85,home::Color(cfg.color2));
     box(271,241,140,2,gui::Rgb(46,66,92));
     const bool offer=Adjacent(ui,ui.tile);
-    const double price=prices[ui.tile].value;
+    const double price=review ? ui.quote.price.value : prices[ui.tile].value;
     if (offer && price>=0) {
-        text(271,270,nl?"laatste prijs":"last price",.69,soft);
+        text(271,270,review?(nl?"prijs":"cost"):(nl?"laatste prijs":"last price"),.69,soft);
         text(271,305,Amount(price),.84,ui.money>=0 && ui.money<price?red:gold);
     } else if (offer) {
-        text(271,270,nl?"prijs op":"price on",.77,gold);
-        text(271,301,nl?"de kaart":"full map",.77,gold);
+        text(271,270,nl?"a voor":"a to check",.73,gold);
+        text(271,301,nl?"prijs":"price",.73,gold);
     } else {
         const bool mine=ui.owned[ui.tile];
         text(271,287,mine?(nl?"in bezit":"owned"):(nl?"te ver":"distant"),.76,ui.warning?red:soft);
     }
     box(0,355,432,59,gui::Rgb(26,42,63));
-    text(18,372,nl?"a bekijk":"a review",.82,offer?accent:ui.warning?red:soft);
+    const std::string square={char('a'+ui.tile%side),char('1'+ui.tile/side)};
+    text(18,372,(review?(nl?"a koop ":"a buy "):(nl?"a bekijk ":"a review "))+square,.82,
+         offer?accent:ui.warning?red:soft);
     text(414,372,nl?"y hele kaart":"y full map",.8,white,gui::kAlignRight);
-    text(18,398,Marker(owner)==ui.tile?"r3 clear":"r3 mark",.72,accent);
-    text(414,398,nl?"kaart pauzeert beiden":"full map pauses both",.67,soft,gui::kAlignRight);
+    const char* message=nullptr;
+    switch (ui.notice) {
+    case Notice::Locked: message=nl?"land niet beschikbaar":"land unavailable"; break;
+    case Notice::Funds: message=nl?"te weinig munten":"not enough coins"; break;
+    case Notice::Changed: message=nl?"prijs of kaart gewijzigd":"price or map changed"; break;
+    case Notice::Fallback: message=nl?"koop via y":"use y to buy"; break;
+    case Notice::Bought: message=nl?"land gekocht":"land purchased"; break;
+    case Notice::Failed: message=nl?"koop mislukt":"purchase failed"; break;
+    default: break;
+    }
+    if (message) text(18,398,message,.66,ui.notice==Notice::Bought?gold:red);
+    else if (review) {
+        if (ui.money<price) text(18,398,nl?"te weinig munten":"not enough coins",.68,red);
+        else text(18,398,(nl?"over ":"left ")+Amount(ui.money-price),.72,gold);
+    } else text(18,398,Marker(owner)==ui.tile?"r3 clear":"r3 mark",.72,accent);
+    text(414,398,nl?"y pauzeert beiden":"y pauses both",.67,soft,gui::kAlignRight);
+    // Never charge for a quote that failed to reach this player's screen.
+    if (review && offer && s>0) ui.quote.shown=true;
 }
 } // namespace coop::couch_land

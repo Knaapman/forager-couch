@@ -35,6 +35,7 @@ struct Lens {
 };
 struct Layout {
     bool active=false;
+    int room=-1;
     double mainCamera=-1;
     Lens lens[2]{};
     int mode=1;
@@ -48,7 +49,7 @@ struct Layout {
 Layout layout;
 void Markers(double w,double h) {
     const auto& c=home::Config();
-    if(!c.hud || !layout.active || !layout.initialized || !Active() ||
+    if(!c.hud || !layout.active || !layout.initialized || layout.room!=kRoomGame || !Active() ||
        home::SettingsOpen() || couch_input::SharedMenu() || w<120 || h<120) return;
     const int mode=layout.mode;
     const double s=(std::min)({w/1120.,h/650.,1.45});
@@ -128,7 +129,8 @@ void Restore(CInstance* p) {
     // A native screen can exchange camera 0 without exchanging the two
     // borrowed ports. Release each only if it still has our camera.
     const double current=CallReal(p,"view_get_camera",{0});
-    if(current==layout.mainCamera || GetBuiltinReal(p,va::YYVar_room)==kRoomGame) {
+    const int room=int(GetBuiltinReal(p,va::YYVar_room));
+    if(current==layout.mainCamera || room==kRoomGame || room==layout.room) {
         CallReal(p,"view_set_visible",{0,1});
         for(int i=0;i<2;++i) {
             double n=i+1.;
@@ -164,6 +166,7 @@ bool Acquire(CInstance* p) {
         c.ph=CallReal(p,"view_get_hport",{n});
     }
     if(layout.lens[0].id==layout.lens[1].id) return false;
+    layout.room=int(GetBuiltinReal(p,va::YYVar_room));
     layout.active=true;
     return true;
 }
@@ -188,7 +191,7 @@ void Bound(int slot,double edge,bool low) {
     }
 }
 void Expand() {
-    if(layout.initialized) {
+    if(layout.initialized && layout.room==kRoomGame) {
         Bound(slot::cameraLeft,layout.l,true);
         Bound(slot::cameraRight,layout.r,false);
         Bound(slot::cameraTop,layout.t,true);
@@ -221,19 +224,28 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
     original(self,other);
     layout.checkCull=true;
     if(!ready && !layout.active) return;
-    if(layout.active && !Matches(self)) Restore(self);
-    if(GetBuiltinReal(self,va::YYVar_room)!=kRoomGame) {party={};ready=false;Restore(self);return;}
+    const int roomId=int(GetBuiltinReal(self,va::YYVar_room));
+    if(layout.active && (layout.room!=roomId || !Matches(self))) Restore(self);
+    // Keep the original camera as the movement tether in dungeons and
+    // interiors. Borrow only unused views while a pack covers the actors.
+    // No spare pair, no replacement view. Never widen indoor cull bounds.
+    const bool indoor=roomId!=kRoomGame;
+    if(indoor && (!IsPartyRoom(roomId) || !ready || !Active() || home::SettingsOpen() ||
+        couch_input::SharedMenu() || !(couch_items::BagOpen(1) || couch_items::BagOpen(2)) ||
+        CallReal(self,"view_get_surface_id",{0})>=0)) {
+        party={};ready=false;Restore(self);return;
+    }
     if(!ready) {Restore(self);return;}
     ready=false;
     CInstance* players[]={FindInstance(host),FindInstance(guest)};
     if(!players[0] || !players[1]) {party={};Restore(self); return;}
     if(retryIn>0) {--retryIn;return;}
-    if(!layout.active && !Acquire(self)) {LostCamera();return;}
+    if(!layout.active && !Acquire(self)) {if(!indoor) LostCamera();return;}
     // Keep view 0 intact so the game still owns its zoom and normal UI.
     const double width=CallReal(self,"view_get_wport",{0});
     const double height=CallReal(self,"view_get_hport",{0});
     const double viewH=CallReal(self,"camera_get_view_height",{layout.mainCamera});
-    if(!(width>=120 && width<=65536 && height>=120 && height<=65536 && viewH>=60 && viewH<=10000)) {Restore(self);LostCamera();return;}
+    if(!(width>=120 && width<=65536 && height>=120 && height<=65536 && viewH>=60 && viewH<=10000)) {Restore(self);if(!indoor) LostCamera();return;}
     if(!layout.initialized) Log("split: reserved cameras %.0f %.0f",layout.lens[0].id,layout.lens[1].id);
     unavailable=false;
     failures=0;
@@ -260,7 +272,7 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
     }
     party={true,(std::min)(x[0],x[1])-24,(std::max)(x[0],x[1])+24,
                 (std::min)(y[0],y[1])-32,(std::max)(y[0],y[1])+32};
-    const auto& cfg=home::Config();
+    const int requested=indoor?0:home::Config().view;
     const double dx=std::abs(x[0]-x[1]),dy=std::abs(y[0]-y[1]);
     const double scale=(std::max)((dx+98)/baseW,(dy+132)/baseH);
     // Hysteresis avoids repeatedly splitting at the edge of a shared view.
@@ -276,6 +288,7 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
         guiH=CallReal(self,"display_get_gui_height",{});
         if(!(guiW>=120 && guiW<=65536 && guiH>=120 && guiH<=65536)) guiW=guiH=0;
     }
+    if(indoor && !guiW) {party={};Restore(self);return;}
     // With one (or both) backpacks open, keep nearby players on one
     // island. The midpoint belongs in the exposed part of the screen.
     // Reserve full sprite margins, space below the HUD and above the
@@ -286,14 +299,16 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
     const double gap=1.-coveredL-coveredR;
     const bool single=panel[0]!=panel[1];
     const double spare=single && layout.split ? 10. : 0.;
-    const bool paired=guiW && cfg.view<2 && !home::SettingsOpen() &&
+    const double fit=(std::max)((dx+40.)/(gap*baseW),(dy+40.)/(baseH*.76));
+    const bool paired=guiW && requested<2 && !home::SettingsOpen() &&
         !layout.lens[0].placing && !layout.lens[1].placing &&
+        (indoor ? fit<=(layout.split?1.38:1.5) :
         (!single || distance<=(layout.split?.83:1.)) &&
         dy+40.+spare<baseH*.76 &&
-        dx+40.+spare<gap*baseW;
-    bool split=!paired && (browsing || cfg.view>=2 || (cfg.view==0 && distance>(layout.split ? .76 : 1.)));
+        dx+40.+spare<gap*baseW);
+    bool split=!paired && (browsing || requested>=2 || (requested==0 && distance>(layout.split ? .76 : 1.)));
     // Choose once at separation and retain that axis as long as both views are visible.
-    const bool horizontal=cfg.view==3 || (cfg.view==0 && split &&
+    const bool horizontal=indoor || requested==3 || (requested==0 && split &&
         (layout.mode==1 ? dy>dx && y[1]>y[0] : layout.mode==3)) || (!split && layout.mode==3);
     const double mx=(x[0]+x[1])*.5, my=(y[0]+y[1])*.5;
     if(!layout.initialized) {
@@ -302,10 +317,11 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
         layout.blend=split ? 1 : 0;
     }
     layout.split=split;
-    const double maximum=cfg.view==1 ? 2.2 : 1.45;
+    const double maximum=requested==1 ? 2.2 : 1.45;
     const double target=std::clamp(scale,1.,maximum);
     layout.zoom+=.11*(target-layout.zoom);
     layout.zoom=(std::max)(layout.zoom,(std::min)(maximum,(std::max)((dx+44)/baseW,(dy+64)/baseH)));
+    if(indoor && paired) layout.zoom=(std::max)(layout.zoom,fit);
     layout.cx+=.23*(mx-layout.cx);
     layout.cy+=.23*(my-layout.cy);
     if(std::abs(mx-layout.cx)>16) layout.cx=mx;
@@ -330,7 +346,7 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
     if(mode!=1) layout.menuPan=0;
     else if(paired) {
         const double targetPan=(coveredL-coveredR)*.5;
-        const double room=(gap-(dx+40.)/(baseW*zoom))*.5;
+        const double room=(std::max)(0.,(gap-(dx+40.)/(baseW*zoom))*.5);
         layout.menuPan=std::clamp(layout.menuPan+.26*(targetPan-layout.menuPan),
                                   targetPan-room,targetPan+room);
     } else {
@@ -414,7 +430,8 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
         layout.b=(std::max)(layout.b,top+lens.appliedHeight);
     }
     layout.initialized=true;
-    Expand();
+    if(indoor) party={};
+    else Expand();
     CallReal(self,"view_set_visible",{0,0});
 }
 }

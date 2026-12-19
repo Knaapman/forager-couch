@@ -385,7 +385,7 @@ static void run(const fs::path& root) {
     const auto c = home::LoadConfig();
     CHECK(!c.enabled && c.view == 3 && !c.bags && c.color1 == 5 && c.color2 == 4);
     CHECK(c.friendly && c.difficulty == 2 && !c.progression && !c.hud && c.swap);
-    CHECK(!c.rumble && c.dutch && !c.backups);
+    CHECK(!c.rumble && c.dutch && !c.backups && c.xpPace==2);
     CHECK(state(profiles).size() == 5);
     std::cout << "PASS settings round trip\n";
 
@@ -393,7 +393,7 @@ static void run(const fs::path& root) {
     const auto temp=profiles/"controls.txt.tmp";
     const std::string v1="v1 1 2 1 0 1 0 1 1 1 0\r\n";
     put(controls,v1);
-    CHECK(home::LoadConfig().view==2);
+    CHECK(home::LoadConfig().view==2 && home::LoadConfig().xpPace==2);
     put(temp,"pending");
     notices=0;
     home::SaveSettings();
@@ -401,6 +401,35 @@ static void run(const fs::path& root) {
     CHECK(fs::remove(temp));
     home::SaveSettings();
     CHECK(home::LoadConfig().view==0 && readBytes(controls).find("v2 ")==0);
+    {
+        const auto pace=profiles/"xp-pace.txt";
+        const auto pending=profiles/"xp-pace.txt.tmp";
+        const auto old=readBytes(controls);
+        CHECK(home::Settings{}.xpPace==2 && !fs::exists(pace));
+        for(int step:{0,1,2}) {
+            notices=0;
+            home::Config().xpPace=step;
+            home::SaveSettings();
+            CHECK(!notices && home::LoadConfig().xpPace==step);
+            CHECK(readBytes(controls)==old);
+        }
+        home::Config().xpPace=1;
+        put(pending,"pending");
+        notices=0;
+        home::SaveSettings();
+        CHECK(notices==1 && readBytes(pending)=="pending" && home::LoadConfig().xpPace==2);
+        CHECK(fs::remove(pending));
+        for(const auto* bad:{"v1 -1","v1 3","v1 1 trailing","v1 1.5","v2 0",""}) {
+            put(pace,bad);
+            notices=0;
+            home::SaveSettings();
+            CHECK(notices==1 && readBytes(pace)==bad && readBytes(controls)==old);
+            CHECK(home::LoadConfig().xpPace==2);
+        }
+        CHECK(fs::remove(pace));
+        home::Config().xpPace=2;
+        std::cout << "PASS XP pace defaults, three persisted rates, rollback-compatible v2 controls and preserved invalid files\n";
+    }
     for (const auto& bad : {v1+"unknown",std::string("v3 newer"),std::string()}) {
         put(controls,bad);
         const auto before=state(profiles);

@@ -26,16 +26,18 @@ unsigned hint = 0;
 int focusId = kNoOne;
 std::string focusText;
 int interactionDelay = 0;
-enum class Interaction { Station, Talk, Treasure, Puzzle, Bell };
+enum class Interaction { Station, Talk, Treasure, Puzzle, Bell, Bookcase, Wardrobe, Museum };
 Interaction focusKind=Interaction::Station;
 struct Offer {
-    int id=-1,object=-1,item=-1,amount=0;
+    int id=-1,object=-1,item=-1,amount=0,room=-1,bundle=-1;
+    double x=0,y=0;
     ULONGLONG end=0;
     unsigned epoch=0;
     bool shown=false;
     std::string text;
     bool operator==(const Offer& o) const {
-        return id==o.id && object==o.object && item==o.item && amount==o.amount;
+        return id==o.id && object==o.object && item==o.item && amount==o.amount &&
+               room==o.room && bundle==o.bundle && x==o.x && y==o.y;
     }
 };
 Offer pendingUse;
@@ -243,6 +245,8 @@ CInstance* QuickStation(CInstance* p,const couch_input::Pad& pad) {
         const double dx=GetBuiltinReal(candidate,va::YYVar_x)-x;
         const double dy=GetBuiltinReal(candidate,va::YYVar_y)-y;
         if(aimed && ax*dx+ay*dy < -4) return;
+        const auto solid=CallReal(p,"collision_line",{x,y-2,x+dx,y+dy,271,1,1});
+        if(!std::isfinite(solid) || (solid>0 && solid!=id)) return;
         const double d=std::hypot(dx-23*ax,dy-23*ay);
         if(d<score) { best=candidate;score=d; }
     };
@@ -272,13 +276,49 @@ const char* Piece(int object) {
     default:return nullptr;
     }
 }
-// Only route the interactions whose User 1 event is documented in the
-// upstream mod. No portals, frozen chests or scripted room changes here.
+// Upstream interior_plans.inc identifies these objects. Use their native
+// Other_11 interactions only in the matching rooms, never the doors, walls,
+// display shelves or a generic socket. Museum donations stay in objSocketMenu.
+constexpr int kBookcase=186,kWardrobe=166,kBundle=172,kArchaeologist=53,kExit=276;
+// objMuseumBundle Step_0 assigns y = Wave(ystart, ystart - 4, ...).
+// Use the original pedestal for distance, collision and both confirmations.
+constexpr uint32_t kYStart=0x01AD8BA8; // upstream dungeons.cpp, kYYVarYstart
+constexpr double kDisplayReach=44, kDisplayWave=4.01;
+bool InteriorTarget(int room,int parent) {
+    if(room==22) return parent==kBookcase || parent==151;
+    if(room==23) return parent==kWardrobe;
+    if(room==24) return parent==kBundle || parent==47 || parent==150;
+    return false;
+}
+int BundleNumber(CInstance* target,bool reward) {
+    // progress.cpp: eight columns, indexed by bundle.number. A reward
+    // chest carries completeBundle instead (chests.cpp).
+    RValue v{};
+    const double n=GetVar(Id(target),reward?0x129:0x6AF,&v) && IsNumber(v) ? ToReal(v) : -1;
+    Free(&v);
+    return n>=0 && n<8 && std::floor(n)==n ? int(n) : -1;
+}
+// Museum displays have separate parSolid pedestals around the bundle's
+// centre. Check the visible edge of this display, then accept only a solid
+// contained in that same 64-pixel footprint. Never ignore a room wall.
+bool DisplayBase(CInstance* actor,double hit,double x,double y,double tx,double ty) {
+    if(!(hit>0 && hit<2147483647 && hit==std::floor(hit))) return false;
+    auto* base=FindInstance(int(hit));
+    if(!base || IsDeactivated(base) || GetBuiltinReal(base,va::YYVar_object_index)!=271) return false;
+    const double l=GetBuiltinReal(base,va::YYVar_bbox_left),r=GetBuiltinReal(base,va::YYVar_bbox_right);
+    const double t=GetBuiltinReal(base,va::YYVar_bbox_top),b=GetBuiltinReal(base,va::YYVar_bbox_bottom);
+    if(!(l>=tx-33 && l<=r && r<=tx+33 && t>=ty-33 && t<=b && b<=ty+33)) return false;
+    const double edgeX=std::clamp(x,tx-34,tx+34),edgeY=std::clamp(y,ty-34,ty+34);
+    if(x==edgeX && y==edgeY) return true;
+    return CallReal(actor,"collision_line",{x,y,edgeX,edgeY,271,1,1})<=0;
+}
+// No portals, frozen chests or scripted room changes here.
 // P2 needs to be in reach and have a clear line. Aiming wins in crowded areas.
 CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
-    const double room=GetBuiltinReal(actor,va::YYVar_room);
+    const int room=int(GetBuiltinReal(actor,va::YYVar_room));
     const bool outside=room==kRoomGame;
-    if(!outside && !(room>=14 && room<=21)) return nullptr;
+    const bool inside=couch::IsInterior(room);
+    if(!couch::IsPartyRoom(room)) return nullptr;
     const double mag=std::hypot(pad.rx,pad.ry);
     const double ax=mag>.25?pad.rx/mag:0.,ay=mag>.25?pad.ry/mag:0.;
     const double x=GetBuiltinReal(actor,va::YYVar_x), y=GetBuiltinReal(actor,va::YYVar_y);
@@ -286,17 +326,27 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
     double score=1e6;
     Interaction kind=Interaction::Station;
     std::string label;
-    for(int parent : {obj::parStructure,47,150,151,152,164,180,181,182,190,191,193,200,205,207}) {
+    for(int parent : {obj::parStructure,47,150,151,152,164,180,181,182,190,191,193,200,205,207,
+                      kBookcase,kWardrobe,kBundle}) {
         const bool station=parent==obj::parStructure;
-        if(!outside && (station || parent==47)) continue;
-        const double reach=station?38.:26.;
+        const bool furnishing=parent==kBookcase || parent==kWardrobe || parent==kBundle;
+        if(inside) {
+            if(!InteriorTarget(room,parent)) continue;
+        } else if(furnishing || (!outside && (station || parent==47))) continue;
+        const double reach=parent==kBundle?kDisplayReach+kDisplayWave:station?38.:26.;
         auto* candidate=Nearby(actor,parent,reach,20*ax,20*ay);
         if(!candidate && mag>.25) candidate=Nearby(actor,parent,reach);
         if(!candidate) continue;
         const int id=Id(candidate);
         const int object=int(GetBuiltinReal(candidate,va::YYVar_object_index));
         if(id<=0 || object<0) continue;
-        const double tx=GetBuiltinReal(candidate,va::YYVar_x),ty=GetBuiltinReal(candidate,va::YYVar_y);
+        const double tx=GetBuiltinReal(candidate,va::YYVar_x);
+        double ty=GetBuiltinReal(candidate,va::YYVar_y);
+        if(parent==kBundle) {
+            const double anchor=GetBuiltinReal(candidate,kYStart);
+            if(!(std::abs(ty-anchor)<=kDisplayWave && std::hypot(tx-x,anchor-y)<=kDisplayReach)) continue;
+            ty=anchor;
+        }
         if((tx-x)*ax+(ty-y)*ay < -4) continue;
         const double distance=std::hypot(tx-x-20*ax,ty-y-20*ay);
         if(distance>=score) continue;
@@ -306,10 +356,25 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
             title=(id==focusId && focusKind==Interaction::Station)?focusText:Station(candidate);
             if(title.empty()) continue;
         } else if(parent==47) {
+            if(inside && object!=kArchaeologist) continue;
             if(object!=47 && CallReal(actor,"object_is_ancestor",{double(object),47})!=1) continue;
-            if(!ReadFlag(candidate,0x8CA,true)) continue;
-            title="talk";
+            if(!ReadFlag(candidate,0x8CA,!inside)) continue;
+            title=inside?"archaeologist":"talk";
             type=Interaction::Talk;
+        } else if(furnishing) {
+            if(object!=parent || !ReadFlag(candidate,0x8CA)) continue;
+            if(object==kBundle) {
+                const int number=BundleNumber(candidate,false);
+                if(number<0) continue;
+                title="museum bundle "+std::to_string(number+1);
+                type=Interaction::Museum;
+            } else if(object==kWardrobe) {
+                title="p1 wardrobe";
+                type=Interaction::Wardrobe;
+            } else {
+                title="bookcase";
+                type=Interaction::Bookcase;
+            }
         } else if(auto* action=Piece(parent)) {
             if(object!=parent) continue;
             if((object==180 || object==181 || object==182) && !ReadFlag(candidate,0x8CA)) continue;
@@ -318,12 +383,15 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
             title=action;
         } else {
             if(object!=parent || !ReadFlag(candidate,0x8CA) || !ReadFlag(candidate,0x54D)) continue;
-            title="treasure chest";
+            if(room==24 && BundleNumber(candidate,true)<0) continue;
+            title=room==24?"museum reward":"treasure chest";
             type=Interaction::Treasure;
         }
         const auto solid=CallReal(actor,"collision_line",{x,y-2,tx,ty,271,1,1});
-        if(!std::isfinite(solid) || (solid>0 && solid!=id)) continue;
+        if(!std::isfinite(solid) || (solid>0 && solid!=id &&
+           (type!=Interaction::Museum || !DisplayBase(actor,solid,x,y-2,tx,ty)))) continue;
         if(!outside && CallReal(actor,"collision_line",{x,y-2,tx,ty,195,1,1})>0) continue;
+        if(inside && CallReal(actor,"collision_line",{x,y-2,tx,ty,kExit,1,1})>0) continue;
         label=title;
         kind=type;
         best=candidate;
@@ -339,8 +407,19 @@ bool ConfirmEvent(CInstance* first,CInstance* target) {
     Offer now;
     now.id=Id(target);
     now.object=int(GetBuiltinReal(target,va::YYVar_object_index));
+    now.room=int(GetBuiltinReal(first,va::YYVar_room));
+    now.x=GetBuiltinReal(target,va::YYVar_x);
+    now.y=GetBuiltinReal(target,focusKind==Interaction::Museum?kYStart:va::YYVar_y);
     std::string message="a again to talk";
-    if(focusKind==Interaction::Talk) {
+    if(focusKind==Interaction::Museum) {
+        now.bundle=BundleNumber(target,false);
+        if(now.room!=24 || now.bundle<0) {pendingUse={};return false;}
+        message="a again   open bundle "+std::to_string(now.bundle+1);
+    } else if(focusKind==Interaction::Wardrobe) {
+        message="a again   p1 wardrobe";
+    } else if(focusKind==Interaction::Bookcase) {
+        message="a again   read bookcase";
+    } else if(focusKind==Interaction::Talk) {
         // The request browser intentionally skips some NPCs. Never mistake
         // a missing browser row for a free interaction.
         RValue row{},length{};
@@ -363,6 +442,11 @@ bool ConfirmEvent(CInstance* first,CInstance* target) {
         if(now.item>=0) message="a again   request "+std::to_string(now.amount)+" "+Label(first,now.item);
     } else {
         message="a again to open chest";
+        if(now.room==24) {
+            now.bundle=BundleNumber(target,true);
+            if(now.bundle<0) {pendingUse={};return false;}
+            message="a again   museum reward";
+        }
         if(now.object==150 && GetBuiltinReal(target,va::YYVar_sprite_index)!=1090) {
             now.item=110;
             now.amount=1;
@@ -630,11 +714,8 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
         return true;
     }
     if (couch_craft::Active()) {
-        std::map<int,int> before;
-        if(home::Config().bags && (pad.pressed & XINPUT_GAMEPAD_A)) Backpack(first,before);
         const bool requested=couch_craft::Step(first,second,pad);
         if(FindInstance(hostId)!=first) return true;
-        if(!before.empty()) ReconcileSpend(first,before);
         if (Menu(first)) HandOff(true,true);
         else if(requested) dialogueWait=8;
         return true;
@@ -691,7 +772,13 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
             return true;
         }
         if (CInstance* structure = Focus(second,pad)) {
-            const bool confirmation=focusKind==Interaction::Treasure || focusKind==Interaction::Talk;
+            const bool interior=couch::IsInterior(int(GetBuiltinReal(second,va::YYVar_room)));
+            if(interior && (pad.pressed!=XINPUT_GAMEPAD_A || (pad.down & ~unsigned(XINPUT_GAMEPAD_A)) ||
+               GetBuiltinReal(first,va::YYVar_room)!=GetBuiltinReal(second,va::YYVar_room))) {
+                pendingUse={};
+                return true;
+            }
+            const bool confirmation=interior || focusKind==Interaction::Treasure || focusKind==Interaction::Talk;
             if(confirmation) {
                 if(!ConfirmEvent(first,structure)) return true;
             } else if (!Ready(structure)) return true;
