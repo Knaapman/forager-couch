@@ -1,0 +1,213 @@
+param([switch]$Uninstall, [switch]$Rollback)
+$ErrorActionPreference = 'Stop'
+
+function Get-CouchHashes {
+    @{
+        Previous = '26C18B7CF5DA85C5D84C6BA6288D1F7C539C19D6235BD2FF4680438D9CDC43A0'
+        Exe = 'AD2B90F164320F646C340B0BE60AF966851DFDC74DCE366580F3DCD531853AE6'
+        Data = '0F5CCBFBBD80DD7EB5F1C4FDE676C4C1F8F1DC77E24BCCE9086D8EC2B38144E8'
+    }
+}
+function Assert-CouchClosed {
+    if(Get-Process -Name Forager -ErrorAction SilentlyContinue) {
+        throw 'Close Forager and try again.'
+    }
+}
+function Find-CouchGame([string]$SteamRoot) {
+    if(!$SteamRoot) { throw 'Steam installation not found.' }
+    $libraries = @($SteamRoot)
+    $folders = Join-Path $SteamRoot 'steamapps\libraryfolders.vdf'
+    if(Test-Path -LiteralPath $folders) {
+        foreach($line in Get-Content -LiteralPath $folders) {
+            if($line -match '"path"\s+"([^"]+)"') { $libraries += $Matches[1].Replace('\\','\') }
+        }
+    }
+    $games = @{}
+    foreach($library in $libraries) {
+        $manifest = Join-Path $library 'steamapps\appmanifest_751780.acf'
+        if(!(Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
+        $acf = Get-Content -LiteralPath $manifest -Raw
+        $folder = Join-Path $library 'steamapps\common\Forager'
+        if($acf -match '"appid"\s+"751780"' -and $acf -match '"installdir"\s+"Forager"' -and
+           (Test-Path -LiteralPath (Join-Path $folder 'Forager.exe') -PathType Leaf)) {
+            $games[(Resolve-Path -LiteralPath $folder).ProviderPath] = $acf
+        }
+    }
+    if(!$games.Count) { throw 'Steam Forager installation not found.' }
+    if($games.Count -gt 1) { throw 'More than one Steam Forager installation found. No files changed.' }
+    $game = @($games.Keys)[0]
+    @{ Path = $game; Manifest = $games[$game] }
+}
+function Get-CouchDigest([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force
+    if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Expected a regular file. Left untouched at $Path"
+    }
+    $stream = [IO.File]::OpenRead($Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+    finally { $stream.Dispose(); $sha.Dispose() }
+}
+function Get-CouchExisting([string]$Path) {
+    if(Test-Path -LiteralPath $Path) { return Get-CouchDigest $Path }
+    return ''
+}
+function Get-CouchRelease([string]$Package) {
+    $digest = Get-CouchDigest $Package
+    if($digest -ne ([IO.File]::ReadAllText("$Package.sha256")).Trim()) {
+        throw 'Package checksum mismatch. Extract the mod again.'
+    }
+    # Match the packager's lab markers in both ASCII and UTF-16LE. Read
+    # bytes only. No module is loaded or run by the deployment scripts.
+    $bytes = [IO.File]::ReadAllBytes($Package)
+    $strings = [Text.Encoding]::ASCII.GetString($bytes).Replace([string][char]0,'')
+    foreach($tag in 'COOP_DEBUG_PORT','ForagerCouchInput','LabProfiles') {
+        if($strings.Contains($tag)) { throw 'Test DLL detected. Install only the normal release.' }
+    }
+    if(!$strings.Contains('couch hooks %s') -or !$strings.Contains('GetFileVersionInfoByHandle')) {
+        throw 'Package does not contain the Forager Couch release DLL.'
+    }
+    $digest
+}
+function New-CouchTemporaryName([string]$Target) {
+    Join-Path ([IO.Path]::GetDirectoryName($Target)) ('.forager-couch-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+}
+function Clear-CouchTemporary([string]$Path, [string]$Hash) {
+    if(!$Path -or !$Hash) { return }
+    try {
+        if((Get-CouchExisting $Path) -eq $Hash) { Remove-Item -LiteralPath $Path }
+    } catch { Write-Warning "Could not clean up temporary file $Path" }
+}
+
+# Each staged file is on the target volume. Moves never replace a file.
+# Park the old copy until the new bytes and the receipt are verified.
+function Publish-CouchFile([string]$Target, [string]$Was, [string]$Stage, [string]$Want, [scriptblock]$After) {
+    if((Get-CouchExisting $Target) -ne $Was) { throw "File changed during deployment. Left untouched at $Target" }
+    $parked = New-CouchTemporaryName $Target
+    $moved = $false
+    $placed = $false
+    try {
+        if($Was -ne $Want) {
+            if($Was) {
+                [IO.File]::Move($Target,$parked)
+                $moved = $true
+                if((Get-CouchDigest $parked) -ne $Was) { throw "File changed during deployment at $Target" }
+            }
+            if($Want) {
+                [IO.File]::Move($Stage,$Target)
+                $placed = $true
+            }
+            if((Get-CouchExisting $Target) -ne $Want) { throw "Verification failed at $Target" }
+        }
+        if($After) { & $After }
+    } catch {
+        $reason = $_.Exception.Message
+        try {
+            if($placed -and (Get-CouchExisting $Target) -eq $Want) { [IO.File]::Move($Target,$Stage) }
+            if($moved) { [IO.File]::Move($parked,$Target) }
+        } catch {
+            throw "$reason Recovery was blocked. Check $Target and $parked before retrying."
+        }
+        throw $reason
+    }
+    if($moved) { Clear-CouchTemporary $parked $Was }
+}
+function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Bridge,
+                                [ValidateSet('Install','Uninstall','Rollback')][string]$Action) {
+    Assert-CouchClosed
+    $hashes = Get-CouchHashes
+    $found = Find-CouchGame $SteamRoot
+    $game = $found.Path
+    $file = Join-Path $game 'version.dll'
+    $package = Join-Path $Root 'native\build\version.dll'
+    $backup = Join-Path $Root 'Forager-Couch-0.6.0.rollback'
+    $receipt = Join-Path $Root 'installed.sha256'
+    $old = Get-CouchExisting $file
+    $removing = $Action -eq 'Uninstall'
+    if($removing -and !$old) { Write-Host 'Local co-op is already removed.'; return }
+    # Removal still works after a Steam update or a new Workshop subscription.
+    if(!$removing) {
+        if($found.Manifest -notmatch '"buildid"\s+"6160665"' -or
+           (Get-CouchDigest (Join-Path $game 'Forager.exe')) -ne $hashes.Exe -or
+           (Get-CouchDigest (Join-Path $game 'data.win')) -ne $hashes.Data) {
+            throw 'This mod requires the original Steam Forager 4.1.9 build 6160665.'
+        }
+        if(Test-Path -LiteralPath $Bridge) { throw 'Possible Workshop bridge conflict. No files changed.' }
+    }
+    $release = Get-CouchRelease $package
+    # A receipt is useful bookkeeping, never authority to replace another mod.
+    if($old -and $old -notin @($release,$hashes.Previous)) {
+        throw "Unrecognised version.dll at $file. Left untouched. Use its original uninstaller first."
+    }
+    $receiptBefore = Get-CouchExisting $receipt
+    if($receiptBefore -and ([IO.File]::ReadAllText($receipt)).Trim() -notin @($release,$hashes.Previous)) {
+        throw "Unknown installation receipt at $receipt. Extract this release to a fresh folder."
+    }
+    $source = $package
+    $desired = $release
+    if($removing) {
+        $desired = ''
+    } elseif($Action -eq 'Rollback') {
+        $desired = $hashes.Previous
+        $source = $backup
+        if($old -ne $desired -and (Get-CouchExisting $backup) -ne $desired) {
+            throw 'A verified 0.6.0 backup was not found. Run Rollback.cmd from the folder used to upgrade.'
+        }
+    } elseif($old -eq $hashes.Previous -and $old -ne $desired) {
+        if(!(Test-Path -LiteralPath $backup)) {
+            $copy = New-CouchTemporaryName $backup
+            try {
+                [IO.File]::Copy($file,$copy,$false)
+                if((Get-CouchDigest $copy) -ne $old) { throw 'Could not verify the old mod backup.' }
+                [IO.File]::Move($copy,$backup)
+            } finally { Clear-CouchTemporary $copy $old }
+        }
+        if((Get-CouchDigest $backup) -ne $old) { throw "Unexpected backup at $backup. Left untouched." }
+    }
+
+    $payload = New-CouchTemporaryName $file
+    $record = New-CouchTemporaryName $receipt
+    $receiptAfter = ''
+    try {
+        if($desired) {
+            if($desired -ne $old) {
+                [IO.File]::Copy($source,$payload,$false)
+                if((Get-CouchDigest $payload) -ne $desired) { throw 'Staged copy failed verification.' }
+            }
+            $stream = [IO.File]::Open($record,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
+            try {
+                $ascii = [Text.Encoding]::ASCII.GetBytes($desired + [Environment]::NewLine)
+                $stream.Write($ascii,0,$ascii.Length)
+            } finally { $stream.Dispose() }
+            $receiptAfter = Get-CouchDigest $record
+            if(([IO.File]::ReadAllText($record)).Trim() -ne $desired) { throw 'Could not verify the receipt.' }
+        }
+        Assert-CouchClosed
+        Publish-CouchFile $file $old $payload $desired {
+            Publish-CouchFile $receipt $receiptBefore $record $receiptAfter
+        }
+    } finally {
+        Clear-CouchTemporary $payload $desired
+        Clear-CouchTemporary $record $receiptAfter
+    }
+    if($removing) { Write-Host 'Local co-op removed. Saves and backups preserved.' }
+    elseif($Action -eq 'Rollback') { Write-Host 'Forager Couch 0.6.0 restored. Start Forager in Steam.' }
+    elseif($old -eq $desired) { Write-Host 'This release is already installed.' }
+    else {
+        Write-Host "Installed local co-op in $game. Start Forager in Steam."
+        if($old) { Write-Host 'To return to 0.6.0, keep this folder and use Rollback.cmd.' }
+    }
+}
+
+# The offline fixture imports the functions only. Direct invocation always
+# uses Steam discovery and checks the running game before any changes.
+if($MyInvocation.InvocationName -eq '.') { return }
+try {
+    if($Uninstall -and $Rollback) { throw 'Choose either Uninstall or Rollback.' }
+    $action = if($Rollback) { 'Rollback' } elseif($Uninstall) { 'Uninstall' } else { 'Install' }
+    $steam = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -Name SteamPath).SteamPath
+    Invoke-CouchDeployment $PSScriptRoot $steam (Join-Path $env:LOCALAPPDATA 'Forager\catch_error.dll') $action
+} catch {
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    exit 1
+}

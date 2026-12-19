@@ -1,0 +1,421 @@
+// End-to-end offline path: XInput filtering -> gamepad edges -> independent
+// panels -> handoff. No hooked process, game assets, device or Steam required.
+#define COUCH_MENU_INTEGRATION
+#define COUCH_INPUT_SELFTEST
+#include "test.cpp"
+#include "couch_input.cpp"
+#include <vector>
+
+namespace coop::home { void SaveSettings() {} }
+namespace coop::couch { const char* ToolName() { return "pickaxe"; } }
+namespace coop::gui {
+double width=1280,height=720;
+double GuiWidth(){return width;}
+double GuiHeight(){return height;}
+struct Row { double x,y;std::string value; };
+std::vector<Row> rows;
+bool checkMargin=false;
+void Text(double x,double y,const std::string& str,double scale,int,int align) {
+    CHECK(x>=0 && y>=0 && x<=width && y<=height && scale>0);
+    if(checkMargin) {
+        const double half=8.*scale*home::Translate(str).size();
+        CHECK(align==kAlignCenter && x-half>=0 && x+half<=85.*width/1280.);
+        CHECK(y>=85.*(std::min)({width/1280.,height/720.,1.45}) && y<.91*height);
+    }
+    rows.push_back({x,y,str});
+}
+void Fill(const Rect& r,int,double){
+    CHECK(r.x1>=0 && r.y1>=0 && r.x1<=r.x2 && r.y1<=r.y2 && r.x2<=width && r.y2<=height);
+    if(checkMargin) {
+        CHECK(r.x2<=85.*width/1280. && r.y2<.91*height);
+    }
+}
+bool Has(const std::string& msg,bool right=false){
+    for(auto& row:rows) if(row.value==msg && ((row.x>=width*.5)==right)) return true;
+    return false;
+}
+}
+namespace {
+using namespace coop;
+using namespace coop::couch_items;
+using namespace couch_input;
+XINPUT_STATE reports[2]{}, nativeState{};
+int bTaps=0, tabs=0;
+WORD previousButtons=0;
+DWORD WINAPI ReadReport(DWORD i,XINPUT_STATE* out) {
+    if(i>1) return ERROR_DEVICE_NOT_CONNECTED;
+    *out=reports[i];
+    return ERROR_SUCCESS;
+}
+void WriteReport(int i, unsigned b,int x) {
+    auto& r=reports[i];
+    ++r.dwPacketNumber;
+    r.Gamepad={};
+    r.Gamepad.wButtons=WORD(b&~(kLT|kRT));
+    r.Gamepad.bLeftTrigger=(b&kLT)?255:0;
+    r.Gamepad.bRightTrigger=(b&kRT)?255:0;
+    r.Gamepad.sThumbLX=SHORT(x);
+}
+bool Frame(unsigned a=0, unsigned b=0,int dx1=0,int dx2=0,int view=2){
+    WriteReport(0,a,dx1);
+    WriteReport(1,b,dx2);
+    CHECK(GetState(0,&nativeState)==ERROR_SUCCESS);
+    auto buttons=nativeState.Gamepad.wButtons;
+    auto edge=buttons & ~previousButtons;
+    previousButtons=buttons;
+    // The test runner only models Forager's B toggle and tab edges.
+    if(edge & XINPUT_GAMEPAD_B) {fake::menu=!fake::menu;++bTaps;}
+    if(edge & XINPUT_GAMEPAD_RIGHT_SHOULDER) ++tabs;
+    auto pad=Poll(BagOpen(2) || home::SettingsOpen() || NativeUI(fake::host));
+    bool handled=home::Handle(fake::host,pad);
+    if(handled) {
+        if(!home::Testing() && !NativeUI(fake::host)) HostStep(fake::host);
+        else ClosePersonal();
+    } else {
+        HostStep(fake::host);
+        handled=Tick(fake::host,fake::guest,pad);
+    }
+    gui::rows.clear();
+    home::Draw(fake::host,view);
+    return handled;
+}
+}
+int main(){
+    using namespace coop;
+    using namespace coop::couch_items;
+    using namespace couch_input;
+    exeEnd=UINTPTR_MAX;
+    readPad=ReadReport;
+    fake::dispatch=true;
+    yyc::CInstance a,b;
+    fake::host=&a;fake::guest=&b;
+    fake::grid[0]={0,10};fake::grid[1]={1,8};fake::grid[2]={4,4};
+    constexpr unsigned B=8192,A=4096,Y=32768,Up=1,Down=2,Right=8,R3=128;
+    Frame(); Frame();
+    CHECK(!Frame(B,0,0,32000) && BagOpen(1) && !BagOpen(2) && !fake::menu);
+    CHECK(!Frame(0,0,29000,-29000) && !nativeState.Gamepad.sThumbLX && Primary().x>.8);
+    CHECK(Frame(0,Y) && BagOpen(1) && BagOpen(2) && !fake::menu && !bTaps);
+    CHECK(gui::Has("p1 backpack") && gui::Has("p2 backpack",true));
+    Frame();
+    CHECK(Frame(R3,Down) && gui::Has("p1 help") && gui::Has("p2 backpack",true));
+    Frame();Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
+    CHECK(gui::Has("l3   tools   a equip") && gui::Has("p2 backpack",true));
+    Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
+    CHECK(gui::Has("r3   pin for both players"));
+    Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
+    CHECK(gui::Has("x   max or one   a craft"));
+    Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
+    CHECK(gui::Has("lb   1 / 4   rb"));
+    std::puts("PASS private help pages wrap independently without navigating the other pack");
+    CHECK(Frame(A,A) && home::Data().items[1]==8 && home::Data().items[0]==0);
+    Frame();
+    Frame(B,R3);
+    CHECK(!BagOpen(1) && gui::Has("p2 help",true));
+    Frame();
+    CHECK(Frame(0,0,32000,32000) && nativeState.Gamepad.sThumbLX==32000);
+    Frame(0,B);Frame();
+    CHECK(!BagOpen(2) && !bTaps);
+    std::puts("PASS two raw controllers, B and Y private packs, R3 help, independent movement reports and transfers");
+    home::Notify("p1 action",1); home::Notify("p2 action",2);
+    home::Notify("+1 wood",2);
+    Frame();
+    CHECK(gui::Has("p1 action") && gui::Has("p2 action",true));
+    home::Notify("check backup folder",1);home::Notify("ordinary",1);
+    Frame();
+    CHECK(gui::Has("check backup folder") && gui::Has("p2 action",true));
+    std::puts("PASS simultaneous notices and backup warning priority over pickup messages");
+    Frame(Up,Up);Frame();
+    Frame(kLT,kLT); Frame();
+    CHECK(gui::Has("lt  mine") && gui::Has("lt  mine",true));
+    Frame(kRT,kRT);
+    CHECK(Neutral(nativeState.Gamepad) && home::Data().items[0]==5 && home::Data().items[1]==4);
+    Frame(); Frame(kLT,0);
+    CHECK(gui::Has("lt  partner") && gui::Has("lt  mine",true));
+    Frame(); Frame(B,B); Frame();
+    CHECK(!bTaps && !fake::menu);
+    home::Data().items.erase(0);home::Data().items[1]=8;
+    std::puts("PASS independent trigger filters and simultaneous splits through raw controller reports");
+    Frame(Up,Up);Frame();
+    Frame(64,64);Frame();
+    CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true) && !SharedMenu());
+    Frame(Down,Up);Frame();Frame(A,A);Frame();
+    CHECK(fake::selected==1 && home::Data().tool==126 && !fake::menu);
+    Frame(B,B); Frame();
+    CHECK(gui::Has("p1 backpack") && gui::Has("p2 backpack",true));
+    fake::selected=0; home::Data().tool=0;
+    fake::requestCount=1;
+    Frame(64,64);Frame();Frame(Right,Right);Frame();
+    CHECK(gui::Has("p1 requests") && gui::Has("p2 requests",true));
+    CHECK(gui::Has("wood") && gui::Has("wood",true));
+    Frame(A,0);Frame();
+    CHECK(fake::mapTile[0]==4 && fake::mapTile[1]==-1 && !fake::menu);
+    fake::requested=7;
+    Frame(0,A);Frame();
+    CHECK(fake::mapTile[1]==-1 && fake::grid[0].amount==10);
+    fake::spoken=false;
+    Frame(A,A);Frame();
+    CHECK(gui::Has("no nearby requests") && gui::Has("no nearby requests",true));
+    fake::spoken=true; fake::requestCount=0;
+    Frame(B,B);Frame();
+    CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true));
+    Frame(B,B);Frame();
+    CHECK(gui::Has("p1 backpack") && gui::Has("p2 backpack",true));
+    std::puts("PASS two request trackers, hidden quest and changed amount protection, no purchases or debits");
+    std::puts("PASS two physical-format reports open private tools without borrowed controls");
+    Frame(Y,Y);
+    for(int k=0;k<8;++k) Frame(0,0);
+    CHECK(fake::menu && bTaps==1 && !SharedMenu() && !BagOpen(1) && !BagOpen(2));
+    Frame(B);Frame();
+    CHECK(!fake::menu && !BagOpen(1) && bTaps==2);
+    Frame(Right,Right);Frame();
+    CHECK(couch_build::Active(1) && couch_build::Active(2) && !SharedMenu() && !fake::menu);
+    CHECK(gui::Has("p1 build") && gui::Has("p2 build",true));
+    CHECK(gui::Has("7 stone") && gui::Has("7 stone",true));
+    Frame(Down,XINPUT_GAMEPAD_RIGHT_SHOULDER); Frame();
+    CHECK(gui::Has("4 wood") && gui::Has("1 stone") && gui::Has("3 wood",true));
+    CHECK(!tabs && couch_build::Selected(1)==2 && couch_build::Selected(2)==5);
+    fake::stonePrice=9;
+    Frame(Up,XINPUT_GAMEPAD_LEFT_SHOULDER); Frame();
+    CHECK(gui::Has("9 stone") && gui::Has("9 stone",true));
+    Frame(A,A);Frame();
+    CHECK(!fake::cursorCount && !fake::menu && !tabs && !fake::debits);
+    fake::stonePrice=7;
+    for (auto dim : {std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160},{1024,768}}) {
+        gui::width=dim.first; gui::height=dim.second;
+        for (int view : {1,2,3}) {
+            Frame(0,0,0,0,view);
+            CHECK(gui::Has("p1 build") && gui::Has("p2 build",true));
+        }
+    }
+    CHECK(gui::Has("7 stone") && gui::Has("7 stone",true));
+    Frame(R3,R3);Frame();
+    CHECK(gui::Has("r3 untrack") && gui::Has("r3 untrack",true));
+    CHECK(couch_build::Progress(1)=="furnace ready" && couch_build::Progress(2)=="furnace ready");
+    Frame(R3,0); Frame();
+    CHECK(couch_build::Progress(1).empty() && !couch_build::Progress(2).empty());
+    fake::stonePrice=11;
+    for(int i=0;i<31;++i) Frame();
+    CHECK(couch_build::Progress(2)=="furnace   3 stone" && !fake::debits);
+    fake::stonePrice=7;
+    Frame(0,R3);Frame();
+    CHECK(couch_build::Progress(2).empty());
+    std::puts("PASS two build goals, independent clearing, price changes and material shortages");
+    Frame(B,0);Frame();
+    CHECK(!BagOpen(1) && BagOpen(2) && bTaps==2);
+    std::puts("PASS two build panels, material labels, live price change, blocked A and panel bounds");
+    Frame(0,Y);Frame();
+    for(int k=0;k<25;++k) Frame();
+    CHECK(fake::menu && SharedMenu() && tabs==1 && bTaps==3);
+    Frame(0,B);Frame();Frame();
+    CHECK(!fake::menu && !SharedMenu() && bTaps==4);
+    std::puts("PASS P1 native full menu, no repeated B, P2 build handoff and exactly one RB edge");
+    Frame(kLT|A,kLT|A);
+    CHECK(BagOpen(1) && BagOpen(2) && Neutral(nativeState.Gamepad));
+    Frame(); Frame(Down,Down);Frame();Frame(Right,Right);Frame();
+    CHECK(gui::Has("a craft x2") && gui::Has("a craft x2",true));
+    Frame(A,A);Frame();
+    CHECK(fake::job==23 && fake::runs==2 && fake::grid[1].amount==4 && fake::grid[2].amount==2);
+    CHECK(!BagOpen(1) && !BagOpen(2));
+    std::puts("PASS two LT+A openers, simultaneous batch request, one queue and one material debit");
+    Frame(Up,4);Frame();
+    CHECK(home::SettingsOpen() && BagOpen(1));
+    CHECK(gui::Has("p1 backpack") && gui::Has("player 2 controls",true));
+    Frame(0,B);Frame();Frame();Frame(B);Frame();
+    CHECK(!home::SettingsOpen() && !BagOpen(1));
+    CHECK(bTaps==4);
+    std::puts("PASS P2 help leaves P1 menu open and B closes only its owner");
+    Frame(Up,Up);Frame();
+    for(auto dim : {std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160},{1024,768}}){
+        gui::width=dim.first; gui::height=dim.second;
+        for(int view:{1,2,3}){
+            Frame(0,0,0,0,view);
+            CHECK(gui::Has("p1 backpack") && gui::Has("p2 backpack",true));
+            Frame(R3,R3,0,0,view);
+            CHECK(gui::Has("p1 help") && gui::Has("p2 help",true));
+            Frame(0,0,0,0,view);
+            Frame(R3,R3,0,0,view);
+            Frame(0,0,0,0,view);Frame(64,64,0,0,view);
+            CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true));
+            fake::requestCount=1;
+            Frame(Right,Right,0,0,view);
+            CHECK(gui::Has("p1 requests") && gui::Has("p2 requests",true));
+            Frame(B,B,0,0,view);Frame(0,0,0,0,view);Frame(B,B,0,0,view);
+            fake::requestCount=0;
+        }
+    }
+    Frame();Frame(B,B);Frame();
+    CHECK(!BagOpen(1) && !BagOpen(2) && bTaps==4);
+    std::puts("PASS menu text anchors and panel bounds at five sizes and all three view arrangements");
+    for (int i=3;i<8;i++) fake::grid[i]={i+2,1};
+    Frame(Up,Up);Frame();
+    CHECK(gui::Has("1 / 8") && gui::Has("1 / 8",true));
+    fake::grid[8]={10,2};Frame();
+    CHECK(gui::Has("1 / 2") && gui::Has("1 / 2",true));
+    Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
+    CHECK(gui::Has("2 / 2") && gui::Has("1 / 2",true));
+    Frame(0,XINPUT_GAMEPAD_LEFT_SHOULDER);Frame();
+    CHECK(gui::Has("2 / 2") && gui::Has("2 / 2",true));
+    Frame(B,B);Frame();
+    CHECK(!BagOpen(1) && !BagOpen(2) && tabs==1);
+    std::puts("PASS independent grid paging, wrap and item counts at the eight-slot boundary");
+    for (int owner : {1,2}) {
+        const int before=tabs, taps=bTaps, focus=fake::focusCalls;
+        Frame(Right,Right); Frame();
+        CHECK(couch_build::Active(1) && couch_build::Active(2));
+        Frame(owner==1?XINPUT_GAMEPAD_X:0,owner==2?XINPUT_GAMEPAD_X:0);
+        Frame();
+        CHECK(couch_land::Active(owner) && couch_build::Active(owner) && !fake::menu);
+        Frame(owner==1?B:0,owner==2?B:0); Frame();
+        CHECK(!couch_land::Active(owner) && couch_build::Active(owner) && !fake::menu);
+        Frame(owner==1?XINPUT_GAMEPAD_X:0,owner==2?XINPUT_GAMEPAD_X:0); Frame();
+        CHECK(couch_land::Active(owner) && !SharedMenu() && bTaps==taps && tabs==before);
+        Frame(owner==1?A:0,owner==2?A:0);
+        for (int i=0;i<68;++i) {
+            Frame();
+            CHECK(!(nativeState.Gamepad.wButtons & XINPUT_GAMEPAD_A));
+        }
+        CHECK(fake::menu && SharedMenu()==(owner==2) && tabs==before+2 && bTaps==taps+1);
+        CHECK(fake::focusCalls==focus+1);
+        CHECK(!fake::cursorCount && !BagOpen(1) && !BagOpen(2));
+        Frame(owner==1?B:0,owner==2?B:0); Frame(); Frame();
+        CHECK(!fake::menu && !SharedMenu() && bTaps==taps+2);
+    }
+    std::puts("PASS private land X and B, adjacent A requests two native RB edges and sign focus without auto-buy");
+    for (int owner : {1,2}) {
+        const int before=fake::cursorCount;
+        Frame(Right,Right); Frame();
+        Frame(owner==1?Down:0,owner==2?Down:0); Frame();
+        Frame(owner==1?A:0,owner==2?A:0); Frame();
+        CHECK(fake::cursorCount==before+1 && fake::byOwner(owner) && fake::byOwner(owner)->structure==2);
+        CHECK(couch_build::Active(3-owner) && !SharedMenu() && !fake::menu);
+        Frame(owner==1?0:B,owner==2?0:B); Frame();
+        CHECK(!BagOpen(3-owner) && fake::byOwner(owner) && !fake::menu);
+        CHECK(Frame(0,0,32000,32000)==(owner==2));
+        CHECK(nativeState.Gamepad.sThumbLX==(owner==2?32000:0));
+        Frame(owner==1?B:0,owner==2?B:0); Frame();
+        CHECK(!fake::hasPreview() && !fake::placing && !SharedMenu() && bTaps==8);
+    }
+    std::puts("PASS both private cursor owners, partner pack input, movement routing and B cancellation");
+    for (int owner : {1,2}) {
+        Frame(Right,Right); Frame();
+        Frame(Down,XINPUT_GAMEPAD_RIGHT_SHOULDER); Frame();
+        Frame(A,A); Frame();
+        CHECK(fake::byOwner(1) && fake::byOwner(2) && !SharedMenu());
+        CHECK(fake::byOwner(1)->structure==2 && fake::byOwner(2)->structure==5);
+        CHECK(couch_place::Focus(1)!=couch_place::Focus(2));
+        auto* partner=couch_place::Focus(3-owner);
+        Frame(owner==1?B:0,owner==2?B:0); Frame();
+        CHECK(!BagOpen(owner) && couch_place::Focus(3-owner)==partner && !fake::menu);
+        Frame(owner==1?0:B,owner==2?0:B); Frame();
+        CHECK(!fake::hasPreview() && !SharedMenu() && bTaps==8);
+    }
+    std::puts("PASS two raw pad reports start independent forge and bridge previews and cancel in either order");
+    Reset();
+    Frame(B);
+    CHECK(fake::menu && bTaps==9 && !BagOpen(1));
+    std::puts("PASS reset restores unmodified B input");
+    Frame();Frame(B);Frame();Frame();
+    CHECK(!fake::menu && !SharedMenu());
+    for(int owner : {1,2}) {
+        auto turn=[&](unsigned actor=0,unsigned partner=0) {
+            return owner==1?Frame(actor,partner):Frame(partner,actor);
+        };
+        turn(Up,Up);turn();turn(Y);
+        for(int i=0;i<15;++i) turn();
+        CHECK(fake::menu && SharedMenu()==(owner==2));
+        gui::checkMargin=true;
+        turn();
+        CHECK(gui::Has(owner==1?"p2 up":"p1 up") && gui::Has("pack"));
+        CHECK(gui::Has("return")==bool(owner==2));
+        turn(0,Up);turn();
+        CHECK(SideOpen(3-owner) && gui::Has(owner==1?"p2 pack":"p1 pack") && gui::Has("b back"));
+        for(auto dim:{std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160},{1024,768}}){
+            gui::width=dim.first;gui::height=dim.second;
+            turn();
+            CHECK(gui::Has("x give") && gui::Has("rt split") && gui::Has("menu") && gui::Has(owner==1?"p1":"p2"));
+            home::Config().dutch=1;
+            turn();
+            CHECK(gui::Has("x geef") && gui::Has("rt deel"));
+            home::Config().dutch=0;
+        }
+        gui::width=1280;gui::height=720;
+        gui::checkMargin=false;
+        fake::grid[0].amount=44+owner*2;
+        home::Data().items[0]=1;
+        turn(0,kRT);turn();
+        CHECK(home::Data().items[0]==1);
+        turn(0,kRT);turn();
+        CHECK(home::Data().items[0]==22+owner);
+        turn(0,4);turn();
+        CHECK(home::Data().items[0]==22+owner+(owner==1?-1:1) && gui::Has("l/r one"));
+        turn(0,Right);turn();
+        CHECK(home::Data().items[0]==22+owner && fake::menu);
+        turn(0,Right|XINPUT_GAMEPAD_X);turn();
+        CHECK(home::Data().items[0]==22+owner);
+        turn(0,XINPUT_GAMEPAD_X);turn();
+        CHECK(home::Data().items[0]==(owner==1?0:48) && fake::menu);
+        turn(0,B);turn();
+        CHECK(!SideOpen(3-owner) && fake::menu);
+        turn(B);
+        for(int i=0;i<10;++i) turn();
+        CHECK(!fake::menu && !SharedMenu() && BagOpen(3-owner));
+        turn(0,B);turn();
+        CHECK(!BagOpen(3-owner));
+    }
+    std::puts("PASS either waiting controller can manage shares and close its side pack without affecting the native menu");
+    std::puts("PASS one-item transfers in either side pack, conflicting transfer edges ignored");
+    std::puts("PASS both owners' status, pack hints and expanded packs stay left of the native settings panel at five sizes");
+    Frame(Up);Frame();Frame(Y);
+    for(int i=0;i<12;++i) Frame();
+    Frame(0,Up);Frame();
+    CHECK(SideOpen(2));
+    CHECK(Frame(B,kRT) && !fake::menu && !SideOpen(2));
+    Frame(0,kRT);
+    CHECK(!couch_input::previous.down);
+    Frame();
+    std::puts("PASS native close plus guest split button cannot leak a held attack");
+    Frame(Up,Up);Frame();Frame(64,64);Frame();Frame(4,4);Frame();
+    CHECK(gui::Has("p1 supplies") && gui::Has("p2 supplies",true) && !fake::menu);
+    CHECK(gui::Has("no supplies in pack") && gui::Has("no supplies in pack",true));
+    fake::grid[20]={84,200};Frame();
+    CHECK(gui::Has("200 / 200") && gui::Has("0 / 200",true));
+    Frame(A);Frame();
+    CHECK(gui::Has("199 / 200") && gui::Has("1 / 200",true));
+    fake::grid[19]={54,5};fake::hostHp=2;fake::hostEnergy=63;
+    home::Data().items[54]=2;
+    home::Data().hp=1;home::Data().energy=35;
+    Frame(Up,Up);Frame();
+    CHECK(gui::Has("3 / 5") && gui::Has("2 / 5",true));
+    Frame(kLT,kLT);Frame(kLT,kLT);Frame();
+    CHECK(fake::grid[19].amount==4 && fake::hostHp==3 && fake::hostEnergy==93);
+    CHECK(home::Data().hp==1 && home::Data().energy==35 && gui::Has("stock changed",true));
+    Frame(0,kLT);Frame();
+    CHECK(fake::grid[19].amount==3 && home::Data().hp==2 && home::Data().energy==65);
+    CHECK(gui::Has("2 / 3") && gui::Has("1 / 3",true) && !fake::menu);
+    std::puts("PASS two pads on the same food stack, held triggers do not repeat and stale selection needs fresh confirmation");
+    Frame(B,B);Frame();
+    CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true));
+    std::puts("PASS real report format and two supply panels, live stock and independent navigation");
+
+    Frame(B,B);Frame();Frame(B,B);Frame();Frame();
+    for(int owner:{1,2}) {
+        home::ResetPanel();
+        Reset();
+        fake::menu=true;
+        home::Handle(fake::host,Poll(true));
+        SetSharedMenu(owner==2);
+        home::Draw(fake::host,1);
+        fake::menu=false;
+        SetSharedMenu(false);
+        for(int i=0;i<60;++i) home::Draw(fake::host,1);
+        fake::area=9;
+        Personal(true,false);
+        gui::rows.clear();home::Draw(fake::host,1);
+        CHECK(couch_input::pack.load()==couch_input::Pack::Off && SharedMenu()==(owner==2));
+        CHECK(gui::rows.size()==1 && gui::Has(owner==1?"p1":"p2"));
+        fake::area=yyc::kRoomGame;
+        home::Draw(fake::host,1);
+        CHECK(!SharedMenu());
+    }
+    puts("PASS native skill room remembers either opener across the fade, releases B and returns control to P1");
+}

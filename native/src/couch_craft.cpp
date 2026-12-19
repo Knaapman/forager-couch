@@ -1,0 +1,830 @@
+// Independent station panels. Only Y invokes the global native menu.
+#include "couch_craft.h"
+#include "couch_home.h"
+#include "couch_items.h"
+#include "gui.h"
+#include "log.h"
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <vector>
+
+namespace coop::couch_craft {
+namespace {
+using namespace yyc;
+constexpr int kFurnace=109;
+constexpr int kCrafting=0x146;
+constexpr int kOriginal=0x149, kDuration=0x14C, kUiCrafting=215; // stations.cpp
+constexpr int kTimer=0x14D, kTimerTarget=0x14E;
+constexpr int kMaxBatch=10;
+constexpr int kRows=4;
+constexpr uint32_t kMaxCraft=0x008406F0; // GetItemMaxCraftAmount(item)
+constexpr uint32_t kItemGet=0x006C5F10;
+constexpr uint32_t kItemCount=0x006AB090;
+using Cost=std::vector<std::pair<int,int>>;
+struct Recipe {
+    int item;
+    std::string name;
+    int available=0;
+    Cost cost;
+    int expectedDuration=0;
+    std::vector<int> stock;
+    bool recognized=false;
+};
+struct Candidate {
+    int id=kNoOne, object=kNoOne;
+    double x=0,y=0;
+};
+struct Job {
+    int item=-1,runs=0;
+    double fraction=-1;
+    std::string label;
+};
+struct Panel {
+    Candidate target;
+    int row=0;
+    int quantity=1;
+    int tick=0;
+    int axis=0;
+    int warning=0;
+    bool batchChanged=false;
+    std::string name;
+    std::vector<Recipe> recipes;
+    Job job;
+};
+Panel hostPanel, panel;
+Panel& ForOwner(int owner) { return owner==1 ? hostPanel : panel; }
+
+// Keep only plain numbers, strings and copied costs. No borrowed GML values
+// or instance pointers may survive the frame. Never persist observed recipes.
+struct Reminder {
+    Candidate target;
+    int item=-1;
+    std::string label;
+};
+Reminder reminders[2];
+struct ReturnPoint {
+    Candidate target;
+    int item=-1;
+};
+ReturnPoint bookmarks[2];
+unsigned polling=0;
+using Counts=std::map<int,int>;
+struct Observation {
+    bool menu=false;
+    int probe=0;
+    int requested=kNoOne;
+    int timeout=0;
+    int owner=1;
+    std::vector<Candidate> stations;
+    Counts before;
+};
+Observation observation;
+std::map<int,std::vector<Recipe>> learned;
+
+std::string Kind(CInstance* station) {
+    if(!station || IsDeactivated(station)) return {};
+    RValue arg=Real(GetBuiltinReal(station,va::YYVar_object_index)), name{};
+    if(arg.real==kFurnace) return "furnace";
+    CallBuiltin("object_get_name",station,1,&arg,&name);
+    auto key=ToString(name);
+    Free(&name);
+    // Same object names as the supported interactions in couch_items.cpp.
+    // Never inspect banks, vaults, traps, power or special station storage.
+    static const std::map<std::string,std::string> supported={
+        {"objForge","forge"},{"objSewingStation","sewing station"},
+        {"objCookpot","cookpot"},{"objMill","mill"},{"objCauldron","cauldron"},
+        {"objInscriptionTable","inscription table"},{"objFlowerPress","flower press"},
+        {"objFactory","factory"},{"objCarpentryStation","carpentry"},
+        {"objMasonryTable","masonry"},{"objSigilMaker","sigil maker"},
+        {"objSpiritForge","spirit forge"}
+    };
+    auto it=supported.find(key);
+    return it==supported.end()?std::string{}:it->second;
+}
+
+int Integer(double n) { return n>=0 && n<=1000000000 && n==std::floor(n) ? int(n) : -1; }
+
+int Read(CInstance* first,uint32_t scriptId,int item,int field=-1) {
+    RValue arg=Real(item), key=Real(field), out{};
+    RValue* args[]={&arg,&key};
+    At<ScriptFn>(scriptId)(first,first,&out,field<0?1:2,args);
+    const double n=(IsNumber(out) || (out.kind & kKindMask)==kBool) ? ToReal(out) : -1;
+    Free(&out);
+    // Some native cap calculations return a ratio. Whole units only.
+    return Integer(scriptId==kMaxCraft ? std::floor(n) : n);
+}
+
+int Length(CInstance* first,RValue& array) {
+    if ((array.kind & kKindMask)!=kArray) return 0;
+    RValue len{};
+    const int size=CallBuiltin("array_length_1d",first,1,&array,&len) && IsNumber(len) ? Integer(ToReal(len)) : 0;
+    Free(&len);
+    return size;
+}
+
+// The Data object's recipe table stores flat material/quantity pairs. Read
+// the raw table, not a localised description or the ItemGet display result.
+Cost Ingredients(CInstance* first,int item,bool extended=false,bool requireFields=false) {
+    const int data=Integer(CallReal(first,"instance_find",{2,0}));
+    if (data<=0 || item<0) return {};
+    RValue items{};
+    Cost cost;
+    const int rows=GetVar(data,0x5CC,&items) ? Length(first,items) : 0;
+    if (item<rows && rows<=65536) {
+        auto row=ArrayElement(&items,item);
+        if (Length(first,row)>(requireFields?12:6)) {
+            auto recipe=ArrayElement(&row,6);
+            const int n=Length(first,recipe);
+            if (n>=2 && n<=12 && n%2==0) {
+                for (int i=0;i<n;i+=2) {
+                    const auto material=ArrayElement(&recipe,i);
+                    const auto amount=ArrayElement(&recipe,i+1);
+                    const int id=IsNumber(material)?Integer(ToReal(material)):-1;
+                    const int qty=IsNumber(amount)?Integer(ToReal(amount)):-1;
+                    if (id<0 || id>=rows || id==item || qty<1 || qty>100 ||
+                        std::any_of(cost.begin(),cost.end(),[&](auto v){return v.first==id;})) {
+                        cost.clear(); break;
+                    }
+                    cost.emplace_back(id,qty);
+                }
+            }
+        }
+    }
+    Free(&items);
+    // Other recipes need either a matching catalog entry or a verified batch.
+    if(extended) return cost;
+    if (item==4 && cost==Cost{{0,2}}) return cost;
+    if (item>=23 && item<=25 && cost==Cost{{item-22,2},{4,1}}) return cost;
+    return {};
+}
+
+// A material signature is only a way to recognize ordinary repeatable jobs.
+// The game supplies all amounts. Never derive them from a display label or
+// a guide, and never rely on a numeric id alone. Some outputs (e.g. steel)
+// have a different item row when made with a flower press.
+struct Supply {
+    const char* station;
+    int item;
+    const char* name;
+    std::vector<int> materials;
+};
+const Supply supplies[]={
+    {"furnace",28,"steel",{24,25,4}},
+    {"furnace",39,"royal steel",{28,31,32,33,34,4}},
+    {"furnace",30,"glass",{22,4}},
+    {"furnace",69,"bread",{37,4}},
+    {"furnace",82,"cooked fish",{67,4}},
+    {"furnace",83,"cooked meat",{62,4}},
+    {"forge",110,"key",{24,25}},
+    {"forge",84,"arrow",{0,1}},
+    {"forge",112,"bottle",{30,20}},
+    {"sewing station",20,"thread",{7}},
+    {"sewing station",27,"leather",{21,20}},
+    {"sewing station",40,"royal clothing",{27,31,32,33,34,20}},
+    {"mill",37,"flour",{36}},
+    {"mill",57,"sugar",{56}},
+    {"mill",58,"cheese",{61}},
+    {"mill",59,"mayo",{60}},
+    {"mill",87,"animal feed",{6,10,8}},
+    {"cookpot",72,"sushi",{68,67}},
+    {"cookpot",75,"fruit salad",{54,55,64}},
+    {"cookpot",73,"soup",{61,56,66}},
+    {"cookpot",77,"meat skewer",{83,65}},
+    {"cookpot",76,"ice cream",{61,57}},
+    {"cookpot",71,"cookies",{37,57}},
+    {"cookpot",70,"pizza",{58,69}},
+    {"cookpot",74,"sandwich",{69,58,59}},
+    {"inscription table",26,"paper",{0,6}},
+    {"inscription table",44,"green pigment",{64,68,10}},
+    {"inscription table",45,"purple pigment",{56,13,15}},
+    {"factory",38,"plastic",{40,35,4}},
+    {"factory",41,"fiberglass",{30,38}},
+    {"factory",42,"electronics",{39,210,16}},
+    {"factory",314,"nuclear fuel cell",{311,312}},
+    {"factory",315,"nuclear machinery",{215,314,313}},
+    {"spirit forge",191,"great skull",{9}},
+    {"spirit forge",214,"void steel",{42,212,191}},
+    {"spirit forge",215,"cosmic steel",{214,213,211}}
+};
+
+void AddSupplies(CInstance* first,Panel& ui) {
+    for (const auto& spec:supplies) {
+        if(ui.name!=spec.station) continue;
+        auto cost=Ingredients(first,spec.item,true,true);
+        if(cost.size()!=spec.materials.size() || !std::all_of(cost.begin(),cost.end(),[&](auto v){
+            return std::find(spec.materials.begin(),spec.materials.end(),v.first)!=spec.materials.end();
+        })) continue;
+        auto label=couch_items::Label(first,spec.item);
+        for(char& c:label) if(c>='A' && c<='Z') c=char(c+('a'-'A'));
+        if(label!=spec.name || Read(first,kItemGet,spec.item,12)!=1) continue;
+        const int time=Read(first,kItemGet,spec.item,7);
+        if(time<=0 || time>3600) continue;
+        ui.recipes.push_back({spec.item,std::move(label),0,std::move(cost),time,{},true});
+    }
+}
+
+bool Idle(CInstance* first,int station) {
+    RValue job{};
+    bool idle=false;
+    const int size=GetVar(station,kCrafting,&job)?Length(first,job):0;
+    if(size==2) {
+        const auto item=ArrayElement(&job,0), runs=ArrayElement(&job,1);
+        idle=IsNumber(item) && ToReal(item)==kNoOne && IsNumber(runs) && ToReal(runs)==0;
+    }
+    Free(&job);
+    return idle;
+}
+
+bool Near(CInstance* second, CInstance* station) {
+    if (!second || !station || IsDeactivated(station))
+        return false;
+    const double dx=GetBuiltinReal(second,va::YYVar_x)-GetBuiltinReal(station,va::YYVar_x);
+    const double dy=GetBuiltinReal(second,va::YYVar_y)-GetBuiltinReal(station,va::YYVar_y);
+    return std::hypot(dx,dy)<=38;
+}
+
+Candidate Identify(CInstance* station) {
+    return {Integer(GetBuiltinReal(station,va::YYVar_id)),
+            Integer(GetBuiltinReal(station,va::YYVar_object_index)),
+            GetBuiltinReal(station,va::YYVar_x),GetBuiltinReal(station,va::YYVar_y)};
+}
+
+bool Same(CInstance* station,const Candidate& wanted) {
+    if(!station || IsDeactivated(station)) return false;
+    const auto now=Identify(station);
+    return now.id==wanted.id && now.object==wanted.object && now.x==wanted.x && now.y==wanted.y;
+}
+
+bool InReach(CInstance* first,CInstance* actor,const Candidate& target) {
+    auto* station=FindInstance(target.id);
+    return first && GetBuiltinReal(first,va::YYVar_room)==kRoomGame &&
+        Same(station,target) && Near(actor,station);
+}
+
+// Never read an out-of-bounds YYC array cell. A read can grow the array.
+bool Running(CInstance* first,int station,int& item,int& runs) {
+    RValue job{};
+    bool ok=false;
+    if(GetVar(station,kCrafting,&job) && Length(first,job)==2) {
+        const auto value=ArrayElement(&job,0), count=ArrayElement(&job,1);
+        item=IsNumber(value)?Integer(ToReal(value)):-1;
+        runs=IsNumber(count)?Integer(ToReal(count)):-1;
+        ok=item>=0 && item<=65535 && runs>=1;
+    }
+    Free(&job);
+    return ok;
+}
+
+bool Matches(int id,int slot,int expected) {
+    RValue v{};
+    const bool match=GetVar(id,slot,&v) && IsNumber(v) && ToReal(v)==expected;
+    Free(&v);
+    return match;
+}
+
+double Progress(int id) {
+    RValue timer{},target{};
+    double ratio=-1;
+    if(GetVar(id,kTimer,&timer) && IsNumber(timer) && GetVar(id,kTimerTarget,&target) && IsNumber(target)) {
+        const double a=ToReal(timer),b=ToReal(target);
+        if(b>0 && std::isfinite(b) && a>=0 && a<=b) ratio=a/b;
+    }
+    Free(&timer);
+    Free(&target);
+    return ratio;
+}
+
+bool Tracking(const Panel& ui,int owner) {
+    const auto& reminder=reminders[owner-1];
+    return reminder.target.id==ui.target.id && reminder.target.object==ui.target.object &&
+           reminder.target.x==ui.target.x && reminder.target.y==ui.target.y && reminder.item==ui.job.item;
+}
+
+void PollReminders(CInstance* first) {
+    // Nothing here writes a queue or gives rewards. An empty queue could mean
+    // cancellation, so announce only that the station is free.
+    for(int i=0;i<2;++i) {
+        auto& r=reminders[i];
+        if(r.item<0) continue;
+        if(Active(i+1) && Tracking(ForOwner(i+1),i+1)) continue;
+        auto* station=FindInstance(r.target.id);
+        if(station && IsDeactivated(station)) continue;
+        if(!Same(station,r.target)) { r={}; continue; }
+        int item=0,runs=0;
+        if(Running(first,r.target.id,item,runs) && item==r.item) continue;
+        if(Idle(first,r.target.id)) home::Notify(r.label+"   station free",i+1);
+        r={};
+    }
+}
+
+void Watch(CInstance* first,CInstance* second,int id) {
+    auto& candidates=observation.stations;
+    if(id<=0 || std::any_of(candidates.begin(),candidates.end(),[&](auto v){return v.id==id;})) return;
+    auto* station=FindInstance(id);
+    if((!Near(first,station) && !Near(second,station)) || Kind(station).empty() || !Idle(first,id)) return;
+    candidates.push_back(Identify(station));
+}
+
+// Verify the entire bag, including stacks disappearing on the last debit.
+// Vault-funded, discounted or unrelated concurrent changes don't qualify.
+bool Paid(const Counts& before,const Counts& after,const Cost& cost,int runs) {
+    Counts expected=before;
+    for(auto [id,qty]:cost) {
+        auto it=expected.find(id);
+        if(it==expected.end() || it->second<qty*runs) return false;
+        it->second-=qty*runs;
+        if(!it->second) expected.erase(it);
+    }
+    return expected==after;
+}
+
+void Learn(CInstance* first,CInstance* second) {
+    if(observation.stations.empty()) return;
+    int item=0,runs=0;
+    const Candidate* found=nullptr;
+    for(const auto& candidate:observation.stations) {
+        auto* station=FindInstance(candidate.id);
+        if(!Same(station,candidate) || (!Near(first,station) && !Near(second,station)) || Kind(station).empty()) return;
+        if(Idle(first,candidate.id)) continue;
+        if(found || !Running(first,candidate.id,item,runs)) return;
+        found=&candidate;
+    }
+    // Require actual multi-run evidence. In particular a one-off gear
+    // purchase must never turn into a repeatable recipe.
+    if(!found || runs<2 || runs>1000 || !Matches(found->id,kOriginal,item)) return;
+    if(found->object==kFurnace && (item==4 || (item>=23 && item<=25))) return;
+    auto cost=Ingredients(first,item,true);
+    Counts after;
+    if(cost.empty() || !couch_items::Backpack(first,after) ||
+       !Paid(observation.before,after,cost,runs) || Read(first,kItemGet,item,12)!=1) return;
+    const int duration=Read(first,kItemGet,item,7);
+    if(duration<=0 || duration>3600 || !Matches(found->id,kDuration,duration)) return;
+    auto& list=learned[found->object];
+    auto it=std::find_if(list.begin(),list.end(),[&](const auto& r){return r.item==item;});
+    Recipe recipe{item,couch_items::Label(first,item),0,std::move(cost),duration,{}};
+    if(it!=list.end()) *it=std::move(recipe);
+    else if(list.size()<64) {
+        list.push_back(std::move(recipe));
+        home::Notify("lt+a   repeat recipe",observation.owner);
+        Log("couch: observed native station %d item %d runs %d duration %d",found->object,item,runs,duration);
+    }
+}
+
+int Available(CInstance* first,const Recipe& recipe,std::vector<int>* stock=nullptr) {
+    int n=Read(first,kMaxCraft,recipe.item);
+    if(stock) stock->clear();
+    for (const auto& entry:recipe.cost) {
+        const int have=Read(first,kItemCount,entry.first);
+        if(stock) stock->push_back(have);
+        n=(std::min)(n,have/entry.second);
+    }
+    return std::clamp(n,0,kMaxBatch);
+}
+
+bool Valid(CInstance* first,const Recipe& recipe) {
+    return !recipe.cost.empty() &&
+           Ingredients(first,recipe.item,recipe.expectedDuration>0,recipe.recognized)==recipe.cost &&
+           Read(first,kItemGet,recipe.item,12)==1 &&
+           (!recipe.expectedDuration || Read(first,kItemGet,recipe.item,7)==recipe.expectedDuration);
+}
+
+void Refresh(CInstance* first,Panel& ui) {
+    if(ui.recipes.empty()) return;
+    const int start=ui.row/kRows*kRows;
+    for(int i=start;i<(std::min)(start+kRows,int(ui.recipes.size()));++i) {
+        auto& recipe=ui.recipes[i];
+        if(Valid(first,recipe)) recipe.available=Available(first,recipe,&recipe.stock);
+        else {
+            recipe.available=0;
+            recipe.stock.assign(recipe.cost.size(),-1);
+        }
+    }
+    const int limit=(std::max)(1,ui.recipes[ui.row].available);
+    ui.quantity=std::clamp(ui.quantity,1,limit);
+}
+
+bool Affordable(CInstance* first,const Recipe& recipe,int quantity) {
+    return quantity>=1 && quantity<=kMaxBatch && Valid(first,recipe) && Available(first,recipe)>=quantity;
+}
+
+void Change(CInstance* first,uint32_t fn,int item,int n) {
+    RValue arg=Real(item), amount=Real(n), result{};
+    RValue* args[]={&arg,&amount};
+    At<ScriptFn>(fn)(first,first,&result,2,args);
+    Free(&result);
+}
+
+bool Start(CInstance* first,CInstance* actor,const Candidate& target,const Recipe& recipe,int quantity,bool& uncertain,int owner) {
+    // Same four fields as uiCrafting Other_13. The normal HandleCrafting
+    // tick owns progress, cancellation, rewards, XP and the finished item.
+    constexpr int original=kOriginal, duration=kDuration;
+    constexpr uint32_t gain=0x006AC690;
+    const int station=target.id;
+    RValue time=Real(Read(first,kItemGet,recipe.item,7));
+    if (time.real<=0 || time.real>3600 || !InReach(first,actor,target) || !Idle(first,station) ||
+        (recipe.expectedDuration && time.real!=recipe.expectedDuration)) return false;
+    if(recipe.expectedDuration) {
+        for(int slot : {original,duration}) {
+            RValue old{};
+            const bool valid=GetVar(station,slot,&old) && IsNumber(old) && std::isfinite(ToReal(old));
+            Free(&old);
+            if(!valid) return false;
+        }
+    }
+    Counts baseline;
+    for (auto [id,per]:recipe.cost) {
+        const int before=Read(first,kItemCount,id);
+        if(before<per*quantity) return false;
+        baseline.emplace(id,before);
+    }
+    Cost paid;
+    paid.reserve(recipe.cost.size());
+    auto rollback=[&]() {
+        for (auto entry:paid) {
+            const int before=Read(first,kItemCount,entry.first);
+            // Return only an observed debit that is still absent. Another
+            // callback may already have returned some or all of it.
+            if(before<0) { uncertain=true; continue; }
+            const int due=baseline.at(entry.first)-before;
+            if(due!=entry.second) uncertain=true;
+            const int refund=std::clamp(due,0,entry.second);
+            if(!refund) continue;
+            Change(first,gain,entry.first,refund);
+            const int after=Read(first,kItemCount,entry.first);
+            if(after!=before+refund) uncertain=true;
+            Log("couch: station refund item %d amount %d before %d after %d",
+                entry.first,refund,before,after);
+        }
+        return false;
+    };
+    for (auto entry:recipe.cost) {
+        entry.second*=quantity;
+        const int before=Read(first,kItemCount,entry.first);
+        if (before!=baseline.at(entry.first) || !InReach(first,actor,target) ||
+            !Idle(first,station)) return rollback();
+        Change(first,script::RemoveItem,entry.first,entry.second);
+        const int after=Read(first,kItemCount,entry.first);
+        Log("couch: station debit item %d before %d after %d",entry.first,before,after);
+        if (after>=0 && after<before) paid.emplace_back(entry.first,before-after);
+        if (after<0 || before-after>entry.second || after>before) uncertain=true;
+        if (after<0 || before-after!=entry.second) return rollback();
+    }
+    // Validate the entire charge again. Per-item immediate checks alone miss
+    // an earlier stack changing during a later debit.
+    for (auto [id,amount]:paid) {
+        if(Read(first,kItemCount,id)!=baseline.at(id)-amount) return rollback();
+    }
+    if (!InReach(first,actor,target) || !Idle(first,station) || !Valid(first,recipe) ||
+        Read(first,kItemGet,recipe.item,7)!=time.real) return rollback();
+    // crafting[1] counts remaining runs. Duration still applies to one run.
+    RValue item=Real(recipe.item), count=Real(quantity), none=Real(kNoOne), zero=Real(0), oldTime{},oldRecipe{};
+    // The four original recipes already work on newly built furnaces
+    // where some of these slots may be uninitialised until the first job.
+    GetVar(station,duration,&oldTime);
+    GetVar(station,original,&oldRecipe);
+    if(recipe.expectedDuration && (!IsNumber(oldTime) || !IsNumber(oldRecipe))) {
+        Free(&oldTime);
+        Free(&oldRecipe);
+        return rollback();
+    }
+    SetVar(station,duration,&time);
+    SetVar(station,original,&item);
+    SetVarAt(station,kCrafting,1,&count);
+    SetVarAt(station,kCrafting,0,&item);
+    int actual=0,runs=0;
+    const bool ok=Running(first,station,actual,runs) && actual==recipe.item && runs==quantity &&
+                  Matches(station,original,recipe.item) && Matches(station,duration,int(time.real));
+    if (!ok) {
+        SetVarAt(station,kCrafting,0,&none);
+        SetVarAt(station,kCrafting,1,&zero);
+        SetVar(station,duration,&oldTime);
+        SetVar(station,original,&oldRecipe);
+    }
+    Free(&oldTime);
+    Free(&oldRecipe);
+    if (!ok) {
+        if (Idle(first,station)) return rollback();
+        uncertain=true;
+        Log("couch: could not verify idle station %d after aborted start; skipped duplicate refund",station);
+        return false;
+    }
+    Log("couch: P%d quick craft %d x%d at %d duration %.0f",owner,recipe.item,quantity,station,time.real);
+    return true;
+}
+}  // namespace
+
+bool Supports(CInstance* station) { return !Kind(station).empty(); }
+void Reset() {
+    observation={};
+    learned.clear();
+    reminders[0]=reminders[1]={};
+    bookmarks[0]=bookmarks[1]={};
+    polling=0;
+    Close(1);
+    Close(2);
+}
+void Observe(CInstance* first,CInstance* second,bool menu) {
+    if(!first || !second || GetBuiltinReal(first,va::YYVar_room)!=kRoomGame) {
+        observation={};
+        return;
+    }
+    if(!menu) {
+        if(observation.menu) Learn(first,second);
+        if(observation.menu || (observation.requested>0 && --observation.timeout<=0)) observation={};
+        if(++polling%20==0) PollReminders(first);
+        return;
+    }
+    // The global menu flag can precede creation of the crafting UI.
+    if(!observation.menu) { observation.menu=true; observation.probe=12; }
+    if(observation.probe<=0) return;
+    --observation.probe;
+    if(CallReal(first,"instance_exists",{kUiCrafting})!=1) return;
+    observation.probe=0;
+    // Y records the exact station. For ordinary A find the nearest to each
+    // player. Ambiguous changes, missing queues or movement fail closed.
+    if(observation.requested>0) Watch(first,second,observation.requested);
+    else for(auto* actor:{first,second}) {
+        const double x=GetBuiltinReal(actor,va::YYVar_x), y=GetBuiltinReal(actor,va::YYVar_y);
+        Watch(first,second,Integer(CallReal(actor,"instance_nearest",{x,y,obj::parStructure})));
+    }
+    if(!observation.stations.empty() && !couch_items::Backpack(first,observation.before))
+        observation.stations.clear();
+}
+
+static bool Show(CInstance* first,CInstance* station,int owner,bool inspect) {
+    if (!first || !station || (owner!=1 && owner!=2) ||
+        GetBuiltinReal(first,va::YYVar_room)!=kRoomGame) return false;
+    auto& ui=ForOwner(owner);
+    const auto kind=Kind(station);
+    if(kind.empty()) return false;
+    auto target=Identify(station);
+    const int id=target.id;
+    if(id<=0 || !Same(FindInstance(id),target)) return false;
+    if (!Idle(first,id)) {
+        int item=0,runs=0;
+        if(Running(first,id,item,runs)) {
+            const auto label=couch_items::Label(first,item);
+            if(inspect) {
+                ui={};
+                ui.target=target;
+                ui.name=kind;
+                ui.job={item,runs,Progress(id),label};
+                return true;
+            }
+            home::Notify(label+" x"+std::to_string(runs)+" left",owner);
+        }
+        else home::Notify("use the full station menu",owner);
+        return false;
+    }
+    ui={};
+    ui.name=kind;
+    if(target.object==kFurnace) for (const int item : {4,23,24,25}) {
+        auto cost=Ingredients(first,item);
+        if (cost.empty() || Read(first,kItemGet,item,12)!=1) continue;
+        for (auto ingredient:cost)
+            Log("couch: recipe=%d needs %d of item %d",item,ingredient.second,ingredient.first);
+        ui.recipes.push_back({item,couch_items::Label(first,item),0,cost,0,{}});
+    }
+    AddSupplies(first,ui);
+    auto it=learned.find(target.object);
+    if(it!=learned.end()) for(const auto& row:it->second) {
+        if(!Valid(first,row) || std::any_of(ui.recipes.begin(),ui.recipes.end(),
+                [&](const auto& r){return r.item==row.item;})) continue;
+        ui.recipes.push_back(row);
+    }
+    if (ui.recipes.empty() && target.object==kFurnace) { home::Notify("no recipes available",owner); return false; }
+    ui.target=target;
+    Refresh(first,ui);
+    Log("couch: P%d %s %d preview, %zu recipes",owner,ui.name.c_str(),id,ui.recipes.size());
+    return true;
+}
+
+bool Open(CInstance* first,CInstance* station,int owner) { return Show(first,station,owner,false); }
+bool Inspect(CInstance* first,CInstance* station,int owner) { return Show(first,station,owner,true); }
+bool Active(int owner) { return (owner==1 || owner==2) && ForOwner(owner).target.id!=kNoOne; }
+int Bookmark(int owner) {
+    if(!Active(owner)) return -1;
+    const auto& ui=ForOwner(owner);
+    bookmarks[owner-1]={ui.target,ui.recipes.empty()?-1:ui.recipes[ui.row].item};
+    return ui.target.id;
+}
+bool Resume(CInstance* first,CInstance* actor,int owner,int id) {
+    if((owner!=1 && owner!=2) || id<=0 || Active(owner)) return false;
+    const auto mark=bookmarks[owner-1];
+    bookmarks[owner-1]={};
+    if(mark.target.id!=id || !InReach(first,actor,mark.target) || !Inspect(first,FindInstance(id),owner)) return false;
+    // Keep a selection by item id only. Rebuild quantity and cost, even if the
+    // same row number would now select something else.
+    auto& ui=ForOwner(owner);
+    auto it=std::find_if(ui.recipes.begin(),ui.recipes.end(),[&](const auto& r){return r.item==mark.item;});
+    if(it!=ui.recipes.end()) {
+        ui.row=int(it-ui.recipes.begin());
+        Refresh(first,ui);
+    }
+    return true;
+}
+#ifdef COUCH_INPUT_TEST
+std::string LabFurnace(int owner) {
+    if (!Active(owner)) return {};
+    const auto& ui=ForOwner(owner);
+    auto label=ui.name;
+    std::replace(label.begin(),label.end(),' ','_');
+    if(ui.job.item>=0) return label+"_running_"+std::to_string(ui.job.item)+"x"+std::to_string(ui.job.runs);
+    return label+std::to_string(ui.row)+"x"+std::to_string(ui.quantity);
+}
+#endif
+void Close(int owner) { if (owner==1 || owner==2) ForOwner(owner)={}; }
+
+bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int owner) {
+    if (!Active(owner)) return false;
+    auto& ui=ForOwner(owner);
+    const int id=ui.target.id;
+    CInstance* station=FindInstance(id);
+    CInstance* actor=owner==1 ? first : second;
+    if ((pad.pressed & XINPUT_GAMEPAD_B) || !InReach(first,actor,ui.target)) {
+        Close(owner);
+        return false;
+    }
+    if(ui.job.item>=0) {
+        int item=0,runs=0;
+        if(!Running(first,id,item,runs) || item!=ui.job.item) {
+            if(Idle(first,id)) {
+                if(Tracking(ui,owner)) reminders[owner-1]={};
+                home::Notify("station free",owner);
+            }
+            Close(owner);
+            return false;
+        }
+        ui.job.runs=runs;
+        ui.job.fraction=Progress(id);
+        // Keep access to the vanilla busy-station interaction. Never
+        // turn a mixed input or a late A press into a native cancellation.
+        if(pad.pressed==XINPUT_GAMEPAD_Y) {
+            Close(owner);
+            PerformEvent(station,first,kEvOther,kEvUser0+1);
+            return true;
+        }
+        if(pad.pressed & XINPUT_GAMEPAD_X) {
+            if(Tracking(ui,owner)) reminders[owner-1]={};
+            else reminders[owner-1]={ui.target,item,ui.job.label};
+        }
+        return false;
+    }
+    if(!Idle(first,id)) {
+        home::Notify("station busy",owner);
+        Close(owner);
+        return false;
+    }
+    if (pad.pressed & XINPUT_GAMEPAD_Y) {
+        observation={};
+        observation.requested=id;
+        observation.timeout=12;
+        observation.owner=owner;
+        Close(owner);
+        PerformEvent(station,first,kEvOther,kEvUser0+1);
+        return true;
+    }
+    if(ui.recipes.empty()) return false;
+    const bool confirm=(pad.pressed & XINPUT_GAMEPAD_A)!=0;
+    // Confirm only a quantity the player has already seen. A simultaneous
+    // inventory change must not turn a requested batch into a smaller purchase.
+    if (++ui.tick%12==0 && !confirm) {
+        const int shown=ui.quantity;
+        Refresh(first,ui);
+        if(shown!=ui.quantity) ui.batchChanged=true;
+    }
+    if (ui.warning) --ui.warning;
+    const int axis=pad.y<-.6?-1:pad.y>.6?1:0;
+    int delta=axis!=ui.axis?axis:0;
+    ui.axis=axis;
+    if (pad.pressed & XINPUT_GAMEPAD_DPAD_UP) delta=-1;
+    if (pad.pressed & XINPUT_GAMEPAD_DPAD_DOWN) delta=1;
+    const int n=int(ui.recipes.size());
+    const int page=int(bool(pad.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER))-
+                   int(bool(pad.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER));
+    if (delta || page) {
+        ui.warning=0;
+        ui.batchChanged=false;
+        ui.quantity=1;
+        if(page) {
+            const int pages=(n+kRows-1)/kRows;
+            ui.row=(std::min)(n-1,((ui.row/kRows+pages+page)%pages)*kRows+ui.row%kRows);
+        } else ui.row=(ui.row+n+delta)%n;
+        Refresh(first,ui);
+    }
+    const int adjust=int(bool(pad.pressed & XINPUT_GAMEPAD_DPAD_RIGHT))-
+                     int(bool(pad.pressed & XINPUT_GAMEPAD_DPAD_LEFT));
+    const bool changeBatch=(pad.pressed & XINPUT_GAMEPAD_X)!=0;
+    if (adjust || changeBatch) {
+        ui.batchChanged=false;
+        Refresh(first,ui);
+        const int cap=ui.recipes[ui.row].available;
+        if(changeBatch) ui.quantity=ui.quantity==1?(std::max)(1,cap):1;
+        else ui.quantity=std::clamp(ui.quantity+adjust,1,(std::max)(1,cap));
+        ui.warning=cap?0:75;
+    }
+    if (confirm && !delta && !adjust && !page && !changeBatch) {
+        const auto& chosen=ui.recipes[ui.row];
+        const int quantity=ui.quantity;
+        if(ui.batchChanged) {
+            Refresh(first,ui);
+            ui.batchChanged=false;
+            ui.warning=0;
+            return false;
+        }
+        if (!Affordable(first,chosen,quantity)) {
+            Refresh(first,ui);
+            ui.warning=75;
+            return false;
+        }
+        bool uncertain=false;
+        const bool ok=Start(first,actor,ui.target,chosen,quantity,uncertain,owner);
+        Close(owner);
+        if (ok && quantity>1)
+            home::Notify(std::string(home::Config().dutch?"gestart x":"craft started x")+std::to_string(quantity),owner);
+        else home::Notify(uncertain?"check station and materials":ok?"craft started":"craft unavailable",owner);
+    }
+    return false;
+}
+
+void Draw(CInstance* world,bool bottom,int owner) {
+    if (!Active(owner)) return;
+    const auto& ui=ForOwner(owner);
+    const double w=gui::GuiWidth(), h=gui::GuiHeight();
+    const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
+    const double x=owner==1 ? (bottom && w>1.55*h ? .109*w : 24*s) :  w-456*s;
+    const double y=h*(bottom ? (owner==1 ? .25 : .75) : .5)-207*s;
+    const int accent=owner==1 ? home::Color(home::Config().color1) : gui::Rgb(145,246,255), gold=gui::Rgb(255,230,151), white=gui::kWhite;
+    auto text=[&](double dx,double dy,const std::string& str,double scale,int colour,int align=gui::kAlignLeft){
+        gui::Text(x+dx*s,y+dy*s,str,scale*s,colour,align);
+    };
+    auto band=[&](double dy,double height,int colour) {
+        gui::Fill({x+10*s,y+dy*s,x+422*s,y+(dy+height)*s},colour,.97);
+    };
+    gui::Box9(1266,5,{x,y,x+432*s,y+414*s},8,1.5*s);
+    const auto heading=std::string(owner==1?"p1 ":"p2 ")+ui.name;
+    text(18,30,heading,(std::min)(1.04,13./heading.size()),accent);
+    text(412,30,"b close",.80,white,gui::kAlignRight);
+    if(ui.job.item>=0) {
+        const auto& job=ui.job;
+        band(52,2,gui::Rgb(46,66,92));
+        text(18,84,"in progress",.82,gold);
+        couch_items::DrawIcon(world,job.item,x+45*s,y+145*s,46*s);
+        text(88,145,job.label,(std::min)(.97,16./(std::max)(1.,double(job.label.size()))),white);
+        text(18,202,"runs left",.8,white);
+        text(412,202,std::to_string(job.runs),.85,gold,gui::kAlignRight);
+        if(job.fraction>=0) {
+            text(18,249,"current run",.78,white);
+            text(412,249,std::to_string(int(job.fraction*100))+"%",.83,accent,gui::kAlignRight);
+            band(273,12,gui::Rgb(46,66,92));
+            if(job.fraction>0) gui::Fill({x+10*s,y+273*s,x+(10+412*job.fraction)*s,y+285*s},accent);
+        }
+        text(18,336,Tracking(ui,owner)?"x stop reminder":"x alert when free",.81,accent);
+        text(18,378,"y native action   may pause",.72,white);
+        return;
+    }
+    if(ui.recipes.empty()) {
+        text(18,89,"repeat a recipe",.94,gold);
+        text(18,136,"y opens the full menu",.8,white);
+        text(18,173,"craft 2 at once from your bag",.73,white);
+        text(18,210,"then use lt+a here again",.8,white);
+        text(18,270,"only matching recipes",.8,white);
+        text(18,300,"appear for this session",.8,white);
+        text(18,380,"y full menu   pauses both",.77,gold);
+        return;
+    }
+    const int start=ui.row/kRows*kRows;
+    const auto pages=(ui.recipes.size()+kRows-1)/kRows;
+    text(18,68,pages>1?"lb rb  "+std::to_string(start/kRows+1)+"/"+std::to_string(pages):"recipe",.82,white);
+    text(412,68,"can make",.82,gold,gui::kAlignRight);
+    for (int i=start;i<(std::min)(start+kRows,int(ui.recipes.size()));++i) {
+        const auto& row=ui.recipes[i];
+        const int cy=100+(i-start)*34;
+        if (i==ui.row) band(cy-15,31,gui::Rgb(37,76,101));
+        couch_items::DrawIcon(world,row.item,x+29*s,y+cy*s,27*s);
+        text(54,cy,row.name,(std::min)(.93,14./row.name.size()),white);
+        text(412,cy,std::to_string(row.available),.91,row.available?gold:gui::Rgb(242,146,153),gui::kAlignRight);
+    }
+    band(224,2,gui::Rgb(46,66,92));
+    const bool dutch=home::Config().dutch!=0;
+    text(18,246,"have / need",.77,white);
+    if(ui.batchChanged) text(412,246,"qty changed",.77,gold,gui::kAlignRight);
+    else if(ui.warning) text(412,246,"check recipe",.77,gui::Rgb(255,154,151),gui::kAlignRight);
+    else text(412,246,ui.quantity==1?"x max":"x one",.77,accent,gui::kAlignRight);
+    const auto& recipe=ui.recipes[ui.row];
+    const size_t columns=recipe.cost.size()>4?3:2;
+    for (size_t i=0;i<recipe.cost.size();++i) {
+        const auto ingredient=recipe.cost[i];
+        const double left=24+418.*(i%columns)/columns,dy=275+32.*(i/columns);
+        const int have=recipe.stock[i], need=ingredient.second*ui.quantity;
+        couch_items::DrawIcon(world,ingredient.first,x+left*s,y+dy*s,23*s);
+        auto label=(have<0?std::string("?"):std::to_string(have))+" / "+std::to_string(need);
+        text(left+18,dy,label,(std::min)(.79,(columns==2?8.:5.)/label.size()),have<need?gui::Rgb(250,148,148):white);
+    }
+    band(330,2,gui::Rgb(46,66,92));
+    text(18,352,std::string(ui.batchChanged?"a review x":dutch?"a maak x":"a craft x")+std::to_string(ui.quantity),.8,accent);
+    text(412,352,dutch?"links/rechts aantal":"left/right qty",.72,gold,gui::kAlignRight);
+    text(18,389,"y full menu   pauses both",.75,gold);
+}
+} // namespace coop::couch_craft

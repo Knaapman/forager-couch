@@ -1,0 +1,457 @@
+#include "couch_actor.h"
+#include "couch_tools.h"
+#include "couch.h"
+#include "couch_home.h"
+#include "couch_items.h"
+#include "gui.h"
+#include "log.h"
+#include "puppet.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+namespace coop::actor {
+namespace {
+using namespace yyc;
+using namespace couch_tools;
+Tool current{yyc::kNoOne, Pick, 1, "melee"};
+struct Shot { double x=0, y=0, tx=0, ty=0; int frames=0; };
+Shot shot;
+struct Arc { double x=0, y=0, ax=0, ay=0; int frames=0; };
+Arc arc;
+bool swinging = false;
+int warning = 0, retryAmmo=0;
+
+constexpr int kDamage = 0x197, kKilledByPlayer = 0x5DF;
+constexpr uint32_t kRoomSpeed = 0x01AD8750;
+constexpr uint32_t kDmgPlayer = 0x00727030; // emotes::HurtLocal
+constexpr int kObject = 80, kHerb = 81;
+double Health(int id) {
+    RValue hp{};
+    const double n = GetVar(id, slot::hp, &hp) && IsNumber(hp) ? ToReal(hp) : 0;
+    Free(&hp);
+    return std::isfinite(n) ? n : 0;
+}
+
+void FriendlyHit(CInstance* p1) {
+    // Don't end the world with an accidental team hit.
+    const int id = static_cast<int>(GetBuiltinReal(p1, va::YYVar_id));
+    const double hp = Health(id);
+    if (hp <= 1) return;
+    RValue dmg = Real(1), result{};
+    RValue* args[] = {&dmg};
+    At<ScriptFn>(kDmgPlayer)(p1,p1,&result,1,args);
+    Free(&result);
+    if (FindInstance(id)) Log("couch: friendly hit P2 -> P1 hp %.1f -> %.1f",hp,Health(id));
+}
+
+void NativeHit(CInstance* p2, CInstance* target) {
+    puppet::BeginActing(couch::kPeer);
+    __try {
+        PerformEvent(target, p2, kEvOther, kEvUser0);
+    } __finally {
+        puppet::EndActing();
+    }
+}
+
+// Match sync_hits::ApplyHit's native User 0, without the network side effects.
+void Damage(CInstance* p2, int id, double amount) {
+    CInstance* target = FindInstance(id);
+    if (!target || IsDeactivated(target)) return;
+    const double before = Health(id);
+    if (before <= 0) return;
+    const double x=GetBuiltinReal(target,va::YYVar_x), y=GetBuiltinReal(target,va::YYVar_y);
+    RValue timer = Real(GetBuiltinReal(target, kRoomSpeed)), dmg = Real(amount);
+    SetVar(id, kKilledByPlayer, &timer);
+    SetVar(static_cast<int>(GetBuiltinReal(p2, va::YYVar_id)), kDamage, &dmg);
+    NativeHit(p2,target);
+    const bool present = FindInstance(id) != nullptr;
+    const double after = present ? Health(id) : 0;
+    if (after < before) couch_input::Vibrate(2,.32f,58);
+    if (after <= 0) couch_items::Harvest(x,y);
+    // Personal progression is a partner-only track. Keep the vanilla XP
+    // reward untouched, and never award a level for hitting an immune target.
+    if (!home::Config().progression && after < before) {
+        auto& p = home::Data();
+        if (p.level < 100) {
+            p.xp = (std::min)(p.xp,10*p.level-1) + (after <= 0 ? 3 : 1);
+            if (p.xp >= 10*p.level) {
+                p.xp -= 10*p.level;
+                ++p.level;
+                home::Notify("p2 level up");
+            }
+            home::Dirty();
+        }
+    }
+    Log("couch: P2 hit id=%d tool=%d hp=%.1f -> %.1f%s", id, current.id, before,
+        after, present ? "" : " destroyed");
+}
+struct Preview {
+    int target=0, delay=0, tool=0;
+    float x=0, y=0, ax=0, ay=0;
+    double cx=0, cy=0;
+    ULONGLONG updated=0;
+    bool danger=false;
+};
+Preview preview;
+int host=0;
+
+// Both prediction and the attack use this selection. The attack always
+// queries the live world independently of the throttled display cache.
+bool Clear(CInstance* self,double x,double y,double tx,double ty,int except=0,bool barriers=false) {
+    const auto solid=CallReal(self,"collision_line",{x,y,tx,ty,271,1,1});
+    if(solid>0 && solid!=except) return false;
+    if(!barriers && GetBuiltinReal(self,va::YYVar_room)==kRoomGame) return true;
+    return CallReal(self,"collision_line",{x,y,tx,ty,195,1,1})<=0;
+}
+struct SwingTarget {
+    int id=0,object=0;
+    double score=0, x=0, y=0;
+};
+struct SwingHits {
+    std::array<SwingTarget,4> list{};
+    int count=0;
+    void Add(SwingTarget t,int limit) {
+        // Keep the best aimed candidate first. Prefer enemies to vegetation
+        // on swords that can cut both. One resource per pickaxe swing.
+        int i=0;
+        while(i<count && list[i].score<=t.score) ++i;
+        if(i>=limit) return;
+        if(count<limit) ++count;
+        for(int j=count-1;j>i;--j) list[j]=list[j-1];
+        list[i]=t;
+    }
+};
+SwingHits MeleeTargets(CInstance* p2, float x, float y, float ax, float ay) {
+    const bool sword=current.kind==Sword;
+    // sync_hits.cpp documents objSwordCollision hitting plants and rocks
+    // with the cosmic sword. Keep the same ability on its nuclear upgrade.
+    const bool cut=sword && (current.id==284 || current.id==304);
+    const double reach=sword?36:30;
+    const double tx=x+16.*ax, ty=y+16.*ay;
+    SwingHits hits;
+    // A single nearest object can be a station, an already broken
+    // resource, or just beyond reach. Probe a small fan to find a valid
+    // alternative. Deduplicate before applying any native event so a
+    // destroyed object can never be hit twice by a second probe.
+    int visited[27]{};
+    int count=0;
+    auto candidate=[&](int parent, double u, double v){
+        const int id = int(CallReal(p2,"instance_nearest",{u,v,double(parent)}));
+        if (id<=0 || count>=27 || std::find(visited,visited+count,id)!=visited+count) return;
+        visited[count++]=id;
+        CInstance* target = FindInstance(id);
+        if (!target || IsDeactivated(target)) return;
+        const double object = GetBuiltinReal(target, va::YYVar_object_index);
+        if (object == obj::parStructure ||
+            CallReal(p2,"object_is_ancestor",{object,obj::parStructure})) return;
+        const double dx = GetBuiltinReal(target,va::YYVar_x)-x, dy = GetBuiltinReal(target,va::YYVar_y)-y;
+        const double score=std::hypot(dx-16*ax,dy-16*ay);
+        const double distance=std::hypot(dx,dy);
+        if(!(distance<=reach) || Health(id)<=0) return;
+        if(sword) {
+            if(distance>5 && dx*ax+dy*ay<.5*distance) return;
+        } else if(score>=23) return;
+        if(!Clear(p2,x,y-2,x+dx,y+dy-2,id)) return;
+        hits.Add({id,int(object),score+(cut && parent!=obj::parEnemy?40:0),x+dx,y+dy},sword?4:1);
+    };
+    for (const int parent : {obj::parEnemy, kHerb, kObject}) {
+        if (sword && !cut && parent!=obj::parEnemy) continue;
+        candidate(parent,tx,ty);
+        candidate(parent,x,y);
+        candidate(parent,x+ax*28,y+ay*28);
+        candidate(parent,tx-ay*12,ty+ax*12);
+        candidate(parent,tx+ay*12,ty-ax*12);
+        if (sword) {
+            for(double side:{-1.,1.}) {
+                candidate(parent,x+24*ax-side*ay*19,y+24*ay+side*ax*19);
+                candidate(parent,x+12*ax-side*ay*22,y+12*ay+side*ax*22);
+            }
+        }
+    }
+    return hits;
+}
+
+struct Impact {
+    double x,y,distance;
+    int enemy;
+    bool blocked;
+};
+// Aiming samples the same short segments as firing, without spending
+// ammunition. Never use a cached prediction to apply actual damage.
+Impact Trace(CInstance* p2,double x,double y,double ax,double ay) {
+    for(int d=4;d<=144;d+=4) {
+        const double sx=x+ax*d, sy=y+ay*d-5;
+        // Test the segment *before* accepting a radius hit. Otherwise a
+        // thin obstacle between samples lets an arrow hit through a wall.
+        if(!Clear(p2,sx-ax*4,sy-ay*4,sx,sy,0,true))
+            return {sx,sy,double(d),0,true};
+        const int id=int(CallReal(p2,"collision_circle",{sx,sy,4,obj::parEnemy,0,1}));
+        auto* e=id>0?FindInstance(id):nullptr;
+        if(e && !IsDeactivated(e) && Health(id)>0) {
+            const auto ex=GetBuiltinReal(e,va::YYVar_x),ey=GetBuiltinReal(e,va::YYVar_y)-5;
+            if(Clear(p2,sx,sy,ex,ey,id,true)) return {sx,sy,double(d),id,false};
+        }
+    }
+    return {x+144*ax,y+144*ay-5,145.,0,false};
+}
+bool ShowAim() {
+    return home::Config().hud && home::Data().hp>0 && !couch::P1Down() &&
+           !home::SettingsOpen() && !couch_items::BagOpen() && !couch_input::SharedMenu();
+}
+
+void DrawAim() {
+    if (!preview.updated || GetTickCount64()-preview.updated>90 || !ShowAim()) return;
+    if (preview.target>0 && !FindInstance(preview.target)) return;
+    const double x=std::round(preview.cx), y=std::round(preview.cy);
+    const int navy=gui::Rgb(15,26,44);
+    const int color=preview.danger ? gui::Rgb(255,131,129) : preview.target>0 ? gui::Rgb(255,230,117) : home::Color(home::Config().color2);
+    // Open centre keeps the sprite visible. Draw with explicit colours
+    // without changing the engine's active blend or alpha.
+    auto mark=[&](double x1,double y1,double x2,double y2){
+        static const char* line = BuiltinAddress("draw_line_width_color") ? "draw_line_width_color" :
+            BuiltinAddress("draw_line_width_colour") ? "draw_line_width_colour" : nullptr;
+        if (line) {
+            gui::Call(line,{x1,y1,x2,y2,3,double(navy),double(navy)});
+            gui::Call(line,{x1,y1,x2,y2,1,double(color),double(color)});
+        } else {
+            if (x1>x2) std::swap(x1,x2);
+            if (y1>y2) std::swap(y1,y2);
+            gui::Fill({x1-1,y1-1,x2+1,y2+1},navy);
+            gui::Fill({x1,y1,x2,y2},color);
+        }
+    };
+    if (preview.target>0 || current.kind==Bow) {
+        mark(x-6,y,x-3,y); mark(x+3,y,x+6,y);
+        mark(x,y-6,x,y-3); mark(x,y+3,x,y+6);
+    }
+    if (!preview.target) mark(x-1,y,x+1,y);
+}
+} // namespace
+
+void Reset() {
+    current = {kNoOne, Pick, 1, "melee"};
+    shot = {};
+    arc = {};
+    preview = {};
+    host = 0;
+    swinging = false;
+    warning=retryAmmo=0;
+}
+
+void Equip(CInstance* p1, int direction) {
+    auto& p = home::Data();
+    host=int(GetBuiltinReal(p1,va::YYVar_id));
+    auto available=couch_tools::Read(p1,false).best;
+    int index = Pick, count = 0;
+    for (auto& t : tools) if (t.id == p.tool) index = t.kind;
+    for (auto& t : available) count += t.tier > 0;
+    if (!count) {
+        current = {kNoOne, Pick, 1, "melee"};
+        if (p.tool != 0) { p.tool = 0; home::Dirty(); }
+        return;
+    }
+    if (!available[index].tier || direction) {
+        do { index = (index + (direction < 0 ? 2 : 1)) % 3; } while (!available[index].tier);
+    }
+    current = available[index];
+    if (p.tool != current.id) {
+        p.tool = current.id;
+        home::Dirty();
+        Log("couch: partner equipped %s (%d)", current.name, current.id);
+    }
+    if (direction) home::Notify(count > 1 ? current.name : "craft a sword or bow first");
+}
+
+void FriendlySwing(CInstance* p1, float dx, float dy) {
+    if (!home::Config().friendly || couch::P1Down()) return;
+    const auto swing = puppet::ReadSwing(p1);
+    const bool now = std::abs(swing.toolSwing) >= 100;
+    const double x=GetBuiltinReal(p1,va::YYVar_x),y=GetBuiltinReal(p1,va::YYVar_y)-2;
+    if (!swinging && now && dx*swing.facing >= 0 && std::hypot(dx,dy) < 23 &&
+        Clear(p1,x,y,x+dx,y+dy)) {
+        const auto hp=home::Data().hp;
+        couch::Hurt(0, nullptr);
+        Log("couch: friendly hit P1 -> P2 hp %.1f -> %.1f",hp,home::Data().hp);
+    }
+    swinging = now;
+}
+
+void EnemyContact(CInstance* attacker,CInstance* partner,int argc,RValue** args) {
+    // The local contact event must have a living enemy touching this
+    // specific companion. Exclude reflected events during our own swing,
+    // other puppets, inert objects, projectiles and unrelated scripts.
+    if(!attacker || !partner || !couch::Active() || puppet::IsActing() ||
+       partner!=puppet::Instance(couch::kPeer) || IsDeactivated(attacker)) return;
+    const double kind=GetBuiltinReal(attacker,va::YYVar_object_index);
+    if(kind!=obj::parEnemy && !CallReal(attacker,"object_is_ancestor",{kind,obj::parEnemy})) return;
+    const int id=int(GetBuiltinReal(attacker,va::YYVar_id));
+    if(FindInstance(id)!=attacker || Health(id)<=0) return;
+    auto overlaps=[&](uint32_t lo,uint32_t hi) {
+        const double a=GetBuiltinReal(attacker,lo),b=GetBuiltinReal(attacker,hi);
+        const double c=GetBuiltinReal(partner,lo),d=GetBuiltinReal(partner,hi);
+        return a<=b && c<=d && a<=d+1 && c<=b+1;
+    };
+    if(overlaps(va::YYVar_bbox_left,va::YYVar_bbox_right) &&
+       overlaps(va::YYVar_bbox_top,va::YYVar_bbox_bottom)) couch::Hurt(argc,args);
+}
+
+void Step() {
+    if (shot.frames > 0) --shot.frames;
+    if (arc.frames > 0) --arc.frames;
+    if (warning > 0) --warning;
+    if (retryAmmo>0) --retryAmmo;
+}
+void Aim(CInstance* p2,float x,float y,float ax,float ay,bool aiming) {
+    if (!aiming || !p2 || !ShowAim()) {preview={}; return;}
+    const auto now=GetTickCount64();
+    const bool refresh=!preview.updated || now-preview.updated>90 || preview.tool!=current.id ||
+        preview.delay<=0 || std::abs(ax-preview.ax)+std::abs(ay-preview.ay)>.5f ||
+        std::abs(x-preview.x)+std::abs(y-preview.y)>6;
+    if (current.kind==Bow) {
+        if(refresh || std::abs(ax-preview.ax)+std::abs(ay-preview.ay)>.12f) {
+            const auto hit=Trace(p2,x,y,ax,ay);
+            preview.delay=6;
+            preview.x=x;preview.y=y;preview.ax=ax;preview.ay=ay;
+            preview.target=hit.enemy;
+            preview.danger=hit.blocked;
+            preview.cx=hit.enemy || hit.blocked ? hit.x:x+42.*ax;
+            preview.cy=hit.enemy || hit.blocked ? hit.y:y+42.*ay-5;
+            if(home::Config().friendly && host>0) {
+                if(auto* first=FindInstance(host)) {
+                    const double dx=GetBuiltinReal(first,va::YYVar_x)-x,dy=GetBuiltinReal(first,va::YYVar_y)-y;
+                    const double along=ax*dx+ay*dy;
+                    if(along>0 && along<hit.distance && std::abs(ax*dy-ay*dx)<7 &&
+                       Clear(p2,x,y-5,x+dx,y+dy-5,0,true)) {
+                        preview.target=0;
+                        preview.danger=true;
+                        preview.cx=x+dx;preview.cy=y+dy-5;
+                    }
+                }
+            }
+        }
+        --preview.delay;
+    } else {
+        preview.danger=false;
+        if (refresh) {
+            preview.target=MeleeTargets(p2,x,y,ax,ay).list[0].id;
+            preview.delay=4;
+            preview.x=x; preview.y=y;
+            preview.ax=ax; preview.ay=ay;
+        }
+        --preview.delay;
+        // Don't promise a resource hit if friendly fire would intercept it.
+        if (home::Config().friendly && host>0) {
+            if (auto* p1=FindInstance(host)) {
+                const double dx=GetBuiltinReal(p1,va::YYVar_x)-x, dy=GetBuiltinReal(p1,va::YYVar_y)-y;
+                const double along=ax*dx+ay*dy;
+                if (along>0 && along<23 && std::abs(ax*dy-ay*dx)<7 &&
+                    Clear(p2,x,y-2,x+dx,y+dy-2)) {
+                    preview.target=0;
+                    preview.delay=0;
+                    preview.danger=true;
+                    preview.cx=x+dx;
+                    preview.cy=y+dy-5;
+                }
+            }
+        }
+        auto* target=preview.target>0 ? FindInstance(preview.target) : nullptr;
+        if (target && !IsDeactivated(target) && Health(preview.target)>0) {
+            preview.cx=(GetBuiltinReal(target,va::YYVar_bbox_left)+GetBuiltinReal(target,va::YYVar_bbox_right))*.5;
+            preview.cy=(GetBuiltinReal(target,va::YYVar_bbox_top)+GetBuiltinReal(target,va::YYVar_bbox_bottom))*.5;
+        } else if(!preview.danger) {
+            preview.target=0;
+            preview.cx=x+16.*ax;
+            preview.cy=y+16.*ay;
+        }
+    }
+    preview.updated=now;
+    preview.tool=current.id;
+}
+
+void DrawShot() {
+    DrawAim();
+    if (arc.frames>0) {
+        // A short, tapered arc in room coordinates. It shares the same
+        // forward cone as the hit probes and is visible in both views.
+        const double radius=36.-arc.frames*1.6;
+        for(int i=0;i<8;++i) {
+            const double a=-1.0472+.2618*i,b=a+.2618;
+            auto sx=[&](double v){return arc.x+radius*(arc.ax*std::cos(v)-arc.ay*std::sin(v));};
+            auto sy=[&](double v){return arc.y+radius*(arc.ay*std::cos(v)+arc.ax*std::sin(v))-5;};
+            gui::Call("draw_line_width_color",{sx(a),sy(a),sx(b),sy(b),
+                (i>=2 && i<=5 && arc.frames>2)?2.:1.,double(home::Color(home::Config().color2)),gui::kWhite});
+        }
+    }
+    if (shot.frames > 0)
+        gui::Call("draw_line_width_color", {shot.x, shot.y, shot.tx, shot.ty, 1,
+                                             gui::Rgb(255,244,170), gui::Rgb(245,165,85)});
+}
+int Period() { return current.kind == Bow ? 28 : current.kind == Sword ? 15 : 20; }
+
+bool AttackReady(CInstance* p1) {
+    if(current.kind!=Bow) return true;
+    if(retryAmmo) return false;
+    if (!couch_items::ConsumeArrow(p1)) {
+        if (!warning) {
+            home::Notify(home::Config().bags?"need arrows in p2 bag":"need an arrow");
+            warning=90;
+        }
+        retryAmmo=8;
+        return false;
+    }
+    return true;
+}
+
+void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) {
+    const bool ranged = current.kind == Bow;
+    const bool sword = current.kind == Sword;
+    double best=23;
+    int selected=0;
+    SwingHits hits;
+    if(ranged) {
+        const auto hit=Trace(p2,x,y,ax,ay);
+        selected=hit.enemy;
+        best=hit.distance;
+        shot={x,y-6.,hit.x,hit.y,6};
+    } else {
+        hits=MeleeTargets(p2,x,y,ax,ay);
+        selected=hits.list[0].id;
+        if(sword) arc={x,y,ax,ay,5};
+    }
+    if (home::Config().friendly && !couch::P1Down()) {
+        const double dx = GetBuiltinReal(p1,va::YYVar_x)-x, dy = GetBuiltinReal(p1,va::YYVar_y)-y;
+        const double along = ax*dx + ay*dy;
+        const double lift=ranged?5:2;
+        if (along > 0 && along < (ranged ? best : 23) && std::abs(ax*dy - ay*dx) < 7 &&
+            Clear(p2,x,y-lift,x+dx,y+dy-lift,0,ranged)) {
+            if(ranged) { shot.tx=x+dx;shot.ty=y+dy-5; }
+            FriendlyHit(p1);
+            return;
+        }
+    }
+    if (!selected) return;
+    const int damage = current.tier + (sword ? 2 : ranged ? 1 : 0);
+    if(!sword) { Damage(p2,selected,damage); return; }
+    const auto room=GetBuiltinReal(p2,va::YYVar_room);
+    for(int i=0;i<hits.count;++i) {
+        // A native hit can remove another object or start a transition.
+        // Reacquire by id and reject replaced or moved candidates.
+        if(puppet::Instance(couch::kPeer)!=p2 || GetBuiltinReal(p2,va::YYVar_room)!=room ||
+           home::Data().hp<=0) break;
+        const auto& t=hits.list[i];
+        auto* target=FindInstance(t.id);
+        if(!target || IsDeactivated(target) || GetBuiltinReal(target,va::YYVar_object_index)!=t.object ||
+            GetBuiltinReal(target,va::YYVar_x)!=t.x || GetBuiltinReal(target,va::YYVar_y)!=t.y ||
+            !Clear(p2,x,y-2,t.x,t.y-2,t.id)) continue;
+        Damage(p2,t.id,damage);
+    }
+}
+} // namespace coop::actor
+
+namespace coop::couch {
+int SelectedTool() { return actor::current.id; } // kNoOne is only the native drawing sentinel.
+const char* ToolName() { return actor::current.name; }
+int PrimaryTint() { return home::Color(home::Config().color1); }
+} // namespace coop::couch

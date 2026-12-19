@@ -1,0 +1,189 @@
+# Standalone deployment fixture. No registry, installed game or Steam access.
+$ErrorActionPreference = 'Stop'
+$worker = [Diagnostics.Process]::GetCurrentProcess()
+$priority = $worker.PriorityClass
+$worker.PriorityClass = 'Idle'
+$here = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath
+$sandbox = Join-Path $here ('fixture-' + [Guid]::NewGuid().ToString('N').Substring(0,12))
+$made = $false
+
+function Write-Fixture([string]$Path,[string]$Value) {
+    [IO.File]::WriteAllText($Path,$Value,[Text.Encoding]::ASCII)
+}
+function Assert-Fixture([bool]$Condition,[string]$Message) {
+    if(!$Condition) { throw "Fixture failed - $Message" }
+}
+function Invoke-Fixture([string]$Action='Install') {
+    $script:checks = 0
+    Invoke-CouchDeployment $mod $libraries $bridge $Action 6>$null
+}
+function Assert-Refused([string]$Action,[string]$Pattern) {
+    $why = ''
+    try { Invoke-Fixture $Action } catch { $why = $_.Exception.Message }
+    if(!$why -or $why -notmatch $Pattern) { throw "Expected $Action refusal matching '$Pattern', received '$why'." }
+}
+function Assert-Installed([string]$Expected) {
+    Assert-Fixture ((Get-CouchExisting $installed) -eq $Expected) 'unexpected installed bytes'
+    if($Expected) {
+        Assert-Fixture (([IO.File]::ReadAllText($marker)).Trim() -eq $Expected) 'receipt differs from installed bytes'
+    } else {
+        Assert-Fixture (!(Test-Path -LiteralPath $marker)) 'stale receipt'
+    }
+}
+try {
+    . (Join-Path $here '..\..\..\Deploy.ps1')
+    # Replace machine-specific checks before calling the functions under test.
+    function Get-CouchHashes { return $script:fixtureHashes }
+    function Assert-CouchClosed {
+        ++$script:checks
+        if($script:checks -eq $script:pretendRunningAt) { throw 'Close Forager and try again.' }
+        if($script:checks -eq 2 -and $script:modifyReceipt) { Write-Fixture $marker 'external change' }
+        if($script:checks -eq 2 -and $script:modifyDll) { Write-Fixture $installed 'external DLL' }
+    }
+    $script:pretendRunningAt = 0
+    $script:modifyReceipt = $script:modifyDll = $false
+    if(Test-Path -LiteralPath $sandbox) { throw 'Fixture folder already exists.' }
+    $null = [IO.Directory]::CreateDirectory($sandbox)
+    $made = $true
+    $libraries = Join-Path $sandbox 's'
+    $other = Join-Path $sandbox 'lib [b]'
+    $mod = Join-Path $sandbox 'mod [3]'
+    $game = Join-Path $other 'steamapps\common\Forager'
+    $null = [IO.Directory]::CreateDirectory((Join-Path $libraries 'steamapps'))
+    $null = [IO.Directory]::CreateDirectory((Join-Path $mod 'native\build'))
+    $null = [IO.Directory]::CreateDirectory($game)
+    $bridge = Join-Path $sandbox 'catch_error.dll'
+    $marker = Join-Path $mod 'installed.sha256'
+    $backup = Join-Path $mod 'Forager-Couch-0.6.0.rollback'
+    $installed = Join-Path $game 'version.dll'
+    $manifest = Join-Path $other 'steamapps\appmanifest_751780.acf'
+    $acf = '"appid" "751780" "installdir" "Forager" "buildid" "6160665"'
+    $exe = Join-Path $game 'Forager.exe'
+    $data = Join-Path $game 'data.win'
+    $dll = Join-Path $mod 'native\build\version.dll'
+    $production = 'fixture couch hooks %s GetFileVersionInfoByHandle'
+    $prior = 'fixture old'
+    Write-Fixture (Join-Path $libraries 'steamapps\libraryfolders.vdf') ('"path" "' + $other.Replace('\','\\') + '"')
+    Write-Fixture $manifest $acf
+    Write-Fixture $exe 'fixture executable'
+    Write-Fixture $data 'fixture data'
+    Write-Fixture $installed $prior
+    $script:fixtureHashes = @{ Previous = Get-CouchDigest $installed; Exe = Get-CouchDigest $exe; Data = Get-CouchDigest $data }
+    $legacy = $script:fixtureHashes.Previous
+    Write-Fixture $dll $production
+    $normal = Get-CouchDigest $dll
+    Write-Fixture "$dll.sha256" $normal
+
+    Invoke-Fixture
+    Assert-Installed $normal
+    Assert-Fixture ((Get-CouchDigest $backup) -eq $legacy) 'verified backup absent'
+    Write-Output 'PASS upgrade from known previous DLL with no receipt in a secondary library'
+    Remove-Item -LiteralPath $marker
+    Invoke-Fixture
+    Assert-Installed $normal
+    Invoke-Fixture Rollback
+    Assert-Installed $legacy
+    Invoke-Fixture Rollback
+    Assert-Installed $legacy
+    Invoke-Fixture
+    Assert-Installed $normal
+    Write-Output 'PASS idempotent install, repaired receipt, verified rollback and repeat upgrade'
+    Write-Fixture $backup 'unknown backup'
+    Assert-Refused Rollback 'verified 0.6.0 backup'
+    Assert-Installed $normal
+    Write-Fixture $installed $prior
+    Assert-Refused Install 'unexpected backup'
+    Assert-Fixture (([IO.File]::ReadAllText($backup)) -eq 'unknown backup') 'unknown backup overwritten'
+    Assert-Fixture ((Get-CouchDigest $installed) -eq $legacy) 'previous version overwritten'
+    Write-Fixture $backup $prior
+    Write-Output 'PASS altered rollback file blocks upgrade and rollback without overwriting either file'
+    Write-Fixture $installed 'foreign DLL'
+    $foreign = Get-CouchDigest $installed
+    Write-Fixture $marker $foreign
+    foreach($verb in 'Install','Rollback','Uninstall') { Assert-Refused $verb 'Unrecognised version.dll' }
+    Assert-Installed $foreign
+    Write-Fixture $installed $prior
+    Assert-Refused Install 'Unknown installation receipt'
+    Assert-Fixture ((Get-CouchDigest $installed) -eq $legacy) 'unknown marker changed installed file'
+    Write-Fixture $marker $legacy
+    Write-Output 'PASS foreign DLL with matching receipt and stale unknown receipt both rejected'
+    foreach($tag in 'COOP_DEBUG_PORT','ForagerCouchInput','LabProfiles') {
+        foreach($enc in [Text.Encoding]::ASCII,[Text.Encoding]::Unicode) {
+            [IO.File]::WriteAllText($dll,$production+$tag,$enc)
+            Write-Fixture "$dll.sha256" (Get-CouchDigest $dll)
+            Assert-Refused Install 'Test DLL detected'
+            Assert-Installed $legacy
+        }
+    }
+    Write-Fixture $dll 'unrelated package'
+    Write-Fixture "$dll.sha256" (Get-CouchDigest $dll)
+    Assert-Refused Install 'does not contain'
+    Write-Fixture $dll $production
+    Assert-Refused Install 'checksum mismatch'
+    Write-Fixture "$dll.sha256" $normal
+    Assert-Installed $legacy
+    Write-Output 'PASS lab markers in ASCII and UTF-16LE, unrelated package and mismatched checksum rejected'
+    Write-Fixture $manifest ($acf.Replace('751780','123456'))
+    Assert-Refused Install 'not found'
+    Write-Fixture $manifest ($acf.Replace('6160665','0'))
+    Assert-Refused Install '4.1.9'
+    Write-Fixture $manifest $acf
+    Write-Fixture $exe 'changed executable'
+    Assert-Refused Install '4.1.9'
+    Write-Fixture $exe 'fixture executable'
+    Write-Fixture $data 'changed data'
+    Assert-Refused Install '4.1.9'
+    Write-Fixture $data 'fixture data'
+    Write-Fixture $bridge 'dummy conflict'
+    foreach($verb in 'Install','Rollback') { Assert-Refused $verb 'bridge conflict' }
+    Remove-Item -LiteralPath $bridge
+    Assert-Installed $legacy
+    Write-Output 'PASS wrong app, build, executable, data and Workshop bridge rejected'
+    foreach($n in 1,2) {
+        $script:pretendRunningAt = $n
+        Assert-Refused Install 'Close Forager'
+        Assert-Installed $legacy
+    }
+    $script:pretendRunningAt = 0
+    Write-Output 'PASS simulated running-game rejection before staging and before commit'
+    $script:modifyReceipt = $true
+    Assert-Refused Install 'File changed during deployment'
+    Assert-Fixture ((Get-CouchDigest $installed) -eq $legacy) 'old DLL not restored after receipt error'
+    Assert-Fixture (([IO.File]::ReadAllText($marker)) -eq 'external change') 'overwrote changed receipt'
+    $script:modifyReceipt = $false
+    Write-Fixture $marker $legacy
+    $script:modifyDll = $true
+    Assert-Refused Install 'File changed during deployment'
+    Assert-Fixture (([IO.File]::ReadAllText($installed)) -eq 'external DLL') 'overwrote concurrent DLL'
+    $script:modifyDll = $false
+    Write-Fixture $installed $prior
+    Assert-Installed $legacy
+    Write-Output 'PASS receipt conflict restores previous DLL, concurrent external DLL left in place'
+    Invoke-Fixture Uninstall
+    Assert-Installed ''
+    Invoke-Fixture
+    Assert-Installed $normal
+    Remove-Item -LiteralPath $marker
+    Write-Fixture $manifest ($acf.Replace('6160665','8888888'))
+    Write-Fixture $bridge 'dummy conflict'
+    Invoke-Fixture Uninstall
+    Invoke-Fixture Uninstall
+    Assert-Installed ''
+    Assert-Fixture ((Get-CouchDigest $backup) -eq $legacy) 'uninstall removed rollback copy'
+    Assert-Fixture ((Get-CouchDigest $exe) -eq $script:fixtureHashes.Exe) 'executable changed'
+    Assert-Fixture ((Get-CouchDigest $data) -eq $script:fixtureHashes.Data) 'data changed'
+    Assert-Fixture (!(Get-ChildItem -LiteralPath $sandbox -Filter '*.tmp' -Recurse -Force)) 'temporary file left behind'
+    Write-Output 'PASS clean install and removal with missing receipt, changed game build and preserved backup'
+} finally {
+    try {
+        if($made) {
+            $resolved = (Resolve-Path -LiteralPath $sandbox).ProviderPath
+            if($resolved -ne $sandbox -or [IO.Path]::GetDirectoryName($resolved) -ne $here -or
+               [IO.Path]::GetFileName($resolved) -notmatch '^fixture-[0-9a-f]{12}$' -or
+               ((Get-Item -LiteralPath $resolved -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Unexpected fixture path. Cleanup skipped.'
+            }
+            Remove-Item -LiteralPath $resolved -Recurse -Force
+        }
+    } finally { $worker.PriorityClass = $priority }
+}

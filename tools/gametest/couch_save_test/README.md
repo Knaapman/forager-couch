@@ -1,0 +1,41 @@
+# Partner saves and recovery
+
+Forager stores the world. The mod stores P2's stats, location, selected weapon, personal level and item allocations in a separate text file under **%LOCALAPPDATA%\ForagerCouch\Profiles**. Steam Cloud does not sync that file. Keep the profile and matching world together. Closing Forager and copying both **%LOCALAPPDATA%\Forager** and **%LOCALAPPDATA%\ForagerCouch\Profiles** gives you a manual backup.
+
+## How the mod chooses a profile
+
+- The active Steam account, save slot, save directory creation time and last observed Data.cin contents must match. A record normally has the name **player2-ACCOUNT-SLOT-TIME.txt**. Additional worlds in the same folder can have a **-W** suffix with an optional counter. The current content stamp is stored *inside* the file. The suffix stays the same during normal play.
+- The mod checks the world every two seconds and again on return to the menu. When P2 has left or you play solo, the stamp on an already matched record can advance with your normal saves. This preserves existing P2 stats and the previous revision. The mod never writes to the world to add an identifier.
+- Another save placed into the same folder between sessions normally starts a fresh P2. The old profile stays intact. An old partner file without a content stamp, including versions through 0.6.0, is kept separately for manual migration. A corrupt file, an unexpected live edit or a missing primary beside an older revision can block writing.
+- The stamp detects different Data.cin contents, not a unique world ID. Two files with identical bytes cannot be distinguished. A world saved outside this mod, a cloud rollback or an interrupted save can leave the last P2 record unmatched. Replacing files while Forager is open can be mistaken for an ordinary autosave. Always exit first.
+
+## Warnings and backups
+
+**P2 profile waiting for world save** means the mod has not found a usable save yet. This can happen on a new world before its first autosave. A missing, locked, malformed or oversized Data.cin (over 8 MiB) can delay saving. Leave the game running for the next autosave and look for **P2 profile saved**. If the warning persists, save normally and check the profile before continuing. If the Steam account cannot be verified, P2 saving remains off for the session.
+
+With automatic backups on, each successful P2 change normally keeps one earlier revision with the suffix **.previous**. A damaged previous copy remains untouched. Automatic snapshots are separate and use the **Backups** folder.
+
+After a failed final P2 save, the mod tries to store a new **Recovery\recovery-ACCOUNT-SLOT-TIME-PID.txt** file without replacing anything. It needs a valid partner, the original verified account and a writable folder. Recovery files have no world stamp and are never loaded automatically. Inspect the folder after a warning. A power loss, forced exit or unwritable disk can still lose unsaved changes.
+
+## Recover or migrate an older P2 manually
+
+Prefer restoring a matching world and partner backup. Use the helper only if you know the original and current partner files belong to the same island, Steam account and slot. The helper can check account and slot numbers but cannot establish that the island is the same.
+
+1. Back up the entire world and partner folders. Pick the older P2 record, earlier revision or recovery file. Keep its original filename.
+2. Identify the current 0.7 partner file for the intended world. If none exists, join that world with P2 and save normally to create one. Close Forager and Steam. Copy that current file and the older file into separate working folders. Keep the originals intact.
+3. Create an empty output folder. Run the following in PowerShell from the package root, substituting paths to **copies** and the empty folder.
+
+        powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -Previous "old\player2-111-3-12345.txt" -Current "now\player2-111-3-12345-W6789.txt" -DestinationDirectory "output"
+
+4. The helper writes a new record under the current filename, carrying the older partner stats and the current world stamp. It does not install it or rewrite the world. With the game and Steam still closed, move the current profile to a separate safe location and copy the prepared result into its place. Keep your backups. If it does not work, return the original file with the same precautions.
+
+## Run the offline tests
+
+Use Windows with Visual Studio C++ x86 Build Tools and a Windows SDK. From the package root run
+
+    tools\gametest\couch_save_test\run.cmd
+    powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -SelfTest
+
+The 21 native groups use production save code with synthetic accounts, worlds, notifications and temporary directories. They cover normal saves, account checks, source changes, in-place world replacement, cloud-like rollbacks, solo and post-disconnect saves, first autosave, emergency copies, damaged settings, XP, inventory, contention, malformed files and revisions. The separate helper check covers manual migration, ownership and slot checks, invalid input and refusal to overwrite. Neither test launches Steam or Forager.
+
+The optional **run.cmd probe** reads the actual Steam user number and compares it with the local Forager Steam Auto-Cloud marker when present. It prints only the outcome. It does not write to the registry or save directory.

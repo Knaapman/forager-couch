@@ -1,0 +1,37 @@
+#pragma once
+
+#include <windows.h>
+#include <Xinput.h>
+
+namespace couch_input {
+
+// Coordinates in room orientation (+y down). Button bits are XINPUT_GAMEPAD_*
+// plus the two unused bits below, for analog triggers over threshold.
+constexpr unsigned kLT = 0x400, kRT = 0x800;
+struct Pad {
+    bool connected = false;
+    int slot = -1;
+    float x = 0, y = 0, rx = 0, ry = 0;
+    unsigned down = 0, pressed = 0, released = 0;
+};
+
+bool Install();  // after MH_Initialize and before MH_EnableHook
+void Title();    // once per title tick, game thread
+// Pass the guest panel/menu state at the beginning of each game tick.
+// On exit, its last held gestures stay consumed until released. Pass false
+// for guestJoined only when an idle pad may take P2 by pressing Start.
+Pad Poll(bool guestPanelOpen=false, bool guestJoined=true);
+const Pad& Primary(); // raw player 1 report, refreshed by Poll (including during handoff)
+unsigned FocusEpoch();
+void GuardGuestExit();
+void Personal(bool available, bool open); // joined gameplay only; false,false on menus/leave
+void FullMenu(); // P1 Y in personal pack: request vanilla Items while available
+void SetSharedMenu(bool active, bool openBag = false);
+bool SharedMenu();
+void BuildTab(); // one RB tap after the game has opened Items
+void Inspect(bool active); // temporarily suppress native actions during the pad test
+// Game thread. 1 = host, 2 = guest. Intensity 0..1, maximum 500 ms.
+// A zero argument stops that player's pulse immediately.
+void Vibrate(int player, float intensity, int ms);
+
+}  // namespace couch_input

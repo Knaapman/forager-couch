@@ -1,0 +1,1547 @@
+// Standalone host doubles around the production bag code. Never enter a GML runtime.
+#include "yyc.h"
+#include "couch.h"
+#include "couch_input.h"
+#include "couch_place.h"
+#include "couch_land.h"
+#include "puppet.h"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+bool ReadyForCollection(yyc::CInstance*);
+
+#define CHECK(expr) do { if (!(expr)) { \
+    std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#expr); std::exit(1); \
+} } while(false)
+
+namespace fake {
+struct Stack { int id=-4, amount=0; };
+std::array<Stack,40> grid;
+bool available=true, rejectRemoval=false;
+double hostHp=3,hostMax=3,hostEnergy=100,hostLimit=100;
+bool namedEnergy=true;
+int selected=0;
+std::array<int,4> toolbar{114,121,126,-4};
+int height=2, dirty=0, callbacks=0, labels=0, debits=0;
+double firstX=0, firstY=0;
+std::string notice;
+double stationX=0;
+int job=-4, runs=0;
+int duration=0,original=0,rejectId=-1;
+int craftLimit=99;
+bool failQueue=false,locked=false;
+bool menu=false, placing=false, dispatch=false;
+bool personal=false, hostBlocked=false, shared=false, fallen=false;
+int hostRequests=0, guestRequests=0, buildTabs=0;
+int cursorCount=0, stonePrice=7;
+struct Preview {
+    int id=0, owner=0, structure=-1;
+    double x=0, y=0;
+};
+std::array<Preview,2> previews;
+Preview* byOwner(int owner) {
+    for (auto& preview:previews) if (owner && preview.owner==owner) return &preview;
+    return nullptr;
+}
+Preview* byId(int id) {
+    for (auto& preview:previews) if (id && preview.id==id) return &preview;
+    return nullptr;
+}
+bool hasPreview() { return previews[0].id || previews[1].id; }
+bool lockFurnace=false, badRecipe=false, noTable=false, cursorUnavailable=false;
+bool landOpen[2]{}, landAvailable=true, rejectStructure=false;
+int focusCalls=0, observations=0, verifiedStructure=0;
+int requestCount=0, requested=3, mapTile[2]={-1,-1};
+bool spoken=true;
+int chestKind=0,opened=0,conversations=0,blocker=-4;
+bool usable=true,grounded=true,unloaded=false;
+int reqLength=2;
+int piece=0,uses=0,area=yyc::kRoomGame,barrier=-4;
+bool acting=false;
+bool delayed=false;
+int payoutType=125, payoutLength=0, payout=0;
+unsigned epoch=0;
+const char* buildings[]={"industrial","furnace","forge","locked","farming","bridge"};
+couch_input::Pad primary;
+yyc::CInstance* guest=nullptr;
+yyc::CInstance* host=nullptr;
+}
+
+namespace yyc {
+struct CInstance { double x=0; };
+RValue Real(double x) { RValue v{}; v.real=x; return v; }
+double ToReal(const RValue& x) { return x.real; }
+bool IsNumber(const RValue& x) { return x.kind==kReal; }
+void Free(RValue*) {}
+CInstance furnace;
+CInstance collection;
+CInstance npc{865};
+CInstance chest{15};
+CInstance puzzle{16};
+CInstance cursors[2];
+CInstance* FindInstance(int id) {
+    if(id==888) return &npc;
+    if(id==778 && fake::piece) return &puzzle;
+    if(id==777 && fake::chestKind) return &chest;
+    if (fake::byId(id)) return &cursors[id-301];
+    return id==100 ? &furnace : id==42 ? fake::host : nullptr;
+}
+bool IsDeactivated(const CInstance* p) { return fake::unloaded && (p==&npc || p==&chest); }
+void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
+    if(instance==&puzzle) {
+        CHECK(type==kEvOther && which==kEvUser0+1 && fake::piece>0 && fake::usable);
+        const bool bell=fake::piece==191;
+        CHECK(player==(bell?fake::host:fake::guest) && fake::acting!=bell);
+        ++fake::uses;
+        return;
+    }
+    if(instance==&npc || instance==&chest) {
+        CHECK(player==fake::host && type==kEvOther && which==kEvUser0+1 && fake::usable && !fake::unloaded);
+        if(instance==&npc) ++fake::conversations;
+        else {CHECK(fake::grounded);++fake::opened;fake::usable=false;}
+        fake::menu=!fake::delayed;
+        return;
+    }
+    CHECK(instance==&furnace && type==kEvOther && which==kEvUser0+1);
+    ++fake::callbacks;
+    if (fake::dispatch) fake::menu=true;
+}
+double GetBuiltinReal(CInstance* actor,uint32_t key) {
+    if(actor==&collection) return key==va::YYVar_object_index ? fake::payoutType : 917;
+    if (key==va::YYVar_room) return fake::area;
+    if(actor==&puzzle && key==va::YYVar_id) return 778;
+    if(actor==&puzzle && key==va::YYVar_object_index) return fake::piece;
+    if(actor==&npc || actor==&chest) {
+        if(key==va::YYVar_id) return actor==&npc?888:777;
+        if(key==va::YYVar_object_index) return actor==&npc?48:fake::chestKind;
+        if(key==va::YYVar_sprite_index) return 1001;
+    }
+    for(int i=0;i<2;++i) if(actor==&cursors[i]) {
+        const auto& preview=fake::previews[i];
+        CHECK(preview.id==301+i);
+        if (key==va::YYVar_object_index) return 282;
+        if (key==va::YYVar_x) return preview.x;
+        if (key==va::YYVar_y) return preview.y;
+        CHECK(key==va::YYVar_id);
+        return preview.id;
+    }
+    if (key==va::YYVar_object_index) return actor==&furnace ? 109 : 22;
+    if (key==va::YYVar_x) return actor==&furnace ? fake::stationX : actor->x;
+    if (key==va::YYVar_y) return 0;
+    CHECK(key==va::YYVar_id);
+    return actor==&furnace ? 100 : actor==fake::guest ? 43 : 42;
+}
+bool GetVar(int id,int slot,RValue* out) {
+    if(id==42 && (slot==0x573 || slot==0x576)) { *out=Real(slot==0x573?fake::hostHp:fake::hostMax); return true; }
+    if(id==917 && slot==(fake::payoutType==125?0x146:0xf8)) {out->kind=kArray;out->i32=73;return true;}
+    if(id==778 && (slot==0x8ca || slot==0x7d8)) {*out=Real(slot==0x8ca?fake::usable:!fake::usable);return true;}
+    if((id==888 || id==777) && slot==0x8ca){*out=Real(fake::usable);return true;}
+    if(id==777 && slot==0x54d){*out=Real(fake::grounded);return true;}
+    if(id==888 && slot==0x55a){*out=Real(fake::spoken);return true;}
+    if(id==888 && slot==0x5cb){out->kind=kArray;out->i32=72;return true;}
+    if (auto* p=fake::byId(id); p && slot==0x836) {
+        ++fake::verifiedStructure;
+        *out=Real(fake::rejectStructure?-1:p->structure); return true;
+    }
+    if (id==200 && slot==0x83E) {
+        if (fake::noTable) return false;
+        out->kind=kArray; out->i32=10; return true;
+    }
+    if(id==42 && slot==0x897) { *out=Real(15); return true; }
+    if(id==42 && slot==0x89C) { *out=Real(fake::selected); return true; }
+    if(id==42 && slot==0x603) { *out=Real(8); return true; }
+    if(id==42 && slot==0x7BD) { *out=Real(2); return true; }
+    if ((id==42 || id==43) && slot==0x535) return false; // no equipped gear in fixture
+    if (id==200 && slot==0x5cc) { out->kind=kArray; out->i32=2; return true; }
+    if (id==100 && slot==0x14c) { *out=Real(fake::duration); return true; }
+    if (id==100 && slot==0x149) { *out=Real(fake::original); return true; }
+    if (id==100 && slot==0x146) { out->kind=kArray; return true; }
+    CHECK(id==42 && slot==0x5A4);
+    *out=Real(7);
+    return true;
+}
+void SetVar(int id,int slot,RValue* v) {
+    if(id==42 && slot==0x573) { CHECK(v->real<=fake::hostMax);fake::hostHp=v->real;return; }
+    if(id==42 && slot==0x89C) {
+        CHECK(v->real>=0 && v->real<4);
+        fake::selected=int(v->real); return;
+    }
+    if (auto* p=fake::byId(id); p && slot==0x836) {
+        CHECK(p->structure==-1);
+        p->structure=int(v->real);
+        return;
+    }
+    CHECK(id==100 && (slot==0x149 || slot==0x14c));
+    (slot==0x149?fake::original:fake::duration)=int(v->real);
+}
+void SetVarAt(int id,int slot,int i,RValue* v) {
+    CHECK(id==100 && slot==0x146 && (i==0 || i==1));
+    if (fake::failQueue && !i && v->real>0) return;
+    (i?fake::runs:fake::job)=int(v->real);
+}
+bool GetVarAt(int id,int slot,int i,RValue* v) {
+    CHECK(id==100 && slot==0x146 && (i==0 || i==1));
+    *v=Real(i?fake::runs:fake::job);return true;
+}
+double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) {
+    const std::string name(fn);
+    const auto a=args.begin();
+    if(name=="sprite_get_width" || name=="sprite_get_height") return 32;
+    if(name=="instance_number" && a[0]==47) return fake::requestCount;
+    if(name=="instance_number" && a[0]==282)
+        return int(fake::placing)+int(fake::previews[0].id!=0)+int(fake::previews[1].id!=0);
+    if(name=="instance_find" && a[0]==47) return 888;
+    if (name=="instance_find") return 200;
+    if(args.size() && a[0]==15 && name.rfind("ds_",0)==0) {
+        if(name=="ds_exists") return a[1]==kDsTypeList;
+        if(name=="ds_list_size") return 4;
+        CHECK(name=="ds_list_find_value");
+        return fake::toolbar.at(size_t(a[1]));
+    }
+    if (name=="instance_destroy") {
+        CHECK(args.size()==1);
+        auto* p=fake::byId(int(a[0]));
+        CHECK(p && !p->owner);
+        *p={};
+        return 0;
+    }
+    if (name=="instance_create_depth") {
+        CHECK(args.size()==4 && a[2]==-10001 && a[3]==282 && !fake::placing);
+        if (fake::cursorUnavailable) return kNoOne;
+        const int index=fake::previews[0].id?1:0;
+        auto& p=fake::previews[index];
+        CHECK(!p.id);
+        p={301+index,0,-1,a[0],a[1]};
+        ++fake::cursorCount;
+        return p.id;
+    }
+    if (name=="instance_exists") {
+        CHECK(args.size()==1 && (a[0]==282 || a[0]==229 || a[0]==215));
+        return a[0]==282 && (fake::placing || fake::hasPreview());
+    }
+    if (name=="instance_nearest") {
+        CHECK(args.size()==3);
+        if(a[2]==47) return fake::requestCount?888:kNoOne;
+        if(a[2]>=150 && a[2]<=152) return fake::chestKind==a[2]?777:kNoOne;
+        if(a[2]>=164 && a[2]<=207) return fake::piece==a[2]?778:kNoOne;
+        if (a[2]==109 || a[2]==obj::parStructure) return 100;
+        CHECK(a[2]==281); return kNoOne; // no loose drops
+    }
+    if(name=="collision_line") {
+        CHECK(args.size()==7 && (a[4]==271 || a[4]==195));
+        return a[4]==195?fake::barrier:fake::blocker;
+    }
+    if(name=="object_is_ancestor") { CHECK(a[0]==48 && a[1]==47);return 1; }
+    CHECK(args.size()>=1 && a[0]==7);
+    if (name=="ds_exists") { CHECK(args.size()==2 && a[1]==5); return fake::available; }
+    CHECK(fake::available);
+    if (name=="ds_grid_width") return 40;
+    if (name=="ds_grid_height") return fake::height;
+    CHECK(name=="ds_grid_get" && args.size()==3 && a[1]>=0 && a[1]<40 && (a[2]==0 || a[2]==1));
+    const auto& cell=fake::grid.at(size_t(a[1]));
+    return a[2]==0 ? cell.id : cell.amount;
+}
+RValue handle(int id,uint32_t kind=kArray) {
+    RValue r{}; r.kind=kind; r.i32=id; return r;
+}
+int lengthOf(int id) {
+    if(id==73) return fake::payoutLength;
+    if(id==72) return fake::reqLength;
+    if (id==10) return 6;
+    if (id>=11 && id<=16) return 15;
+    if (id==20) return 0;
+    if (id==21) return 2;
+    if (id==22 || id==32) return 4;
+    if (id==31 && fake::badRecipe) return 1;
+    return id==2?100:id>=100?7:id==4?4:2;
+}
+RValue ArrayElement(RValue* array,int index) {
+    CHECK(array->kind==kArray && index>=0 && index<lengthOf(array->i32));
+    if(array->i32==73) {CHECK(index==(fake::payoutType==125?1:0));return Real(fake::payout);}
+    if (array->i32==72) return Real(index?fake::requested:0);
+    if (array->i32==10) return handle(11+index);
+    if (array->i32>=11 && array->i32<=16) {
+        const int row=array->i32-11;
+        const bool group=row==0 || row==4;
+        if (index==0) return Real(-1);
+        if (index==1) return Real(group?0:108+row);
+        if (index==2) return handle(600+row,kString);
+        if (index==5) return handle(group?20:row==2?22:21);
+        CHECK(index==14); return handle(606,kString);
+    }
+    if (array->i32==31) return Real(index==0 ? 1 : fake::stonePrice);
+    if (array->i32==32) { const int recipe[]={0,4,1,1};return Real(recipe[index]); }
+    if (array->i32==35) return Real(index==0 ? 0 : 3);
+    if (array->i32==2) {
+        RValue row{}; row.kind=kArray; row.i32=100+index; return row;
+    }
+    if (array->i32>=100) {
+        if (index==1 && array->i32<=101) return handle(700+array->i32-100,kString);
+        if (index==6) { RValue r{}; r.kind=kArray; r.i32=array->i32==104?3:4; return r; }
+        return Real(-1);
+    }
+    if (array->i32==3) return Real(index==0 ? 0 : 2);
+    if (array->i32==4) { const int recipe[]={1,2,4,1};return Real(recipe[index]); }
+    CHECK(array->kind==kArray && (index==0 || index==1));
+    return Real(index==0 ? fake::job : fake::runs);
+}
+RValue String(const char* text) {
+    if(std::string(text)=="energy" || std::string(text)=="energyMax") {
+        RValue r{};r.kind=kString;r.i32=std::string(text)=="energy"?810:811;return r;
+    }
+    CHECK(std::string(text)=="objNewBuilding" || std::string(text)=="objFurnace");
+    RValue r{}; r.kind=kString; r.i32=std::string(text)=="objFurnace"?109:282; return r;
+}
+std::string ToString(const RValue& r) {
+    if (r.kind!=kString) return {};
+    if (r.i32>=600 && r.i32<=605) return fake::buildings[r.i32-600];
+    if (r.i32==606) return "Forager";
+    if (r.i32==700) return "wood";
+    if (r.i32==701) return "stone";
+    return r.i32==109 ? "objFurnace" : "objNewBuilding";
+}
+static void __cdecl Marker(RValue*, CInstance*, CInstance*, int, RValue*) {CHECK(false);}
+BuiltinFn BuiltinAddress(const char* name) {
+    CHECK(std::string(name)=="variable_instance_set");
+    return fake::namedEnergy ? Marker : nullptr;
+}
+bool CallBuiltin(const char* name,CInstance*,int argc,RValue* arg,RValue* result) {
+    if(std::string(name).find("variable_instance_")==0) {
+        CHECK(fake::namedEnergy && arg[0].real==42 && arg[1].kind==kString && (arg[1].i32==810 || arg[1].i32==811));
+        if(std::string(name)=="variable_instance_set") {
+            CHECK(argc==3 && arg[1].i32==810 && arg[2].real<=fake::hostLimit);
+            fake::hostEnergy=arg[2].real;
+        } else {
+            CHECK(argc==2);
+            *result=Real(std::string(name)=="variable_instance_exists"?1:arg[1].i32==810?fake::hostEnergy:fake::hostLimit);
+        }
+        return true;
+    }
+    if (std::string(name)=="asset_get_index") {
+        CHECK(argc==1 && ToString(*arg)=="objNewBuilding"); *result=Real(282); return true;
+    }
+    if (std::string(name)=="object_get_name") {
+        CHECK(argc==1 && ToReal(*arg)==109); *result=String("objFurnace"); return true;
+    }
+    CHECK(arg->kind==kArray);
+    CHECK(std::string(name)=="array_length_1d" && argc==1);
+    *result=Real(lengthOf(arg->i32)); return true;
+}
+
+RValue* __cdecl StructureGet(CInstance*,CInstance*,RValue* result,int argc,RValue** args) {
+    CHECK(argc==2);
+    const int row=int(args[0]->real);
+    CHECK(row==1 || row==2 || row==3 || row==5);
+    const bool unlocked=row!=3 && !(row==1 && fake::lockFurnace);
+    if (args[1]->real==11) *result=Real(unlocked);
+    else {
+        CHECK(args[1]->real==5 && unlocked);
+        *result=handle(30+row);
+    }
+    return result;
+}
+RValue* __cdecl MaxBuild(CInstance*,CInstance*,RValue* result,int argc,RValue** args) {
+    CHECK(argc==1);
+    const int row=int(args[0]->real);
+    CHECK((row==1 && !fake::lockFurnace) || row==2 || row==5);
+    const int wood=fake::grid[0].amount, stone=fake::grid[1].amount;
+    *result=Real(row==1?stone/fake::stonePrice:row==2?(std::min)(wood/4,stone):wood/3);
+    return result;
+}
+RValue* __cdecl ItemGet(CInstance*,CInstance*,RValue* result,int argc,RValue** args) {
+    CHECK(argc==2);
+    if(args[1]->real==7) { *result=Real(300); return result; }
+    CHECK(args[1]->real==12);
+    *result=Real(fake::locked ? 0 : 1); return result;
+}
+RValue* __cdecl MaxCraft(CInstance*,CInstance*,RValue* result,int argc,RValue**) {
+    CHECK(argc==1);
+    *result=Real(fake::craftLimit); return result;
+}
+
+RValue* __cdecl Count(CInstance*,CInstance*,RValue* result,int argc,RValue** args) {
+    CHECK(argc==1);
+    int total=0;
+    for (const auto& cell:fake::grid) if (cell.id==args[0]->real) total+=cell.amount;
+    *result=Real(total);
+    return result;
+}
+RValue* __cdecl Remove(CInstance*,CInstance*,RValue* result,int argc,RValue** args) {
+    CHECK(argc==1 || argc==2);
+    ++fake::debits;
+    for (auto& cell:fake::grid) {
+        if (cell.id!=args[0]->real || cell.amount<1) continue;
+        if (!fake::rejectRemoval && fake::rejectId!=cell.id) cell.amount-=argc==1?1:int(args[1]->real);
+        return result;
+    }
+    CHECK(false);
+    return result;
+}
+RValue* __cdecl Gain(CInstance*,CInstance*,RValue* result,int argc,RValue** args) {
+    CHECK(argc==2);
+    for (auto& cell:fake::grid) if (cell.id==args[0]->real) {cell.amount+=int(args[1]->real);return result;}
+    CHECK(false);return result;
+}
+// All script calls stay inside this executable, including failures.
+RValue* __cdecl MenuState(CInstance*,CInstance*,RValue* result,int argc,RValue**) {
+    CHECK(argc==0); *result=Real(fake::menu?1:0); return result;
+}
+template<> EventFn At<EventFn>(uint32_t) {
+    CHECK(false); return nullptr; // fixture never spawns drops
+}
+template<> ScriptFn At<ScriptFn>(uint32_t address) {
+    if (address==0x0070DD60) return StructureGet;
+    if (address==0x00840EA0) return MaxBuild;
+    if (address==0x00835040) return MenuState;
+    if (address==0x006C5F10) return ItemGet;
+    if (address==0x006AC690) return Gain;
+    if (address==0x008406F0) return MaxCraft;
+    if (address==0x006AB090) return Count;
+    CHECK(address==script::RemoveItem);
+    return Remove;
+}
+}
+
+#include "couch_bag.cpp"
+
+#include "couch_craft.cpp"
+#include "couch_build.cpp"
+
+// Model only the private cursor lifetime. The native object, movement,
+// collision, payment and completion events require an actual game runtime.
+namespace coop::couch_place {
+bool Active(int owner) { return fake::byOwner(owner)!=nullptr; }
+void Begin(yyc::CInstance* first,int id,int structure,int owner) {
+    CHECK(first && !Active(owner) && (owner==1 || owner==2));
+    auto* p=fake::byId(id);
+    CHECK(p && !p->owner && p->structure==structure);
+    p->owner=owner;
+}
+void Close(int owner) {
+    if(auto* p=fake::byOwner(owner)) *p={};
+}
+void Step(const couch_input::Pad& pad,int owner) {
+    if (!pad.connected || (pad.pressed & XINPUT_GAMEPAD_B)) Close(owner);
+}
+void Draw(int,bool) {}
+yyc::CInstance* Focus(int owner) { return Active(owner)?yyc::FindInstance(fake::byOwner(owner)->id):nullptr; }
+}
+namespace coop::couch_land {
+int Selection(int owner) { return Active(owner)?24:-1; }
+bool Resume(yyc::CInstance* first,int owner,int tile) {return tile==24 && Open(first,owner);}
+int Marker(int owner){return fake::mapTile[owner-1];}
+bool ToggleMarker(int owner,int tile) {
+    auto& n=fake::mapTile[owner-1];n=n==tile?-1:tile;
+    return n>=0;
+}
+bool Active(int owner) { return (owner==1 || owner==2) && fake::landOpen[owner-1]; }
+bool Open(yyc::CInstance* first,int owner) {
+    CHECK(first && couch_build::Active(owner));
+    fake::landOpen[owner-1]=fake::landAvailable;
+    return Active(owner);
+}
+void Close(int owner) { if (Active(owner)) fake::landOpen[owner-1]=false; }
+bool Step(yyc::CInstance* first,const couch_input::Pad& pad,int owner) {
+    CHECK(first && Active(owner) && couch_build::Active(owner));
+    if (!pad.connected || (pad.pressed & XINPUT_GAMEPAD_B)) {
+        Close(owner);
+        return false;
+    }
+    // The test tile is adjacent. The real map computes reachability itself.
+    return (pad.pressed & (XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_Y))!=0;
+}
+void Draw(int,bool) {}
+void Observe(yyc::CInstance* first) { CHECK(first); ++fake::observations; }
+void Reset() {
+    Close(1); Close(2);
+    fake::focusCalls=fake::observations=0;
+}
+void FocusSign(yyc::CInstance* first) {
+    CHECK(first && fake::menu && !Active(1) && !Active(2));
+    ++fake::focusCalls;
+}
+}
+
+namespace coop::home {
+Partner& Data() { static Partner p; return p; }
+Settings& Config() { static Settings s; return s; }
+#ifndef COUCH_MENU_INTEGRATION
+int Color(int) { return 0; }
+bool SettingsOpen() { return false; }
+void Notify(const std::string& msg,int) { fake::notice=msg; }
+#endif
+void Dirty() { ++fake::dirty; }
+}
+namespace coop::gui {
+void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
+void SpritePart(int,int,double,double,double,double,double,double,double,double,int) {}
+#ifndef COUCH_MENU_INTEGRATION
+double GuiWidth() { return 1280; }
+double GuiHeight() { return 720; }
+void Text(double x,double y,const std::string&,double,int,int) {
+    if (!fake::labels++) { fake::firstX=x; fake::firstY=y; }
+}
+void Fill(const Rect&,int,double) {}
+#endif
+}
+namespace coop { void Log(const char*,...) {} }
+namespace coop::couch {
+bool Active() { return fake::dispatch; }
+bool P1Down() { return fake::fallen; }
+bool NativeDeathActive() {return false;}
+}
+namespace coop::puppet {
+yyc::CInstance* Instance(net::PeerId id) { CHECK(id==couch::kPeer); return fake::guest; }
+void BeginActing(net::PeerId peer) { CHECK(peer==couch::kPeer && !fake::acting);fake::acting=true; }
+void EndActing() { CHECK(fake::acting);fake::acting=false; }
+}
+#ifndef COUCH_MENU_INTEGRATION
+namespace couch_input {
+const Pad& Primary() { return fake::primary; }
+unsigned FocusEpoch() {return fake::epoch;}
+void GuardGuestExit() {}
+void Personal(bool available,bool open) {
+    CHECK(available || !open);
+    fake::personal=available; fake::hostBlocked=open;
+}
+void FullMenu() { CHECK(fake::personal && !fake::hostBlocked); ++fake::hostRequests; }
+void SetSharedMenu(bool active,bool openBag) {
+    fake::shared=active;
+    if (openBag) { CHECK(active); ++fake::guestRequests; }
+}
+bool SharedMenu() { return fake::shared; }
+void BuildTab() { ++fake::buildTabs; }
+}
+
+int main() {
+    std::setvbuf(stdout,nullptr,_IONBF,0);
+    using namespace coop::couch_items;
+    using fake::grid;
+    yyc::CInstance first;
+    auto& share=coop::home::Data().items;
+    auto press=[&](unsigned button) {
+        couch_input::Pad pad{};
+        pad.pressed=button;
+        return BagStep(&first,pad,1);
+    };
+    grid[0]={0,7};
+    grid[12]={54,2};
+    grid[39]={0,2};
+    Pickup(nullptr,&first,[](auto*,auto*) { ++fake::callbacks; fake::grid[0].amount+=3; });
+    CHECK(fake::callbacks==1 && share.size()==1 && share.at(0)==3 && fake::dirty>0);
+    Pickup(nullptr,&first,[](auto*,auto*) { ++fake::callbacks; });
+    CHECK(fake::callbacks==2 && share.at(0)==3);
+    CHECK(press(XINPUT_GAMEPAD_DPAD_UP) && BagOpen());
+    press(XINPUT_GAMEPAD_DPAD_LEFT); CHECK(share.at(0)==2);
+    press(XINPUT_GAMEPAD_DPAD_RIGHT); CHECK(share.at(0)==3);
+    press(XINPUT_GAMEPAD_A); CHECK(share.at(0)==12);
+    press(XINPUT_GAMEPAD_DPAD_RIGHT); CHECK(share.at(0)==12);
+    press(XINPUT_GAMEPAD_X); CHECK(share.empty());
+    CHECK(grid[0].amount==10 && grid[39].amount==2);
+    std::puts("PASS pickup deltas, duplicate stacks, transfer bounds and conservation");
+
+    press(XINPUT_GAMEPAD_DPAD_DOWN);
+    grid[1]={3,17}; // P1 added a stack before the selected one.
+    press(XINPUT_GAMEPAD_A); CHECK(share.at(54)==2 && share.size()==1);
+    grid[12].amount=1; // P1 spent a unit at a station.
+    press(0); CHECK(share.at(54)==1);
+    grid[12]={};
+    press(XINPUT_GAMEPAD_A); CHECK(share.empty()); // No accidental transfer on removal.
+    press(XINPUT_GAMEPAD_B); CHECK(!BagOpen());
+    std::puts("PASS selection stability and simulated crafting reconciliation");
+
+    grid[12]={54,2};
+    CHECK(!Eat(&first) && grid[12].amount==2);
+    share[54]=1;
+    fake::rejectRemoval=true;
+    CHECK(!Eat(&first) && grid[12].amount==2 && share.at(54)==1);
+    fake::rejectRemoval=false;
+    CHECK(Eat(&first) && grid[12].amount==1 && share.empty());
+    grid[19]={84,1};
+    CHECK(!ConsumeArrow(&first));
+    coop::home::Config().bags=0;
+    CHECK(ConsumeArrow(&first) && grid[19].amount==0 && !ConsumeArrow(&first));
+    Pickup(nullptr,&first,[](auto*,auto*) { ++fake::callbacks; fake::grid[0].amount+=3; });
+    CHECK(fake::callbacks==3 && share.empty());
+    std::puts("PASS simulated consume success and failure, arrows and shared mode");
+
+    share[54]=500;
+    share[71]=3;
+    press(0); CHECK(share.at(54)==1 && share.size()==1);
+    fake::available=false;
+    press(XINPUT_GAMEPAD_DPAD_UP);
+    CHECK(!BagOpen() && !fake::notice.empty() && share.at(54)==1);
+    fake::available=true;
+    fake::height=1;
+    press(XINPUT_GAMEPAD_DPAD_UP); CHECK(!BagOpen() && share.at(54)==1);
+    std::puts("PASS stale metadata clamp, missing grid and invalid dimensions");
+    namespace craft=coop::couch_craft;
+    yyc::CInstance second;
+    couch_input::Pad pad{};
+    fake::job=23;
+    CHECK(!craft::Open(&first,&yyc::furnace) && !BagOpen());
+    fake::job=-4;
+    CHECK(craft::Open(&first,&yyc::furnace) && BagOpen());
+    fake::stationX=100;
+    craft::Step(&first,&second,pad);
+    CHECK(!BagOpen());
+    fake::stationX=5;
+    CHECK(craft::Open(&first,&yyc::furnace));
+    fake::job=24; // P1 began working at this station.
+    craft::Step(&first,&second,pad);
+    CHECK(!BagOpen() && fake::job==24);
+    fake::job=-4;
+    CHECK(craft::Open(&first,&yyc::furnace));
+    pad.pressed=XINPUT_GAMEPAD_B;
+    craft::Step(&first,&second,pad);
+    CHECK(!BagOpen() && fake::job==-4);
+    std::puts("PASS furnace ownership, distance and cancellation");
+    grid[0]={0,4}; grid[39]={}; grid[1]={1,6}; grid[2]={4,2};
+    pad.pressed=XINPUT_GAMEPAD_A;
+    CHECK(craft::Open(&first,&yyc::furnace));
+    craft::Step(&first,&second,pad);
+    CHECK(!BagOpen() && fake::job==4 && fake::runs==1 && grid[0].amount==2);
+    CHECK(fake::duration==300 && fake::original==4);
+    fake::job=-4; fake::runs=0; fake::rejectId=4;
+    CHECK(craft::Open(&first,&yyc::furnace));
+    pad.pressed=XINPUT_GAMEPAD_DPAD_DOWN;
+    craft::Step(&first,&second,pad);
+    pad.pressed=XINPUT_GAMEPAD_A;
+    craft::Step(&first,&second,pad);
+    CHECK(fake::job==-4 && grid[1].amount==6 && grid[2].amount==2);
+    fake::rejectId=-1;
+    CHECK(craft::Open(&first,&yyc::furnace));
+    pad.pressed=XINPUT_GAMEPAD_DPAD_DOWN;
+    craft::Step(&first,&second,pad);
+    pad.pressed=XINPUT_GAMEPAD_A;
+    craft::Step(&first,&second,pad);
+    CHECK(fake::job==23 && fake::runs==1 && grid[1].amount==4 && grid[2].amount==1);
+    std::puts("PASS furnace single/multi ingredient payment, queue and rollback");
+    fake::job=-4; fake::runs=0;
+    fake::locked=true;
+    CHECK(!craft::Open(&first,&yyc::furnace) && !BagOpen());
+    fake::locked=false;
+    CHECK(craft::Open(&first,&yyc::furnace));
+    grid[0].amount=1; // One wood left when the player confirms.
+    craft::Step(&first,&second,pad);
+    CHECK(BagOpen() && grid[0].amount==1 && fake::job==-4);
+    grid[0].amount=2;
+    fake::failQueue=true;
+    craft::Step(&first,&second,pad);
+    CHECK(!BagOpen() && grid[0].amount==2 && fake::job==-4 && fake::runs==0);
+    CHECK(fake::original==23 && fake::duration==300);
+    std::puts("PASS recipe locks, revalidation and queue write failure rollback");
+
+    auto action=[&](unsigned button) {
+        pad.pressed=button;
+        craft::Step(&first,&second,pad);
+    };
+    constexpr unsigned right=XINPUT_GAMEPAD_DPAD_RIGHT, left=XINPUT_GAMEPAD_DPAD_LEFT;
+    constexpr unsigned confirm=XINPUT_GAMEPAD_A, down=XINPUT_GAMEPAD_DPAD_DOWN;
+    fake::failQueue=false;
+    grid[0]={0,60}; grid[1]={1,30}; grid[2]={4,4};
+    CHECK(craft::Open(&first,&yyc::furnace));
+    for (int i=0;i<15;++i) action(right);
+    CHECK(craft::panel.quantity==10);
+    action(left); CHECK(craft::panel.quantity==9);
+    action(down); CHECK(craft::panel.quantity==1);
+    for (int i=0;i<5;++i) action(right);
+    CHECK(craft::panel.quantity==4);
+    action(left);
+    action(confirm);
+    CHECK(fake::job==23 && fake::runs==3 && fake::duration==300);
+    CHECK(grid[1].amount==24 && grid[2].amount==1);
+    std::puts("PASS quantity bounds, recipe reset, batch queue and multiplied charges");
+
+    fake::job=-4; fake::runs=0; fake::craftLimit=3;
+    CHECK(craft::Open(&first,&yyc::furnace));
+    for (int i=0;i<7;++i) action(right);
+    CHECK(craft::panel.quantity==3);
+    grid[0].amount=4;
+    action(confirm);
+    CHECK(BagOpen() && craft::panel.quantity==2 && fake::runs==0 && grid[0].amount==4);
+    action(confirm);
+    CHECK(fake::job==4 && fake::runs==2 && grid[0].amount==0);
+    std::puts("PASS native craft cap and insufficient batch requires fresh confirmation");
+
+    fake::job=-4; fake::runs=0;
+    grid[2].amount=10;
+    for (int failure=0;failure<2;++failure) {
+        fake::failQueue=(failure==1);
+        fake::rejectId=(failure==0)?4:-1;
+        CHECK(craft::Open(&first,&yyc::furnace));
+        action(down); action(right); action(right); action(confirm);
+        CHECK(!BagOpen() && fake::job==-4 && fake::runs==0);
+        CHECK(grid[1].amount==24 && grid[2].amount==10);
+        CHECK(fake::notice=="craft unavailable");
+    }
+    std::puts("PASS full batch refund after second debit or queue write failure");
+
+    // Both owners dispatch in sequence on the same game thread. No threads
+    // or fake menu pause: a spend between callbacks must be visible immediately.
+    constexpr unsigned up=XINPUT_GAMEPAD_DPAD_UP, cancel=XINPUT_GAMEPAD_B,
+                       give=XINPUT_GAMEPAD_X, full=XINPUT_GAMEPAD_Y;
+    auto inventory=[&](int owner,unsigned button) {
+        couch_input::Pad input{};
+        input.connected=true;
+        input.pressed=input.down=button;
+        return BagStep(&first,input,1,owner);
+    };
+    auto craftPress=[&](int owner,unsigned button) {
+        couch_input::Pad input{};
+        input.connected=true;
+        input.pressed=input.down=button;
+        return craft::Step(&first,&second,input,owner);
+    };
+    auto preview=[&](int owner) {
+        CHECK(craft::Open(&first,&yyc::furnace,owner));
+        CHECK(craft::Active(owner) && BagOpen(owner));
+    };
+    auto drawBoth=[&]() {
+        for (bool stacked : {false,true}) {
+            for (int owner : {1,2}) {
+                fake::labels=0;
+                DrawBag(&first,stacked,owner);
+                CHECK(fake::labels>0);
+                if (stacked) CHECK((fake::firstY<360)==(owner==1));
+                else CHECK((fake::firstX<640)==(owner==1));
+            }
+        }
+    };
+    auto reset=[&]() {
+        CloseBag(1); CloseBag(2);
+        coop::home::Config().bags=1;
+        fake::height=2; fake::available=true;
+        fake::job=-4; fake::runs=0; fake::duration=0; fake::original=-4;
+        fake::craftLimit=99; fake::failQueue=false; fake::rejectId=-1;
+        fake::stationX=5; fake::debits=0;
+        share.clear(); grid={};
+        grid[0]={0,12}; grid[1]={1,10}; grid[2]={4,6};
+    };
+    reset();
+    const int events=fake::callbacks;
+    CHECK(inventory(1,up) && inventory(2,up));
+    CHECK(BagOpen(1) && BagOpen(2));
+    drawBoth();
+    inventory(2,down); // P2 selects stone while P1 stays on wood.
+    inventory(1,give); inventory(2,confirm);
+    CHECK(share.size()==2 && share.at(0)==12 && share.at(1)==10);
+    inventory(1,right); inventory(2,left);
+    CHECK(share.at(0)==11 && share.at(1)==9);
+    inventory(1,left); inventory(2,right);
+    CHECK(share.at(0)==12 && share.at(1)==10);
+    inventory(1,confirm); inventory(2,give);
+    CHECK(share.empty() && grid[0].amount==12 && grid[1].amount==10 && !fake::debits);
+    inventory(2,cancel); CHECK(BagOpen(1) && !BagOpen(2));
+    inventory(2,up); inventory(1,cancel); CHECK(!BagOpen(1) && BagOpen(2));
+    inventory(1,cancel); CHECK(BagOpen(1) && BagOpen(2)); // P1's normal B shortcut
+    CHECK(fake::callbacks==events);
+    std::puts("PASS concurrent player packs, independent focus, transfer directions and close");
+
+    // Interleaved same-stack requests must clamp to a single authoritative balance.
+    for (int i=0;i<18;++i) {
+        inventory(1,left); inventory(2,right);
+        CHECK(share.at(0)==(std::min)(12,2*(i+1)) && grid[0].amount==12);
+    }
+    grid[0].amount=5;
+    inventory(2,0); inventory(1,0);
+    CHECK(share.at(0)==5);
+    for (int i=0;i<5;++i) { inventory(2,left); inventory(1,right); }
+    CHECK(share.empty() && grid[0].amount==5 && !fake::debits);
+    coop::home::Config().bags=0;
+    inventory(1,give); inventory(2,confirm);
+    CHECK(share.empty() && BagOpen(1) && BagOpen(2));
+    fake::available=false;
+    inventory(1,0); CHECK(!BagOpen(1) && BagOpen(2));
+    inventory(2,0); CHECK(!BagOpen(2));
+    std::puts("PASS same-stack clamps, shared mode and per-owner invalidation");
+
+    reset();
+    inventory(1,up); inventory(2,up);
+    inventory(2,couch_input::kLT);
+    inventory(2,confirm);
+    CHECK(share.empty());
+    inventory(1,give);
+    inventory(2,give); // row first appeared this frame
+    CHECK(share.at(0)==12);
+    inventory(1,couch_input::kLT);
+    inventory(1,give); // P1 sees only stone and coal
+    CHECK(share.at(1)==10 && share.at(0)==12);
+    inventory(1,give); // stone disappeared, ignore action on replacement
+    CHECK(!share.count(4));
+    inventory(2,couch_input::kLT);
+    inventory(2,confirm);
+    CHECK(share.size()==3 && share.at(4)==6 && !fake::debits);
+    std::puts("PASS independent pack filters preserve hidden shares and guard stale and newly appearing rows");
+
+    reset();
+    inventory(1,up); inventory(2,up);
+    for (int n : {1,2,3,7,1000000000}) {
+        grid[0].amount=n;
+        for(int owner : {1,2}) {
+            inventory(owner,confirm);
+            inventory(3-owner,couch_input::kRT);
+            inventory(owner,couch_input::kRT);
+            CHECK(share[0]==n/2+(owner==2?n%2:0) && grid[0].amount==n);
+        }
+    }
+    CHECK(!fake::debits);
+    std::puts("PASS even split is stable for both owners, odd amounts and maximum stacks");
+
+    reset();
+    inventory(1,up); inventory(2,up);
+    constexpr unsigned toolsButton=XINPUT_GAMEPAD_LEFT_THUMB;
+    inventory(1,toolsButton);inventory(2,toolsButton);
+    inventory(1,down); inventory(2,up);
+    inventory(1,confirm); inventory(2,confirm);
+    CHECK(fake::selected==1 && coop::home::Data().tool==126 && share.empty());
+    fake::toolbar[2]=129; // changed after display, before confirmation
+    inventory(2,confirm);
+    CHECK(coop::home::Data().tool==126);
+    inventory(2,up); inventory(2,confirm);
+    CHECK(coop::home::Data().tool==129);
+    fake::toolbar[1]=-4;
+    inventory(1,confirm);
+    CHECK(fake::selected==1);
+    inventory(1,cancel);CHECK(BagOpen(1));
+    inventory(1,cancel);CHECK(!BagOpen(1) && BagOpen(2));
+    fake::toolbar={114,121,126,-4};fake::selected=0;
+    std::puts("PASS separate tool selections, upgraded and missing rows, B to backpack");
+    auto& diner=coop::home::Data();
+    diner.hp=2;diner.energy=100;
+    grid[3]={54,2};
+    inventory(2,give);
+    CHECK(diner.hp==2 && !fake::debits);
+    share[54]=2;
+    inventory(2,give);
+    CHECK(diner.hp==3 && diner.energy==100 && fake::debits==1 && share.at(54)==1);
+    inventory(2,give);
+    CHECK(fake::debits==1 && share.at(54)==1);
+    diner.tool=0;
+    std::puts("PASS P2 meal works at low health and full energy, refuses unowned or unnecessary food");
+    reset();
+    grid[3]={54,5};grid[4]={82,2};grid[5]={84,5};
+    diner.hp=1;diner.energy=40;
+    for(int who : {1,2}) {inventory(who,up);inventory(who,toolsButton);inventory(who,left);}
+    CHECK(BookmarkBag(1).supplies && BookmarkBag(2).supply==54);
+    inventory(1,down);inventory(2,down);
+    inventory(1,confirm);inventory(2,confirm);
+    CHECK(share.at(82)==1 && !fake::debits && diner.hp==1);
+    inventory(2,confirm);
+    CHECK(grid[4].amount==1 && grid[3].amount==5 && !share.count(82));
+    CHECK(fake::debits==1 && diner.hp==2 && diner.energy==70);
+    inventory(2,confirm);
+    CHECK(fake::debits==1 && diner.hp==2 && diner.energy==70);
+    std::puts("PASS directed supply gift and stale press rejection, eating only the requested item");
+    inventory(1,down);inventory(2,down);inventory(2,couch_input::kRT);
+    CHECK(share.at(84)==2 && BookmarkBag(2).supply==84);
+    inventory(2,confirm);
+    CHECK(fake::debits==1 && grid[5].amount==5);
+    inventory(2,give);
+    CHECK(share.at(84)==1 && grid[5].amount==5);
+    auto saved=BookmarkBag(2);CloseBag(2);
+    CHECK(ResumeBag(&first,2,saved) && BookmarkBag(2).supply==84);
+    inventory(2,cancel);CHECK(BookmarkBag(2).tools && !BookmarkBag(2).supplies);
+    diner.hp=3;diner.energy=100;
+    std::puts("PASS ammo split and give, cannot eat arrows, interrupted supplies reopen at same selection");
+
+    reset();
+    grid[3]={54,5};grid[4]={84,3};share[54]=4;
+    fake::host=&first;
+    fake::hostHp=2;fake::hostEnergy=45;
+    inventory(1,up);inventory(1,toolsButton);inventory(1,left);
+    inventory(1,couch_input::kLT);
+    CHECK(fake::debits==1 && grid[3].amount==4 && share.at(54)==4 && fake::hostHp==3 && fake::hostEnergy==75);
+    inventory(1,couch_input::kLT);
+    CHECK(fake::debits==1 && fake::hostEnergy==75 && diner.energy==100);
+    inventory(1,down);inventory(1,couch_input::kLT);
+    CHECK(fake::debits==1 && grid[4].amount==3);
+    inventory(1,cancel);inventory(1,give);
+    CHECK(fake::debits==1 && fake::hostEnergy==75);
+    share[54]=3;
+    inventory(1,give);inventory(1,give);
+    CHECK(fake::debits==2 && grid[3].amount==3 && share.at(54)==3 && fake::hostEnergy==100);
+    std::puts("PASS P1 eats only their portion from private supplies and tools, capped at maximum energy");
+    fake::namedEnergy=false;
+    coop::home::Config().bags=0;
+    inventory(1,give);
+    CHECK(fake::debits==2 && fake::hostHp==3);
+    fake::hostHp=1;fake::hostEnergy=62;fake::fallen=true;
+    inventory(1,give);
+    CHECK(fake::debits==2 && fake::hostHp==1);
+    fake::fallen=false;fake::rejectRemoval=true;
+    inventory(1,give);
+    CHECK(fake::debits==3 && fake::hostHp==1 && grid[3].amount==3);
+    fake::rejectRemoval=false;
+    inventory(1,give);
+    CHECK(fake::debits==4 && fake::hostHp==2 && fake::hostEnergy==62 && grid[3].amount==2);
+    fake::namedEnergy=true;fake::hostHp=3;fake::hostEnergy=100;
+    std::puts("PASS no host meal for downed or full players, no benefits on payment failure, missing energy support is hearts only");
+
+    reset();
+    inventory(1,up); inventory(2,up);
+    inventory(1,left); inventory(2,right);
+    auto holdTransfer=[&](int owner,unsigned direction,int ticks) {
+        couch_input::Pad held{};
+        held.connected=true; held.down=direction;
+        for(int i=0;i<ticks;++i) CHECK(BagStep(&first,held,i,owner));
+    };
+    holdTransfer(1,left,21); holdTransfer(2,right,21);
+    CHECK(share.at(0)==2);
+    holdTransfer(1,left,6); holdTransfer(2,right,1);
+    CHECK(share.at(0)==5);
+    grid[0]={};
+    holdTransfer(1,left,60); holdTransfer(2,right,60);
+    CHECK(share.empty());
+    inventory(2,right);
+    holdTransfer(2,right,90);
+    CHECK(share.at(1)==10);
+    grid[1].amount=18;
+    holdTransfer(2,right,60);
+    CHECK(share.at(1)==10 && !fake::debits);
+    std::puts("PASS held transfers repeat separately and stop at stack removal or exhaustion");
+
+    reset();
+    inventory(1,up); inventory(2,up);
+    inventory(2,down);
+    grid[1]={}; // The selected stone stack disappeared just before P2 confirmed.
+    inventory(2,confirm);
+    CHECK(share.empty() && BagOpen(2));
+    inventory(1,left);
+    CHECK(share.size()==1 && share.at(0)==1 && grid[2].amount==6);
+    CloseBag(2);
+    CHECK(BagOpen(1) && !BagOpen(2));
+    std::puts("PASS a removed selection cannot transfer a different stack or move the partner cursor");
+
+    reset();
+    for (int i=0;i<11;++i) grid[i]={i,10+i};
+    inventory(1,up); inventory(2,up);
+    couch_input::Pad held{};
+    held.connected=true;
+    held.down=up;
+    for (unsigned frame=2;frame<=8;++frame) {
+        CHECK(BagStep(&first,held,frame,1));
+        CHECK(BagStep(&first,held,frame,2));
+    }
+    inventory(1,XINPUT_GAMEPAD_RIGHT_SHOULDER);
+    held.down=down;
+    for (unsigned frame=1;frame<=21;++frame) {
+        inventory(1,0);
+        CHECK(BagStep(&first,held,frame,2));
+    }
+    inventory(1,give); inventory(2,confirm);
+    CHECK(share.size()==2 && share.at(8)==18 && share.at(2)==12);
+    inventory(1,XINPUT_GAMEPAD_LEFT_SHOULDER);
+    inventory(1,give);
+    CHECK(share.at(0)==10 && !fake::debits);
+    CHECK(inventory(1,full) && !BagOpen(1) && BagOpen(2));
+    CHECK(inventory(2,full) && !BagOpen(2));
+    // The outer game controller, not BagStep, owns the vanilla menu handoff.
+    CHECK(fake::callbacks==events);
+    std::puts("PASS independent paging, held directions, repeat cadence and Y exit");
+
+    reset();
+    for (int i=0;i<10;++i) grid[i]={i,10+i};
+    inventory(1,up);inventory(2,up);
+    inventory(1,0);inventory(2,0);
+    auto stick=[&](int owner,float x,float y) {
+        couch_input::Pad raw{};raw.connected=true;raw.x=x;raw.y=y;
+        CHECK(BagStep(&first,raw,1,owner));inventory(owner,0);
+    };
+    stick(1,.95f,.2f);stick(1,0,1); // 0 -> 1 -> 5
+    stick(2,-1,0);stick(2,0,-1);stick(2,1,0);stick(2,0,1); // 9 -> 5 -> 6 -> clipped 9
+    CHECK(share.empty());
+    inventory(1,give);inventory(2,confirm);
+    CHECK(share.size()==2 && share.count(5) && share.count(9) && share.at(5)==15 && share.at(9)==19);
+    std::puts("PASS two-dimensional stick navigation, page traversal and incomplete last row");
+
+    for (int winner : {1,2}) {
+        reset();
+        const int other=3-winner;
+        preview(1); preview(2);
+        craftPress(1,right);                 // two coal, costing four wood
+        craftPress(2,down); craftPress(2,right); craftPress(2,right); // three bricks
+        drawBoth();
+        craftPress(winner,confirm);
+        CHECK(fake::job==(winner==1?4:23) && fake::runs==(winner==1?2:3));
+        CHECK(!craft::Active(winner));
+        craftPress(other,confirm);
+        CHECK(!craft::Active(other) && !BagOpen(1) && !BagOpen(2));
+        CHECK(fake::job==(winner==1?4:23) && fake::runs==(winner==1?2:3));
+        CHECK(grid[0].amount==(winner==1?8:12) && grid[1].amount==(winner==1?10:4));
+        CHECK(grid[2].amount==(winner==1?6:3) && fake::debits==(winner==1?1:2));
+        CHECK(!craft::Open(&first,&yyc::furnace,other));
+        CHECK(fake::callbacks==events);
+    }
+    std::puts("PASS competing furnace confirmations, either owner wins without double charge");
+
+    reset();
+    preview(1); preview(2);
+    craftPress(1,cancel);
+    CHECK(!BagOpen(1) && craft::Active(2));
+    preview(1);
+    fake::job=24; fake::runs=4;
+    craftPress(1,confirm); craftPress(2,confirm);
+    CHECK(!BagOpen(1) && !BagOpen(2) && fake::job==24 && fake::runs==4 && !fake::debits);
+    for (int crafter : {1,2}) {
+        reset();
+        int partner=3-crafter;
+        inventory(partner,up); inventory(partner,partner==1?give:confirm);
+        CHECK(share.at(0)==12);
+        preview(crafter); drawBoth();
+        craftPress(crafter,confirm);
+        CHECK(BagOpen(partner) && !BagOpen(crafter));
+        inventory(partner,0);
+        CHECK(share.at(0)==10 && grid[0].amount==10 && fake::job==4 && fake::debits==1);
+    }
+    CHECK(fake::callbacks==events);
+    std::puts("PASS external furnace use invalidates both panels; crafting reconciles partner's open pack");
+
+    for (int distant : {1,2}) {
+        reset();
+        int nearOwner=3-distant;
+        preview(1); preview(2);
+        auto& away=distant==1?first:second;
+        away.x=130;
+        CHECK(!craftPress(distant,full) && !craft::Active(distant));
+        CHECK(craft::Active(nearOwner) && fake::job==-4 && !fake::debits);
+        CHECK(craftPress(nearOwner,full));
+        CHECK(!craft::Active(nearOwner) && !craftPress(nearOwner,full));
+        away.x=0;
+    }
+    CHECK(fake::callbacks==events+2);
+    std::puts("PASS owner-specific proximity and exactly one native menu request for Y");
+
+    for (int failed : {1,2}) {
+        reset();
+        preview(1); preview(2);
+        craftPress(failed,down);
+        fake::failQueue=true;
+        CHECK(!craftPress(failed,confirm));
+        CHECK(!craft::Active(failed) && craft::Active(3-failed));
+        CHECK(fake::job==-4 && !fake::runs && grid[1].amount==10 && grid[2].amount==6);
+        fake::failQueue=false;
+        CHECK(!craftPress(3-failed,confirm));
+        CHECK(fake::job==4 && fake::runs==1 && grid[0].amount==10);
+        CHECK(grid[1].amount==10 && grid[2].amount==6);
+    }
+    std::puts("PASS one owner's failed queue rolls back without invalidating the partner's preview");
+
+    // Integration: production couch.cpp dispatches HostStep before Tick. Observe
+    // Personal's host suppression and Tick's movement result separately. No fake
+    // input queue is advanced until both consumers have seen the same frame.
+    fake::host=&first;
+    fake::guest=&second;
+    fake::dispatch=true;
+    auto report=[](unsigned buttons) {
+        couch_input::Pad p{};
+        p.connected=true;
+        p.pressed=p.down=buttons;
+        return p;
+    };
+    namespace build=coop::couch_build;
+    using build::Action;
+    reset();
+    CHECK(!build::Open(&first,0) && !build::Open(&first,3));
+    CHECK(build::Open(&first,1) && build::Open(&first,2));
+    CHECK(build::Selected(1)==1 && build::Selected(2)==1);
+    auto axis=report(0);
+    axis.y=.8f;
+    CHECK(build::Step(&first,axis,1)==Action::None && build::Selected(1)==2);
+    CHECK(build::Step(&first,axis,1)==Action::None && build::Selected(1)==2);
+    CHECK(build::Step(&first,report(down|confirm),1)==Action::None && build::Selected(1)==1);
+    CHECK(build::Step(&first,report(XINPUT_GAMEPAD_LEFT_SHOULDER),2)==Action::None);
+    CHECK(build::Selected(1)==1 && build::Selected(2)==5);
+    CHECK(build::Step(&first,report(confirm),2)==Action::Place && build::Selected(2)==5);
+    CHECK(build::Step(&first,report(full),2)==Action::Full && build::Active(2));
+    CHECK(build::Step(&first,report(give),2)==Action::Land && build::Active(2));
+    CHECK(build::Step(&first,report(cancel),2)==Action::None && !build::Active(2));
+    CHECK(build::Selected(2)==-1 && build::Active(1));
+    fake::stonePrice=11;
+    CHECK(build::Step(&first,report(confirm),1)==Action::None && build::Active(1));
+    fake::stonePrice=7;
+    for (bool* blocked : {&fake::badRecipe,&fake::lockFurnace,&fake::noTable}) {
+        *blocked=true;
+        CHECK(build::Step(&first,report(confirm),1)==Action::None && build::Active(1));
+        *blocked=false;
+    }
+    CHECK(build::Step(&first,report(confirm),1)==Action::Place && build::Selected(1)==1);
+    CHECK(!fake::debits && !fake::cursorCount && grid[1].amount==10 && grid[0].amount==12);
+    build::Close(1);
+    std::puts("PASS two build pickers, categories, stick edges, stale unlocks, malformed costs and native price rechecks");
+    auto frame=[&](unsigned p1,unsigned p2) {
+        fake::primary=report(p1);
+        HostStep(&first);
+        return Tick(&first,&second,report(p2));
+    };
+    auto begin=[&]() {
+        Reset();
+        CHECK(!fake::hasPreview());
+        reset();
+        fake::menu=fake::placing=fake::fallen=false;
+        fake::cursorCount=fake::verifiedStructure=0;
+        CHECK(!fake::landOpen[0] && !fake::landOpen[1]);
+        fake::hostRequests=fake::guestRequests=fake::buildTabs=0;
+        CHECK(!fake::personal && !fake::hostBlocked && !fake::shared && !BorrowedMenu());
+        CHECK(!frame(0,0)); // settle controller edges on first gameplay frame
+        CHECK(fake::personal && !fake::hostBlocked);
+    };
+    begin();
+    const int nativeBefore=fake::callbacks;
+    CHECK(!frame(cancel,0)); // P1 B opens their own bag, P2 keeps moving.
+    CHECK(fake::hostBlocked && BagOpen(1) && !BagOpen(2));
+    CHECK(frame(0,full)); // P2 Y opens only their own bag.
+    CHECK(fake::hostBlocked && BagOpen(1) && BagOpen(2) && !fake::shared);
+    CHECK(frame(down,0));
+    CHECK(frame(give,confirm));
+    CHECK(share.at(1)==10 && share.at(0)==12 && fake::debits==0);
+    CHECK(frame(cancel,0) && !fake::hostBlocked && !BagOpen(1) && BagOpen(2));
+    CHECK(frame(0,cancel) && !BagOpen(2));
+    CHECK(!frame(0,0) && !fake::menu && !fake::shared && !fake::hostRequests && !fake::guestRequests);
+    CHECK(fake::callbacks==nativeBefore);
+    std::puts("PASS HostStep and Tick keep unoccupied partner mobile; both packs work without native UI");
+    for(int type:{112,125}) {
+        fake::payoutType=type;
+        fake::payoutLength=type==125?1:0;
+        fake::payout=99;
+        CHECK(!ReadyForCollection(&yyc::collection));
+        ++fake::payoutLength;
+        fake::payout=type==125?0:-4;
+        CHECK(!ReadyForCollection(&yyc::collection));
+        fake::payout=type==125?1:0;
+        CHECK(ReadyForCollection(&yyc::collection));
+    }
+    std::puts("PASS empty, short and ready fish trap and bank arrays are checked without extending them");
+
+    begin();
+    CHECK(frame(up,up) && fake::hostBlocked && BagOpen(2));
+    CHECK(frame(full,full)); // exactly one global request, P1 dispatches first
+    CHECK(!BagOpen(1) && !BagOpen(2) && !fake::shared && !fake::hostBlocked);
+    CHECK(fake::hostRequests==1 && !fake::guestRequests);
+    CHECK(frame(up,right) && !BagOpen(1) && !fake::shared); // transition pending
+    fake::menu=true;
+    CHECK(frame(cancel,up) && !fake::personal && !BagOpen(2));
+    CHECK(SideOpen(2) && frame(0,XINPUT_GAMEPAD_LEFT_THUMB) && !fake::shared && SideOpen(2));
+    fake::menu=false;
+    CHECK(frame(cancel,0) && !BagOpen(1) && !SideOpen(2)); // closing frame consumes side-pack input
+    CHECK(fake::hostRequests==1 && !fake::guestRequests);
+    std::puts("PASS simultaneous Y requests route only P1 and suppress panel reopening during native transition");
+
+    begin();
+    CHECK(frame(up,up));
+    CHECK(frame(0,full) && fake::shared && BorrowedMenu());
+    CHECK(!BagOpen(1) && !BagOpen(2) && !fake::personal);
+    CHECK(!fake::hostRequests && fake::guestRequests==1);
+    fake::menu=true;
+    CHECK(frame(up,0) && fake::shared && !BagOpen(1));
+    fake::menu=false; fake::placing=true;
+    CHECK(frame(0,0) && fake::shared);
+    fake::placing=false;
+    CHECK(frame(0,0) && !fake::shared && !BorrowedMenu());
+    CHECK(!frame(0,0) && fake::personal && !fake::hostBlocked);
+    std::puts("PASS P2 handoff closes both packs, retains focus through placement and restores host control");
+
+    begin();
+    CHECK(frame(right,right) && !fake::shared && fake::hostBlocked);
+    CHECK(build::Active(1) && build::Active(2) && BagOpen(1) && BagOpen(2));
+    drawBoth();
+    CHECK(frame(down,XINPUT_GAMEPAD_RIGHT_SHOULDER));
+    CHECK(build::Selected(1)==2 && build::Selected(2)==5 && !fake::menu);
+    CHECK(frame(cancel,0) && !BagOpen(1) && BagOpen(2) && !fake::hostBlocked);
+    CHECK(frame(0,cancel) && !BagOpen(2));
+    CHECK(!frame(right,0) && build::Active(1) && !BagOpen(2));
+    CHECK(!frame(cancel,0) && !BagOpen(1));
+    CHECK(!fake::debits && !fake::cursorCount);
+    std::puts("PASS private build dispatch, independent browsing, closing and movement flags");
+    begin();
+    CHECK(frame(up,right) && !fake::shared && BagOpen(1));
+    CHECK(frame(0,full) && fake::shared && !BagOpen(1));
+    fake::menu=true;
+    for (int i=0;i<24;++i) CHECK(frame(0,0));
+    CHECK(fake::buildTabs==1);
+    begin();
+    CHECK(frame(0,right));
+    CHECK(frame(0,full));
+    fake::menu=true;
+    CHECK(frame(0,down));
+    for (int i=0;i<24;++i) CHECK(frame(0,0));
+    CHECK(!fake::buildTabs);
+    begin();
+    CHECK(frame(0,right));
+    CHECK(frame(0,full));
+    for (int i=0;i<22;++i) frame(0,0);
+    CHECK(!fake::shared && !BorrowedMenu() && !fake::buildTabs);
+    std::puts("PASS Build opens one tab, cancels on manual navigation, and times out when the menu never appears");
+    namespace land=coop::couch_land;
+    begin();
+    CHECK(frame(right,right) && frame(down,0) && frame(give,give));
+    CHECK(land::Active(1) && land::Active(2) && !fake::shared && !fake::menu);
+    CHECK(frame(cancel,0) && !land::Active(1) && land::Active(2));
+    CHECK(build::Selected(1)==2 && build::Selected(2)==1);
+    CHECK(frame(0,cancel) && !land::Active(2) && build::Active(2));
+    CHECK(!fake::hostRequests && !fake::guestRequests && !fake::cursorCount);
+    std::puts("PASS simultaneous land panels and B returns each owner to their own build selection");
+    for (int owner : {1,2}) {
+        for (unsigned choice : {confirm,full,0u}) {
+            begin();
+            fake::landAvailable=choice!=0;
+            CHECK(frame(right,right));
+            frame(owner==1?give:0,owner==2?give:0);
+            if (choice) {
+                CHECK(land::Active(owner) && build::Active(owner) && build::Active(3-owner));
+                CHECK(!fake::shared && !fake::hostRequests && !fake::guestRequests);
+                frame(owner==1?choice:0,owner==2?choice:0);
+            }
+            CHECK(!land::Active(owner) && !BagOpen(1) && !BagOpen(2) && fake::shared==(owner==2));
+            CHECK(fake::hostRequests==(owner==1) && fake::guestRequests==(owner==2));
+            fake::menu=true;
+            for (int i=1;i<=65;++i) {
+                frame(0,0);
+                CHECK(fake::buildTabs==(i<19?0:i<38?1:2));
+                CHECK(fake::focusCalls==(i<58?0:1));
+            }
+            CHECK(fake::observations>0 && !fake::cursorCount && !fake::debits);
+            fake::landAvailable=true;
+        }
+        begin();
+        frame(owner==1?right:0,owner==2?right:0);
+        frame(owner==1?give:0,owner==2?give:0);
+        frame(owner==1?confirm:0,owner==2?confirm:0);
+        fake::menu=true;
+        for (int i=0;i<42;++i) frame(0,0);
+        CHECK(fake::buildTabs==2 && !fake::focusCalls);
+        frame(owner==1?down:0,owner==2?down:0);
+        for (int i=0;i<30;++i) frame(0,0);
+        CHECK(!fake::focusCalls && !fake::debits);
+        begin();
+        frame(owner==1?right:0,owner==2?right:0);
+        fake::stonePrice=11;
+        frame(owner==1?confirm:0,owner==2?confirm:0);
+        CHECK(build::Active(owner) && !fake::cursorCount && !fake::shared);
+        fake::stonePrice=7;
+        const auto hostX=first.x, guestX=second.x;
+        first.x=39; second.x=58;
+        frame(owner==1?confirm:0,owner==2?confirm:0);
+        first.x=hostX; second.x=guestX;
+        const auto* cursor=fake::byOwner(owner);
+        CHECK(cursor && cursor->x==(owner==1?32:64) && cursor->y==0);
+        CHECK(fake::cursorCount==1 && cursor->structure==1);
+        CHECK(fake::verifiedStructure>0);
+        CHECK(!build::Active(owner) && !fake::debits && !fake::shared && !fake::byOwner(3-owner));
+        CHECK(frame(0,0)==(owner==2));
+        CHECK(fake::hostBlocked==(owner==1) && !NativeUI(&first));
+        frame(owner==1?cancel:0,owner==2?cancel:0);
+        frame(0,0);
+        CHECK(!fake::placing && !fake::hasPreview() && !fake::shared && !BorrowedMenu());
+    }
+    begin();
+    frame(0,right);
+    fake::rejectStructure=true;
+    frame(0,confirm);
+    fake::rejectStructure=false;
+    CHECK(fake::verifiedStructure && !fake::placing && !fake::hasPreview() && build::Active(2));
+    std::puts("PASS land fallback, Y, sign focus timing, manual focus cancellation and rejected structure cleanup");
+    begin();
+    CHECK(frame(right,right) && frame(down,0));
+    fake::cursorUnavailable=true;
+    frame(0,confirm);
+    CHECK(build::Active(1) && build::Active(2) && !fake::shared && !fake::cursorCount);
+    fake::cursorUnavailable=false;
+    frame(confirm,confirm);
+    namespace place=coop::couch_place;
+    CHECK(fake::cursorCount==2 && !fake::shared && !fake::debits);
+    CHECK(place::Active(1) && place::Active(2) && !build::Active(1) && !build::Active(2));
+    CHECK(fake::byOwner(1)->structure==2 && fake::byOwner(2)->structure==1);
+    CHECK(place::Focus(1) && place::Focus(2) && place::Focus(1)!=place::Focus(2));
+    CHECK(!NativeUI(&first) && frame(0,0) && fake::hostBlocked);
+    fake::placing=true;
+    CHECK(NativeUI(&first));
+    fake::placing=false;
+    CHECK(!NativeUI(&first));
+    std::puts("PASS a separate native placement cursor is detected even with two private cursors visible");
+    frame(cancel,cancel);
+    CHECK(!fake::hasPreview() && !BagOpen(1) && !BagOpen(2));
+    std::puts("PASS competing build confirmations create distinct private previews without spending or shared handoff");
+    for (int owner : {1,2}) {
+        begin();
+        auto turn=[&](unsigned actor,unsigned partner) {
+            return owner==1?frame(actor,partner):frame(partner,actor);
+        };
+        turn(right,right);
+        turn(0,confirm);
+        auto* partner=place::Focus(3-owner);
+        CHECK(partner && build::Active(owner));
+        fake::rejectStructure=true;
+        turn(confirm,0);
+        fake::rejectStructure=false;
+        CHECK(!place::Active(owner) && place::Focus(3-owner)==partner && build::Active(owner));
+        turn(confirm,0);
+        CHECK(place::Active(owner) && place::Focus(owner)!=partner && place::Focus(3-owner)==partner);
+        turn(cancel,0);
+        CHECK(!place::Active(owner) && place::Focus(3-owner)==partner);
+        turn(right,0);
+        turn(confirm,0);
+        CHECK(place::Active(owner) && place::Focus(3-owner)==partner);
+        fake::menu=true;
+        turn(0,0);
+        CHECK(!fake::hasPreview() && !BagOpen(1) && !BagOpen(2) && !fake::debits);
+    }
+    std::puts("PASS private preview survives partner failure, B and reopening, then native menu clears both");
+    for (int owner : {1,2}) {
+        begin();
+        auto turn=[&](unsigned actor,unsigned partner) {
+            return owner==1?frame(actor,partner):frame(partner,actor);
+        };
+        turn(right,up);
+        turn(confirm,0);
+        CHECK(place::Active(owner) && BagOpen(3-owner) && !fake::shared);
+        turn(0,cancel);
+        CHECK(place::Active(owner) && !BagOpen(3-owner));
+        turn(0,up);
+        CHECK(place::Active(owner) && BagOpen(3-owner));
+        turn(0,full);
+        CHECK(!fake::hasPreview() && !fake::placing && !BagOpen(1) && !BagOpen(2));
+        CHECK(fake::hostRequests==(owner==2) && fake::guestRequests==(owner==1));
+        CHECK(fake::shared==(owner==1));
+        begin();
+        turn(right,right);
+        turn(confirm,confirm);
+        CHECK(place::Active(owner) && place::Active(3-owner));
+        CHECK(Tick(&first,&second,{}));
+        CHECK(!fake::hasPreview() && !fake::placing && !fake::shared && !fake::debits);
+    }
+    std::puts("PASS placement coexists with the partner pack, closes for either full menu and clears on disconnect");
+
+    constexpr unsigned quick=couch_input::kLT | confirm;
+    begin();
+    CHECK(frame(quick,quick));
+    CHECK(craft::Active(1) && craft::Active(2) && fake::hostBlocked && !fake::menu);
+    CHECK(frame(right,down));
+    CHECK(frame(confirm,confirm));
+    CHECK(!BagOpen(1) && !BagOpen(2) && fake::job==4 && fake::runs==2);
+    CHECK(fake::debits==1 && grid[0].amount==8 && grid[1].amount==10 && grid[2].amount==6);
+    CHECK(!frame(0,0) && !fake::hostBlocked && !fake::shared);
+    begin();
+    CHECK(frame(quick,quick) && frame(full,confirm));
+    CHECK(fake::menu && !fake::shared && fake::callbacks==nativeBefore+1);
+    CHECK(!BagOpen(1) && !BagOpen(2) && !fake::debits && fake::job==-4);
+    begin();
+    CHECK(frame(quick,quick) && frame(0,full));
+    CHECK(fake::menu && fake::shared && fake::callbacks==nativeBefore+2);
+    CHECK(!BagOpen(1) && !BagOpen(2) && !fake::debits && fake::job==-4);
+    std::puts("PASS production dispatch resolves same-station confirms once and full furnace requests for either owner");
+
+    begin();
+    CHECK(frame(up,up));
+    fake::primary={};
+    HostStep(&first);
+    CHECK(!fake::personal && !BagOpen(1) && BagOpen(2));
+    CHECK(Tick(&first,&second,{})); // P2 disconnect
+    CHECK(!BagOpen(1) && !BagOpen(2) && !fake::shared && !fake::hostBlocked);
+    begin();
+    CHECK(frame(quick,quick));
+    Reset();
+    CHECK(!BagOpen(1) && !BagOpen(2) && !fake::personal && !fake::shared);
+    begin();
+    CHECK(frame(0,up) && BagOpen(2));
+    fake::menu=true;
+    CHECK(frame(0,XINPUT_GAMEPAD_LEFT_THUMB) && !fake::shared && !BagOpen(2));
+    fake::menu=false;
+    begin();
+    CHECK(frame(up,XINPUT_GAMEPAD_LEFT_THUMB));
+    CHECK(fake::shared && !fake::personal && !BagOpen(1) && !BorrowedMenu());
+    CHECK(Tick(&first,&second,{}));
+    CHECK(!fake::shared && !fake::hostBlocked);
+    begin();
+    CHECK(frame(0,right) && !fake::shared && frame(0,full) && fake::shared);
+    Reset();
+    CHECK(!fake::shared && !BorrowedMenu());
+    fake::menu=true;
+    for (int i=0;i<23;++i) CHECK(frame(0,0));
+    CHECK(!fake::buildTabs && !fake::personal);
+    std::puts("PASS host disconnect, guest unplug, room reset, manual handoff and pending build cleanup");
+    for(int owner : {1,2}) {
+        auto turn=[&](unsigned actor,unsigned partner) {return owner==1?frame(actor,partner):frame(partner,actor);};
+        auto pause=[&]() {
+            turn(full,0);
+            fake::menu=true;
+            for(int i=0;i<20;++i) turn(0,0);
+            CHECK(!BagOpen(1) && !BagOpen(2));
+            fake::menu=false;
+            for(int i=0;i<6;++i) turn(0,0);
+            CHECK(!BagOpen(owner) && !fake::shared && !fake::debits);
+        };
+        begin();
+        turn(up,up);turn(0,down);pause();
+        CHECK(BagOpen(3-owner) && BookmarkBag(3-owner).item==1);
+        begin();
+        turn(up,up);turn(0,XINPUT_GAMEPAD_LEFT_THUMB);turn(0,right);pause();
+        CHECK(BookmarkBag(3-owner).requests);
+        begin();
+        grid[3]={54,5};grid[4]={84,10};
+        turn(up,up);turn(0,toolsButton);turn(0,down);
+        const int chosen=BookmarkBag(3-owner).tool;
+        CHECK(chosen==121);
+        turn(0,left);turn(0,down);
+        CHECK(BookmarkBag(3-owner).supply==84);
+        pause();
+        CHECK(BookmarkBag(3-owner).supply==84);
+        turn(0,cancel);turn(0,0);
+        CHECK(BookmarkBag(3-owner).tool==chosen && !BookmarkBag(3-owner).supplies);
+        begin();
+        turn(up,right);turn(0,down);turn(0,confirm);
+        CHECK(place::Active(3-owner) && fake::cursorCount==1);
+        pause();
+        CHECK(!fake::hasPreview() && build::Selected(3-owner)==2);
+        CHECK(fake::cursorCount==1 && fake::debits==0);
+        begin();
+        turn(up,right);turn(0,down);turn(0,give);pause();
+        CHECK(land::Active(3-owner) && build::Selected(3-owner)==2);
+        begin();
+        turn(up,quick);pause();
+        CHECK(craft::Active(3-owner));
+        begin();
+        turn(up,quick);turn(full,0);fake::menu=true;
+        turn(0,0);fake::stationX=149;fake::menu=false;
+        for(int i=0;i<6;++i) turn(0,0);
+        CHECK(!BagOpen(3-owner) && !fake::debits);
+        fake::stationX=0;
+        begin();
+        turn(up,up);turn(full,0);fake::menu=true;
+        turn(0,cancel);fake::menu=false;
+        for(int i=0;i<6;++i) turn(0,0);
+        CHECK(!BagOpen(3-owner));
+    }
+    std::puts("PASS restored stack, request, build, map and station with fresh data after either shared menu");
+    std::puts("PASS nested supply and tool selections resume, interrupted placements return to a blueprint without spending");
+    std::puts("PASS distant station, cancellation and reset discard pending private panels");
+    begin();
+    fake::stationX=130;
+    yyc::npc.x=second.x+18;
+    fake::requestCount=1;
+    fake::requested=3;
+    frame(0,confirm);
+    CHECK(fake::conversations==0 && !fake::menu);
+    frame(0,confirm);
+    CHECK(fake::conversations==0 && Confirmation().find("request 3")!=std::string::npos);
+    fake::requested=7;
+    frame(0,confirm);
+    CHECK(fake::conversations==0 && !fake::menu && Confirmation().find("request 7")!=std::string::npos);
+    ++fake::epoch;
+    frame(0,confirm);
+    CHECK(fake::conversations==0 && !Confirmation().empty());
+    fake::reqLength=4;
+    frame(0,confirm);frame(0,confirm);
+    CHECK(fake::conversations==0 && Confirmation().empty());
+    fake::reqLength=2;
+    frame(0,confirm);
+    CHECK(!Confirmation().empty());
+    frame(0,confirm);
+    CHECK(fake::conversations==1 && fake::menu && fake::shared && !fake::debits);
+    frame(0,confirm);
+    CHECK(fake::conversations==1);
+    std::puts("PASS P2 talk, changed item requirement re-confirmation and one native dialogue handoff");
+    std::puts("PASS no invisible, unfocused or unsupported NPC request confirmation");
+    begin();fake::stationX=130;fake::reqLength=0;fake::delayed=true;
+    frame(0,confirm);CHECK(Confirmation()=="a again to talk");frame(0,confirm);
+    CHECK(!fake::menu && !fake::shared && fake::conversations==2);
+    frame(0,0);fake::menu=true;frame(0,0);CHECK(fake::shared);
+    fake::requestCount=0;fake::delayed=false;fake::reqLength=2;
+    std::puts("PASS delayed native dialogue is assigned to P2 with no automatic input");
+    for(int object : {150,151,152}) {
+        begin();fake::stationX=128;
+        yyc::chest.x=second.x+17;
+        fake::chestKind=object;
+        fake::usable=true;
+        int opened=fake::opened;
+        fake::grounded=false;
+        frame(0,confirm); frame(0,confirm);
+        fake::grounded=true;fake::blocker=123;
+        frame(0,confirm); frame(0,confirm);
+        fake::blocker=-4; fake::unloaded=true;
+        frame(0,confirm); frame(0,confirm);
+        fake::unloaded=false;
+        frame(0,confirm);
+        CHECK(fake::opened==opened && !fake::menu);
+        CHECK(Confirmation()==(object==150?"a again   use 1 key":"a again to open chest"));
+        frame(0,confirm);
+        CHECK(fake::opened==opened+1 && fake::menu && !fake::debits);
+        fake::menu=false;
+        for(int i=0;i<20;++i) frame(0,0);
+        frame(0,confirm);frame(0,confirm);
+        CHECK(fake::opened==opened+1);
+        fake::chestKind=0;
+    }
+    std::puts("PASS three treasure events, blocked, unloaded, airborne and already opened chest guards");
+    begin();
+    share[0]=6;
+    frame(up,confirm);
+    CHECK(BagOpen(1) && craft::Active(2) && !fake::shared && !fake::menu);
+    frame(0,right);frame(0,confirm);
+    CHECK(grid[0].amount==8 && share.at(0)==2 && fake::job==4 && fake::runs==2 && BagOpen(1));
+    std::puts("PASS ordinary P2 station action stays private and uses its own backpack allocation first");
+    begin();
+    share[0]=6;
+    frame(0,quick);fake::failQueue=true;
+    frame(0,confirm);
+    CHECK(grid[0].amount==12 && share.at(0)==6 && fake::job==-4);
+    std::map<int,int> before;
+    CHECK(Backpack(&first,before));
+    ReconcileSpend(&first,before);
+    CHECK(share.at(0)==6);
+    grid[0].amount=2;
+    ReconcileSpend(&first,before);
+    CHECK(!share.count(0) && grid[0].amount==2);
+    std::puts("PASS no share charge on rollback or unchanged stock and no negative allocation on overspend");
+    for(int room : {8,14}) for(int type : {164,180,181,182,190,191,193,200,205,207}) {
+        begin();
+        fake::area=room;fake::stationX=149;fake::piece=type;fake::usable=true;
+        yyc::puzzle.x=second.x+16;
+        const int beforeUses=fake::uses;
+        if(room!=8) {
+            fake::barrier=120;frame(0,confirm);CHECK(fake::uses==beforeUses);
+            fake::barrier=-4;
+        }
+        if(type==180 || type==181 || type==182 || type==190 || type==205) {
+            fake::usable=false;frame(0,confirm);CHECK(fake::uses==beforeUses);
+            fake::usable=true;
+        }
+        frame(0,confirm);frame(0,confirm);
+        CHECK(fake::uses==beforeUses+1 && !fake::acting && !fake::shared && !fake::debits);
+        fake::piece=0;
+    }
+    std::puts("PASS ten puzzle controls across two room types, including contact, barrier and solved guards");
+    begin();fake::area=17;fake::chestKind=150;
+    frame(0,confirm);CHECK(!Confirmation().empty());frame(0,confirm);
+    CHECK(fake::opened==4 && fake::menu && fake::shared);
+    std::puts("PASS supported dungeon treasure event uses the native inventory owner");
+    fake::area=8;fake::chestKind=0;
+    begin();
+    // Let both controllers page, filter and transfer while a synthetic player
+    // spends or collects items. A controller operation never creates stock.
+    unsigned seed=0x51984;
+    auto randomWord=[&]() {seed=1664525u*seed+1013904223u;return seed>>8;};
+    constexpr unsigned actions[]={0,up,down,left,right,confirm,give,couch_input::kLT,couch_input::kRT,
+        XINPUT_GAMEPAD_LEFT_SHOULDER,XINPUT_GAMEPAD_RIGHT_SHOULDER,XINPUT_GAMEPAD_RIGHT_THUMB};
+    grid={};share.clear();
+    for(int idx=0;idx<40;++idx) grid[idx]={idx,1+int(randomWord()%1000)};
+    inventory(1,up);inventory(2,up);
+    for(int i=0;i<20000;++i) {
+        int z=int(randomWord()%40);
+        grid[z].amount=int(randomWord()%31);
+        auto expected=grid;
+        const int who=1+(randomWord()&1);
+        for(int user : {who,3-who}) {
+            inventory(user,actions[randomWord()%std::size(actions)]);
+            CHECK(BagOpen(user));
+            for(auto& row:share)
+                CHECK(row.first>=0 && row.first<40 && row.second>=1 && row.second<=grid[row.first].amount);
+        }
+        for(int idx=0;idx<40;++idx)
+            CHECK(grid[idx].id==expected[idx].id && grid[idx].amount==expected[idx].amount);
+    }
+    CHECK(!fake::debits);
+    std::puts("PASS 20000 changing inventory frames and 40000 interleaved personal menu actions conserve all stock");
+}
+#endif

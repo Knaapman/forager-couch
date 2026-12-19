@@ -1,0 +1,16 @@
+#pragma once
+#include "couch_input.h"
+#include "yyc.h"
+
+namespace coop::actor {
+void Reset();
+void Equip(yyc::CInstance* p1, int direction);
+void Aim(yyc::CInstance* p2, float x, float y, float ax, float ay, bool aiming);
+void DrawShot();
+void FriendlySwing(yyc::CInstance* p1, float dx, float dy);
+void EnemyContact(yyc::CInstance* attacker, yyc::CInstance* partner, int argc, yyc::RValue** args);
+bool AttackReady(yyc::CInstance* p1);
+int Period();
+void Strike(yyc::CInstance* p1, yyc::CInstance* p2, float x, float y, float ax, float ay);
+void Step();
+} // namespace coop::actor

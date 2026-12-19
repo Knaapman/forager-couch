@@ -1,0 +1,193 @@
+// Each builder drives a separate Forager preview. Native Step events run in
+// sequence and each checks the current shared funds before placing anything.
+#include "couch_place.h"
+#include "couch_input.h"
+#include "couch_home.h"
+#include "couch_items.h"
+#include "couch.h"
+#include "puppet.h"
+#include "gui.h"
+#include "log.h"
+#include "MinHook.h"
+#include <algorithm>
+#include <cmath>
+#include <intrin.h>
+
+namespace coop::couch_place {
+namespace {
+using namespace yyc;
+struct Cursor {
+    int owner=0, id=kNoOne, host=kNoOne, structure=-1;
+    int direction=0;
+    bool confirm=false;
+    unsigned insufficient=0;
+};
+Cursor cursors[2];
+thread_local Cursor* routed=nullptr;
+EventFn step,draw;
+using ExistsFn=bool(__cdecl*)(CInstance*,CInstance*,int);
+ExistsFn exists;
+ScriptFn down,pressed,interact;
+thread_local CInstance* routing=nullptr;
+
+CInstance* Current(int owner) {
+    if(owner!=1 && owner!=2) return nullptr;
+    auto& cursor=cursors[owner-1];
+    if (!cursor.owner) return nullptr;
+    auto* p=FindInstance(cursor.id);
+    if (!p || GetBuiltinReal(p,va::YYVar_object_index)!=282) {
+        cursor={};
+        return nullptr;
+    }
+    return p;
+}
+Cursor* Match(CInstance* instance) {
+    for(auto& c:cursors) if(c.owner && Current(c.owner)==instance) return &c;
+    return nullptr;
+}
+// objPlayer Step 0, canMove check: ignore only the partner's preview.
+// Every other caller, including saving, cutscenes, movement restrictions
+// during island creation and normal single-player, sees the vanilla result.
+bool __cdecl Exists(CInstance* self,CInstance* other,int object) {
+    if(object==282 && cursors[1].owner && _ReturnAddress()==At<void*>(0x009a31ff) &&
+       self==FindInstance(cursors[1].host) && Current(2) && !Current(1)) return false;
+    return exists(self,other,object);
+}
+void __cdecl PlaceDraw(CInstance* self,CInstance* other) {
+    if(auto* mine=Match(self)) {
+        // GameMaker view_current, read only. 0 is the single native camera.
+        const int view=*At<const int*>(0x01b8e118);
+        if((view==1 || view==2) && view!=mine->owner) return;
+    }
+    draw(self,other);
+}
+bool Affordable(const Cursor& cursor) {
+    auto* first=FindInstance(cursor.host);
+    if(!first || GetBuiltinReal(first,va::YYVar_room)!=kRoomGame) return false;
+    auto id=Real(cursor.structure);
+    RValue* args[]={&id};
+    RValue result{};
+    At<ScriptFn>(0x00840ea0)(first,first,&result,1,args);
+    const double n=ToReal(result);
+    Free(&result);
+    return std::isfinite(n) && n>=1;
+}
+
+void StepWithStock(CInstance* self,CInstance* other,const Cursor& mine) {
+    auto* player=FindInstance(mine.host);
+    std::map<int,int> before;
+    const int id=mine.host;
+    const bool captured=player && couch_items::Backpack(player,before);
+    step(self,other);
+    if(captured && FindInstance(id)==player) couch_items::ReconcileSpend(player,before);
+}
+void __cdecl PlaceStep(CInstance* self,CInstance* other) {
+    Cursor* mine=Match(self);
+    if (!mine) { step(self,other); return; }
+    auto* previousInstance=routing;
+    auto* previousCursor=routed;
+    routing=self;
+    routed=mine;
+    __try {
+        if(mine->confirm && mine->owner==2 && home::Config().bags) StepWithStock(self,other,*mine);
+        else step(self,other);
+    }
+    __finally { routing=previousInstance; routed=previousCursor; mine->confirm=false; }
+}
+RValue* Answer(RValue* result,bool yes) {
+    *result=Real(yes?1.:0.);
+    return result;
+}
+// Only intercept the cursor's *own* game actions. Scripts called as another
+// instance (including mod events) still read the normal controller.
+RValue* __cdecl Down(CInstance* self,CInstance* other,RValue* r,int n,RValue** args) {
+    if(!routing || routing!=self) return down(self,other,r,n,args);
+    const int key=n>0?int(ToReal(*args[0])):-1;
+    return Answer(r,key>=1 && key<=4 && key==routed->direction);
+}
+RValue* __cdecl Pressed(CInstance* self,CInstance* other,RValue* r,int n,RValue** args) {
+    if(!routing || routing!=self) return pressed(self,other,r,n,args);
+    // B is handled once in Step. Avoid native P1 cancellation leaking in.
+    return Answer(r,false);
+}
+RValue* __cdecl Interact(CInstance* self,CInstance* other,RValue* r,int n,RValue** args) {
+    if(!routing || routing!=self) return interact(self,other,r,n,args);
+    auto& cursor=*routed;
+    if(!cursor.confirm) return Answer(r,false);
+    cursor.confirm=false;
+    // The other pad could have spent materials since the picker opened.
+    bool ok=Affordable(cursor);
+    cursor.insufficient=ok?0u:65u;
+    Log("couch: P%d confirm structure %d at %.0f %.0f affordable=%d",cursor.owner,cursor.structure,
+        GetBuiltinReal(self,va::YYVar_x),GetBuiltinReal(self,va::YYVar_y),int(ok));
+    return Answer(r,ok);
+}
+} // namespace
+
+int TimerOwner(CInstance* self) {
+    if(!routed || routed->owner!=2 || routing!=self) return 0;
+    auto* guest=puppet::Instance(couch::kPeer);
+    return guest?int(GetBuiltinReal(guest,va::YYVar_id)):0;
+}
+// Partner Step is suppressed. Advance its placement timer on the same
+// gameplay clock as the host, including after backing out of a preview.
+void AdvanceTimer(CInstance* guest) {
+    const int id=int(GetBuiltinReal(guest,va::YYVar_id));
+    RValue cd{};
+    if(GetVar(id,0x7c,&cd) && IsNumber(cd) && ToReal(cd)>0) {
+        auto next=Real((std::max)(0.,ToReal(cd)-1));
+        SetVar(id,0x7c,&next);
+    }
+    Free(&cd);
+}
+bool Install() {
+    auto hook=[](uint32_t address,auto replacement,auto& original) {
+        return MH_CreateHook(At<void*>(address),reinterpret_cast<void*>(replacement),
+                             reinterpret_cast<void**>(&original))==MH_OK;
+    };
+    return hook(0x016ec160,Exists,exists) && hook(0x010077f0,PlaceDraw,draw) &&
+           hook(0x00fff910,PlaceStep,step) && hook(0x004da820,Down,down) &&
+           hook(0x004dada0,Pressed,pressed) && hook(0x004e3240,Interact,interact);
+}
+bool Active(int owner) { return Current(owner)!=nullptr; }
+CInstance* Focus(int owner) { return Current(owner); }
+void Begin(CInstance* first,int id,int structure,int owner) {
+    cursors[owner-1]={owner,id,int(GetBuiltinReal(first,va::YYVar_id)),structure};
+}
+void Close(int owner) {
+    if(!Active(owner)) return;
+    auto& cursor=cursors[owner-1];
+    auto* self=Current(owner);
+    int id=cursor.id;
+    cursor={};
+    if(self) CallReal(self,"instance_destroy",{double(id)});
+    Log("couch: P%d placement ended",owner);
+}
+void Step(const couch_input::Pad& pad,int owner) {
+    if(!Active(owner)) return;
+    if(!pad.connected || (pad.pressed & XINPUT_GAMEPAD_B)) {
+        Close(owner);
+        return;
+    }
+    auto& cursor=cursors[owner-1];
+    if(cursor.insufficient) --cursor.insufficient;
+    cursor.confirm=(pad.pressed & XINPUT_GAMEPAD_A)!=0;
+    unsigned b=pad.down;
+    const bool vertical=std::abs(pad.y)>std::abs(pad.x);
+    cursor.direction=(b & XINPUT_GAMEPAD_DPAD_UP)?1:(b & XINPUT_GAMEPAD_DPAD_RIGHT)?2:
+        (b & XINPUT_GAMEPAD_DPAD_DOWN)?3:(b & XINPUT_GAMEPAD_DPAD_LEFT)?4:
+        vertical?(pad.y<-.55?1:pad.y>.55?3:0):(pad.x<-.55?4:pad.x>.55?2:0);
+}
+void Draw(int owner,bool bottom) {
+    if(!Active(owner)) return;
+    double w=gui::GuiWidth(),h=gui::GuiHeight();
+    double s=(std::min)({w/1000.,h/660.,1.4});
+    double x=w*(bottom?.5:owner==1?.25:.75), y=h*(bottom?(owner==1?.41:.9):.79);
+    const auto& cfg=home::Config();
+    int color=home::Color(owner==1?cfg.color1:cfg.color2);
+    gui::Fill({x-198*s,y-19*s,x+198*s,y+19*s},gui::Rgb(19,28,47),.95);
+    const bool warn=cursors[owner-1].insufficient!=0;
+    gui::Text(x,y,std::string(owner==1?"p1  ":"p2  ")+(warn?"need materials":"a place   b cancel"),
+              s*.86,warn?gui::Rgb(255,154,151):color,gui::kAlignCenter);
+}
+} // namespace coop::couch_place

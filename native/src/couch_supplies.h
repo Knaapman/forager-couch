@@ -1,0 +1,98 @@
+#pragma once
+#include "couch_items.h"
+#include "couch_input.h"
+#include "couch_home.h"
+#include "gui.h"
+#include <algorithm>
+#include <vector>
+
+// Personal provision lists. Counts are an attribution of real backpack items.
+// Neither opening this page nor switching a row reserves or consumes anything.
+namespace coop::couch_supplies {
+struct Row {
+    int item, total, second;
+};
+struct Page {
+    bool open=false;
+    int pos=0, flash=0;
+    std::string message;
+    std::string vitals;
+    int refresh=0;
+    std::vector<Row> rows;
+};
+inline void Refresh(Page& page,yyc::CInstance* first,const std::map<int,int>& counts,int previous) {
+    page.rows.clear();
+    page.pos=0;
+    const auto& shares=home::Data().items;
+    for(const auto& [id,count]:counts) {
+        if(id!=84 && !couch_items::Food(first,id)) continue;
+        auto found=shares.find(id);
+        const int guest=found==shares.end()?0:std::clamp(found->second,0,count);
+        if(id==previous) page.pos=int(page.rows.size());
+        page.rows.push_back({id,count,guest});
+    }
+}
+inline void Update(Page& page,yyc::CInstance* first,int owner,unsigned press,const std::map<int,int>& counts) {
+    if(owner==1 && --page.refresh<=0) {
+        page.vitals=couch_items::HostVitals(first);
+        page.refresh=12;
+    }
+    const Row old=page.rows.empty()?Row{-1,0,0}:page.rows[page.pos];
+    Refresh(page,first,counts,old.item);
+    if(page.flash) --page.flash;
+    if(page.rows.empty()) return;
+    const int n=int(page.rows.size());
+    const auto current=page.rows[page.pos];
+    if(current.item!=old.item) return;
+    if(press & (XINPUT_GAMEPAD_DPAD_DOWN|XINPUT_GAMEPAD_RIGHT_SHOULDER)) {
+        page.pos=(page.pos+1)%n;page.flash=0;return;
+    }
+    if(press & (XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_LEFT_SHOULDER)) {
+        page.pos=(page.pos+n-1)%n;page.flash=0;return;
+    }
+    const unsigned action=press & (XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_X|couch_input::kRT|couch_input::kLT);
+    if(!action || (action & (action-1))) return;
+    page.flash=75;
+    if(old.total!=current.total || old.second!=current.second) {
+        page.message="stock changed";
+        return;
+    }
+    page.message=couch_items::SupplyAction(first,owner,current.item,current.total,current.second,action);
+    page.refresh=0;
+    std::map<int,int> after;
+    if(couch_items::Backpack(first,after)) Refresh(page,first,after,current.item);
+    else page.rows.clear();
+}
+template<class Bar,class Text>
+void Draw(const Page& ui,yyc::CInstance* world,int owner,double x,double y,double s,
+          int tint,Bar bar,Text text) {
+    const bool split=home::Config().bags!=0;
+    const int white=gui::kWhite,gold=gui::Rgb(255,230,151);
+    text(18,27,owner==1?"p1 supplies":"p2 supplies",.93,tint);
+    text(408,27,"b tools",.76,white,gui::kAlignRight);
+    bar(48,2,gui::Rgb(46,66,92));
+    text(18,68,"food and arrows",.75,white);
+    text(405,68,split?"mine / total":"total",.71,gold,gui::kAlignRight);
+    const int n=int(ui.rows.size()),start=ui.pos/6*6;
+    for(int i=start;i<n && i<start+6;++i) {
+        const auto row=ui.rows[i];
+        const double dy=102+(i-start)*31;
+        if(i==ui.pos) bar(dy-14,29,gui::Rgb(34,81,104));
+        auto name=couch_items::Label(world,row.item);
+        const auto qty=(split?std::to_string(owner==1?row.total-row.second:row.second)+" / ":"")+std::to_string(row.total);
+        couch_items::DrawIcon(world,row.item,x+25*s,y+dy*s,24*s);
+        text(48,dy,name,(std::min)(.79,11./(std::max)(1.,double(name.size()))),white);
+        text(406,dy,qty,(std::min)(.76,6.6/qty.size()),tint,gui::kAlignRight);
+    }
+    if(!n) text(18,130,"no supplies in pack",.79,white);
+    bar(282,2,gui::Rgb(46,66,92));
+    const auto& p=home::Data();
+    text(18,305,owner==1?ui.vitals:"p2 energy "+std::to_string(int(p.energy))+" / "+std::to_string(int(p.energyMax)),.68,tint);
+    if(n) text(406,305,std::to_string(ui.pos+1)+" / "+std::to_string(n),.7,white,gui::kAlignRight);
+    const bool food=n && ui.rows[ui.pos].item!=84;
+    const char* action=food?(owner==2?"a or lt eat":split?"lt eat   a send one":"lt eat"):
+                      owner==1 && split && n?"a send one to p2":"up down select";
+    text(18,346,ui.flash?ui.message:action,.78,white);
+    text(18,385,split?"x give one   rt split":"one shared bag",.73,gold);
+}
+}
