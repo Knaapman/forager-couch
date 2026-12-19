@@ -20,6 +20,12 @@ int PrimaryTint();
 void StopViews(yyc::CInstance*);
 bool Active();
 bool P1Down();
+struct RescueMeter {
+    bool missing, distant;
+    int seconds;
+    double timeLeft, assisted;
+};
+RescueMeter RescueState();
 bool NativeDeathActive();
 void BeforeP1Step(yyc::CInstance* p1);
 void Tick(yyc::CInstance* p1);

@@ -6,13 +6,21 @@ The synthetic world contains one resource, six enemy slots, water, a bridge and 
 
 The combat fixture supplies a synthetic item table and checks that every attack requests the weapon selected by P2. It exercises fractional damage, permanent bonuses from spirit orbs, shared attack speed, glove and boot tiers, the Quiver, Ballistics, piercing Cosmic arrows, Renewal and Vampyr Wings. A separate stub checks that all five shovels route to one ground action in the overworld and suppress melee damage. The synthetic numbers let the tests distinguish individual tools. Actual damage comes from the installed game at runtime.
 
+## Boss encounters
+
+The simulation covers seven boss types, including Slime King and Toxic Guardian, which use a different object hierarchy from the other bosses. Sword and pickaxe swings can reach the near edge of a large boss's collision mask. Nearby smaller enemies can still take a sword hit. An ordinary four-target sword sweep never becomes a fifth strike. Hidden bosses, walls, missed attacks and a second hit on a defeated target are included in the checks.
+
+The target's own game event handles a hit. It decides how much damage to apply, including the shared Destruction skill. The mod does not directly set a boss's health, change phases or assign its loot. The fixture emulates the event, so actual phase changes, rewards and damage multipliers need live verification.
+
+Hostile skeleton arrows, boomerangs, Dark Beet shots and toxic projectiles can hurt P2 through the normal contact callback. An ice bolt must have an identifiable enemy owner. The tests cover missed, duplicate and friendly shots.
+
 ## P2 elemental rods
 
 The actor fixture covers all six supported rods using synthetic targets, a chest, doors and electrical puzzle pieces. It checks unlocks, upgrades, a missing status field, Magic Scepter recovery, held-trigger timing, right-stick aim, energy use, walls, menus and the three-ray spread. These tests do not confirm a live puzzle solution or the behavior of an entire dungeon.
 
 Use **LB / RB** to select a rod, aim with the **right stick** and hold **X** or **RT**. Rods use P2's own energy in the overworld and dungeons. Thunder and Storm consume 0.5 energy with a minimum 24-step wait. Ice, Blizzard, Fire and Meteor consume 0.75 energy with a minimum 36-step wait. The equipped Magic Scepter removes that extra delay. An upgraded rod casts three rays. Ballistics and arrows only apply to bows.
 
-P2 casts follow the mod's line trace and use the game's damage event. Elemental effects depend on existing timers in the target. Thunder can energize supported receptors, Fire targets frozen objects and Ice can freeze a small chest. The game decides when to solve a puzzle or grant loot. These casts differ from native projectiles. P1 still handles summoning, fishing and other special tools.
+P2 casts follow the mod's line trace and use the game's damage event. Elemental effects depend on existing timers in the target. Thunder can energize supported receptors and Ice can freeze a small chest. Fire or Meteor can start the native melting animation on a frozen door or ice block. Direct hits on the frozen key or a frozen small chest in Crystal Cave remove up to 90 units of ice per cast. An initial 180 units requires two hits. The game decides when to allow interaction, solve the puzzle or grant loot. These casts differ from native projectiles. P1 still handles summoning, fishing and other special tools.
 
 ## Live checks still needed
 

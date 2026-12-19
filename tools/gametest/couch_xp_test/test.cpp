@@ -20,7 +20,9 @@ namespace sim {
 using namespace yyc;
 namespace puppet=coop::puppet;
 constexpr DWORD kFault=0xE000A018;
-CInstance owner{101},guest{202},drop{303};
+CInstance owner{101},guest{202},drop{303},enemy{404};
+int enemyKind=36,hostX=32,guestX=4,collections=0;
+EventFn collectHook=nullptr;
 ScriptFn hook=nullptr;
 bool active=false,nested=false,fault=false;
 int calls=0;
@@ -41,9 +43,9 @@ RValue* __cdecl OriginalFind(CInstance*,CInstance*,RValue* result,int,RValue**) 
     *result=Real(owner.id);
     return result;
 }
-int Recipient() {
+int Recipient(CInstance* requester=&drop) {
     RValue result{};
-    CHECK(puppet::PlayerFindHook(&drop,&owner,&result,0,nullptr)==&result);
+    CHECK(puppet::PlayerFindHook(requester,&owner,&result,0,nullptr)==&result);
     return int(ToReal(result));
 }
 RValue* __cdecl NativeAward(CInstance* self,CInstance* other,RValue* r,int n,RValue** args) {
@@ -67,7 +69,10 @@ RValue* __cdecl NativeAward(CInstance* self,CInstance* other,RValue* r,int n,RVa
     *r=Real(777);
     return r;
 }
-void __cdecl NeverCollect(CInstance*,CInstance*) { CHECK(false); }
+void __cdecl NativeCollect(CInstance* item,CInstance* collector) {
+    CHECK(item==&drop && collector==&owner && !puppet::IsActing() && Recipient()==owner.id);
+    ++collections;
+}
 }
 
 namespace yyc {
@@ -89,8 +94,21 @@ void Free(RValue* v) {*v={};}
 CInstance* FindInstance(int id) {return id==101?&sim::owner:id==202?&sim::guest:nullptr;}
 RValue* GlobalVar(int) {CHECK(false);return nullptr;}
 double CallReal(CInstance*,const char*,std::initializer_list<double>) {CHECK(false);return 0;}
-bool CallBuiltin(const char*,CInstance*,int,RValue*,RValue*) {CHECK(false);return false;}
-double GetBuiltinReal(CInstance*,uint32_t) {CHECK(false);return 0;}
+bool CallBuiltin(const char* name,CInstance* who,int n,RValue* values,RValue* out) {
+    CHECK(std::strcmp(name,"object_is_ancestor")==0 && n==2);
+    CHECK(who==&sim::enemy || who==&sim::drop);
+    *out=Real(who==&sim::enemy && ToReal(values[1])==obj::parEnemy);
+    return true;
+}
+double GetBuiltinReal(CInstance* who,uint32_t key) {
+    if(key==va::YYVar_object_index) {
+        CHECK(who==&sim::enemy || who==&sim::drop);
+        return who==&sim::enemy?sim::enemyKind:281;
+    }
+    CHECK(key==va::YYVar_x || key==va::YYVar_y);
+    if(key==va::YYVar_y) return 0;
+    return who==&sim::owner?sim::hostX:who==&sim::guest?sim::guestX:0;
+}
 void SetBuiltinReal(CInstance*,uint32_t,double) {CHECK(false);}
 bool GetVar(int,int,RValue*) {CHECK(false);return false;}
 void SetVar(int,int,RValue*) {CHECK(false);}
@@ -112,8 +130,14 @@ void gui::Text(double,double,const std::string&,double,int,int){CHECK(false);}
 void gui::End(){CHECK(false);}
 home::Settings& home::Config(){return sim::config;}
 int couch_place::TimerOwner(yyc::CInstance*) {CHECK(false);return 0;}
-yyc::CInstance* couch_items::SharedCollector(yyc::CInstance*) {CHECK(false);return nullptr;}
-void couch_items::Pickup(yyc::CInstance*,yyc::CInstance*,yyc::EventFn) {CHECK(false);}
+yyc::CInstance* couch_items::SharedCollector(yyc::CInstance* other) {
+    CHECK(couch::Active() && other==&sim::guest);
+    return &sim::owner;
+}
+void couch_items::Pickup(yyc::CInstance* drop,yyc::CInstance* first,yyc::EventFn pickup) {
+    CHECK(first==&sim::owner && pickup==sim::NativeCollect);
+    pickup(drop,first);
+}
 }
 extern "C" MH_STATUS WINAPI MH_CreateHook(LPVOID target,LPVOID detour,LPVOID* original) {
     CHECK(target && detour && original);
@@ -124,7 +148,8 @@ extern "C" MH_STATUS WINAPI MH_CreateHook(LPVOID target,LPVOID detour,LPVOID* or
         *original=reinterpret_cast<LPVOID>(&sim::NativeAward);
     } else {
         CHECK(address==0x00FF5580);
-        *original=reinterpret_cast<LPVOID>(&sim::NeverCollect);
+        sim::collectHook=reinterpret_cast<yyc::EventFn>(detour);
+        *original=reinterpret_cast<LPVOID>(&sim::NativeCollect);
     }
     return MH_OK;
 }
@@ -166,6 +191,66 @@ void Missing(int n,RValue** args) {
     CHECK(calls==count+1 && result.real==777);
     CHECK(record.self==&guest && record.other==&drop && record.argc==n && record.args==args);
     CHECK(!record.first && !puppet::g_sharedXp && Recipient()==guest.id);
+}
+void Combat() {
+    Reset(2);
+    // Point the production stack accessor at an in-process fake YYC frame.
+    const auto previousDelta=g_imageDelta;
+    StackFrame frame{};
+    StackFrame* top=&frame;
+    g_imageDelta=reinterpret_cast<uintptr_t>(&top)-va::StackTraceTop;
+    puppet::Puppet puppet2{};
+    puppet2.player=coop::couch::kPeer;puppet2.id=guest.id;puppet2.instance=&guest;
+    puppet::g_puppets.push_back(puppet2);
+    puppet::SetEnemiesSeeAll(true);
+    for(int kind:{26,27,32,34,36,41,42,45}) {
+        enemyKind=kind;
+        frame.name="gml_Object_objThunderSpiritBoss_Step_0";
+        guestX=4;CHECK(Recipient(&enemy)==guest.id);
+        guestX=40;CHECK(Recipient(&enemy)==owner.id);
+        guestX=4;
+        top=nullptr;CHECK(Recipient(&enemy)==guest.id);
+        top=&frame;
+        frame.name="gml_Object_parEnemy_Other_100";
+        CHECK(Recipient(&enemy)==guest.id);
+        for(const auto* script:{"gml_Object_objThunderSpiritBoss_Other_10","gml_Object_parEnemy_Other_10",
+                                "gml_Object_objSlimeKing_Destroy_0","gml_Object_parEnemy_Destroy_0",
+                                "gml_Script_DmgPlayer","gml_Script_GearGet","gml_Script_HasBuff"}) {
+            frame.name=script;
+            CHECK(Recipient(&enemy)==owner.id);
+        }
+    }
+    puts("PASS enemies still chase the nearest player without borrowing P2 damage, health or on-kill bonuses for P1");
+    frame.name="gml_Object_objSlimeKing_Other_10";
+    guestX=40;
+    puppet::BeginActing(coop::couch::kPeer);
+    CHECK(Recipient(&enemy)==guest.id);
+    frame.name="gml_Object_parEnemy_Destroy_0";
+    CHECK(Recipient(&enemy)==guest.id);
+    RValue input=Real(9),result{};
+    RValue* args[]={&input};
+    CHECK(hook(&enemy,&guest,&result,1,args)==&result && ToReal(record.value)==5);
+    CHECK(Recipient(&enemy)==guest.id && puppet::IsActing());
+    puts("PASS a distant P2 strike retains its actor during destruction and after one shared XP award");
+    for(const auto* script:{"gml_Script_ItemCount","gml_Script_HasEmptySlot",
+                            "gml_Script_GainItem","gml_Script_RemoveItem"}) {
+        frame.name=script;
+        CHECK(Recipient(&enemy)==owner.id && Recipient(&drop)==owner.id && puppet::IsActing());
+    }
+    frame.name="gml_Object_parResource_Other_10";
+    CHECK(collectHook && !collections);
+    collectHook(&drop,&guest);
+    CHECK(collections==1 && Recipient(&drop)==guest.id);
+    puppet::EndActing();
+    guestX=4;
+    frame.name="gml_Script_GainItem";
+    CHECK(Recipient(&enemy)==owner.id);
+    frame.name="gml_Object_objSlimeKing_Step_0";
+    CHECK(Recipient(&enemy)==guest.id);
+    puts("PASS P2 loot and stock callbacks use the real backpack once and restore the combat context");
+    puppet::SetEnemiesSeeAll(false);
+    puppet::g_puppets.clear();
+    g_imageDelta=previousDelta;
 }
 void Fault() {
     Reset(2);
@@ -264,5 +349,6 @@ int main() {
     puts("PASS nested XP scales each distinct callback once and restores the outer argument and recipient");
     Fault();
     puts("PASS a simulated native exception restores the original argument and P2 context before the next award");
+    Combat();
     return 0;
 }

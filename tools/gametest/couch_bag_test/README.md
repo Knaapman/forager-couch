@@ -31,3 +31,11 @@ The second executable, flow.cpp, connects the production XInput filter to these 
 The suite also checks returning to the correct selection after a shared menu, compact backpacks, supply transfers, native interaction prompts and ten puzzle events. An ordinary P2 interaction can look past a non-interactive structure for a nearby usable station, while still checking walls. Chests and NPCs require A alone for confirmation. A deterministic stress test interleaves 40,000 private actions over 20,000 simulated inventory frames and compares every stack to the expected inventory. The separate placement suite exercises the actual placement implementation.
 
 The controller tests cover two players eating the same food on one frame. Separate servings can both succeed. Two held triggers on the last shared berry remove just one berry and leave the next row untouched. A change to your own share still cancels the action.
+
+## Dungeon progression
+
+The fixture models the normal boss key interaction in Ancient Tomb, Crystal Cave and Fire Temple. P2 can claim a loose key for the party by tapping A, reading the offer and tapping A again. A frozen key or chest shows a thaw hint. The game attaches the key to P1 and its own gate logic handles unlocking. Neither the mod nor this fixture spends a regular inventory key for this action.
+
+The blue reward chest uses the same object as a locked chest. The tests change its sprite during confirmation and check that P2 sees a new offer whenever the cost changes. Frozen Crystal Cave chests need a thawed, grounded and usable state. Four Galaxy tower routes require matching destination, gear and dungeon fields. Their return portals wait for the game's reward chest check. Both use the game's own interaction event.
+
+The fixture verifies event selection and expected arguments. Actual gate opening, reward delivery, portal destinations, room transitions and camera behavior need live checks.

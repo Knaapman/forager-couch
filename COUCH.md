@@ -1,24 +1,24 @@
-# Forager Couch 1.1.0
+# Forager Couch 1.2.0
 
 A Windows community mod for **one Steam instance, two XInput controllers and one TV**. Start with the [TV guide](Quick%20start.html) or [full controls](START.md). See [test results](TESTS.md) for what has run in Steam Forager 4.1.9, what uses simulated game objects and what still needs physical controllers.
 
 ## Install or remove
 
-Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same release or the verified Forager Couch 1.0.0 DLL. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy in **Forager-Couch-1.0.0.rollback** in the extracted folder. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same release or the verified Forager Couch 1.1.0 DLL. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy in **Forager-Couch-1.1.0.rollback** in the extracted folder. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
 
 The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the new DLL beside Forager.exe and writes an installation receipt in the package folder. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
 
 Launch Forager normally through Steam. Start a new Classic world without other mods or load your existing Classic co-op world. Once P1 can walk, press **Start** on the second pad. For solo play, leave P2 unjoined. This design uses a single game license and Steam session.
 
-## Changes in 1.1.0
+## Changes in 1.2.0
 
-- **Item cards for both players.** From your backpack grid, highlight a stack and tap Start. Check the description, total, shares and food effects. Use LB / RB to browse and B or Start to go back. Tap LT alone on a supported food or Healing Potion to use one serving for your character.
-- **P2 can lead a trip.** Approach a supported entrance from below or a return door from above. P1 closes their panels and releases A. P2 taps A alone, checks **Enter together** or **Leave together**, then taps A again. Both players travel as a party.
-- **Six elemental rods for P2.** Cycle tools with LB or RB, aim with the right stick and cast with X or RT. Thunder, Ice and Fire each have an upgraded version. With Extra HUD on, look for the current tool icon beside P2’s stamina bar.
-- **Either player can learn Pet** from their own Team skills panel in the overworld. The mod uses the companion logic from forager-coop to create one pet near P1 after purchase. The original skill tree remains available.
-- **More quick recipes.** Alongside four basic furnace recipes, the mod checks 64 possible recipes across 11 station types, up from 36. On a running job, RT previews one more run of the same eligible recipe. A queues it after review.
+- **Call a boss from either backpack.** Select a supported sigil and tap **Start** to open its item card. Hold **A alone** until the percentage fills. The boss appears near P1, even if P2 calls it.
+- **Fight together.** P2 can hit the near edge of a large boss with a sword or pickaxe. Arrows from skeletons, boomerangs, Dark Beet shots, toxic projectiles and enemy ice bolts can hurt P2. The normal dodge and brief protection after a hit still apply.
+- **Take a boss key as P2.** Tap **A** to inspect and **A again** to take it for the party. The key follows P1 to the gate. P2’s Fire and Meteor Rods can thaw the Crystal Cave key and small frozen chests.
+- **Check the cost of treasure.** P2’s confirmation distinguishes a blue dungeon reward from a chest that costs a regular key. A change to the offer requires a fresh confirmation.
+- **Visit a Galaxy together.** P2 can request travel at eligible towers and return portals. Forager’s destination, gear and reward checks still apply.
 
-These Steam Forager checks used a diagnostic build with two virtual Xbox controllers. P2 opened an item card, drank a Healing Potion, led both players into and out of the Druid Tree, left Crystal Cave, hit a monster with the Meteor Rod, chose Pet and paid for a repeat mill job. See [test results](TESTS.md) for other live and simulated checks. Physical controllers still need testing.
+In diagnostic Steam worlds with two virtual Xbox controllers, P2 tapped A briefly without spending a Slime Sigil, then held A to spend one and summon Slime King. P2 landed a Meteor hit. After both players fell, Forager showed four attempts left. In another encounter P2 picked up a boss key, both players entered the Thunder Elemental arena and P2 landed a rod hit. In later tests we defeated the Thunder Elemental, Ice Wizard and Great Demon using prepared equipment and health refills. The [test results](TESTS.md) separate diagnostic sessions, release gameplay and simulated checks. Physical controllers and the full campaign still need playtesting.
 
 ## Co-op basics
 
@@ -31,11 +31,19 @@ These Steam Forager checks used a diagnostic build with two virtual Xbox control
 ## Supported actions and limits
 
 - P2 uses A for private crafting at supported stations. Both players can use LT + A in the overworld. Four early furnace recipes are supported. Another 64 candidates across 11 station types depend on English labels, IDs, stock, unlocks and native fields. Crafting an item does not necessarily mean P2 can use it. A busy station shows progress when available and X toggles its reminder. On the progress screen, Y invokes the original station action and may pause both players or interrupt the job. The shortcut is unavailable when your partner has a batch queued. B closes the panel. [Crafting notes](tools/gametest/couch_craft_test/README.md) list the conditions and sources.
-- P2 can try nearby NPCs and ordinary treasure chests. Tap A alone to see the prompt. Tap A alone again within 2.4 seconds to confirm the same target and cost. Walk away or let the prompt expire to decline. In the Requests list, B or D-pad Left returns to Tools. Native dialogue and reward screens may still pause both players. Unsupported requests, frozen chests, gates requiring a scene change, blood altars and inventory-funded puzzles may need P1. Ten free puzzle interactions include mirrors, braziers, terminals, pillars, bells, lanterns and cubes. Most checks used simulated events. A live test included a Crystal Cave mirror.
+- P2 can try nearby NPCs and ordinary treasure chests. Tap A alone to see the prompt. Tap A alone again within 2.4 seconds to confirm the same target and cost. Walk away or let the prompt expire to decline. In the Requests list, B or D-pad Left returns to Tools. Native dialogue and reward screens may still pause both players. Unsupported requests, special gates, blood altars and inventory-funded puzzles may need P1. Ten free puzzle interactions include mirrors, braziers, terminals, pillars, bells, lanterns and cubes. Most checks used simulated events. A live test included a Crystal Cave mirror.
 - To dodge as P2, release B, hold LT and tap X. Movement sets the direction, with aim as the fallback. Each roll costs four energy and has a 45-step cooldown. Release X before attacking. P2 can hit several enemies with a sword and return for a revive if stranded. A bottled fairy in P2’s share can automatically save P2 on defeat. When both fall, the game handles P1's death. P2 still needs help after P1 returns. Mod weapon effects, cooldowns, meals and levelling can differ from vanilla.
 - Both players have their own 4 × 2 inventory grid, supplies, tools, filters, build tracking, four controller help pages, island pins and nearby request lists. Browse with the stick or Up and Down. D-pad Left gives one and Right takes one. X in Tools or LT in Supplies lets either player eat. Spending from the backpack on a P2 quick craft, placement or immediate NPC/chest action draws on P2's allocation first. Native actions and storage still use shared totals.
 - The inactive controller can sort shares in a small backpack while a native menu is open. An interrupted personal panel can return with new data. Building cursors never confirm themselves on return. World actors are kept in the camera bounds during map handoff where possible. Both status indicators show portraits and island codes when Extra HUD is on. The compact layout leaves room for the native settings on a 4K screen.
 - The full skill screen uses a separate avatar in room 9. Return to the same world slot and release both pads so P2 can resume. Press Start again if needed. A saved pad swap only applies to joined play. A temporary swap ends on disconnect, leaving co-op, returning to the title or changing the saved controller preference.
+
+## Boss fights and sigils
+
+**Set up in the overworld.** Choose open ground near P1. Either player opens a backpack with **D-pad Up**, highlights a Slime, Skull, Beet or Toxic Sigil and taps **Start** for the card. With individual shares, the caller needs one in their share. In the grid, D-pad Right takes one from the other share.
+
+**Hold A alone** on the sigil card for 75 game steps (about 1¼ seconds at 60 steps per second). Release early to cancel. Both characters must be up, travel must be finished and there must be no active boss. If the stock changes, release A and check the new count. The game handles the summon and spends one sigil on success. If you see **Check sigil stock**, check the world and your remaining stack before trying again.
+
+**Fight as P2.** Cycle weapons with LB / RB, aim with the right stick and use X or RT. A sword can hit up to four targets, including nearby enemies around the boss. The game’s own hit event handles boss damage and the shared Destruction skill. The mod checks for a visible boss and a clear line. Each target takes at most one hit per swing or volley. Enemy attacks and hunger continue while personal panels are open. Some effects and special attacks can behave differently for P2.
 
 ## What runs independently
 
@@ -61,9 +69,15 @@ If each player does as much work as a solo player, the default credits 10/9 as m
 
 ## Rooms and rescues
 
-The overworld supports Auto zoom, split and merge, plus Shared view with a distance limit. Both characters occupy one room. P2 can request entry and return at the **Druid Tree, Museum, Wizard Tower, Ancient Tomb, Skull Maze, Crystal Cave and Fire Temple**. Stand still close to the doorway with a clear path. Confirm within 2.4 seconds. P1 handles boss doors, special gates, portals and any transition without a prompt.
+The overworld supports Auto zoom, split and merge, plus Shared view with a distance limit. Both characters occupy one room. P2 can lead travel at the **Druid Tree, Museum, Wizard Tower, Ancient Tomb, Skull Maze, Crystal Cave, Fire Temple** and eligible **Galaxy towers**.
 
-Dungeons (14–21), the Wizard Tower (22), Druid Tree (23) and Museum (24) use the original shared camera. Release sticks and buttons during the transition so the controls can rearm. P2 regroups near P1. Either player can reopen a private backpack with Up. Return to the overworld for building, purchases and quick crafting.
+**To travel as P2**, close both players’ panels. P1 releases A. P2 stands below the entrance or Galaxy return portal, or above an ordinary return door. Aim at the threshold with a clear path. Tap **A alone**, read **Enter together** or **Leave together** and tap **A again** within 2.4 seconds. The four Galaxy routes depend on the tower’s destination and gear checks. Claim any outstanding Galaxy reward chest before using the return portal. P1 handles the Void portal and transitions without a prompt.
+
+Dungeons (14–17), Galaxies (18–21), the Wizard Tower (22), Druid Tree (23) and Museum (24) use the original shared camera. Release sticks and buttons during the transition so the controls can rearm. P2 regroups near P1. Either player can reopen a private backpack with Up. Return to the overworld for building, purchases and quick crafting.
+
+**Boss keys.** With both panels closed and P1 off A, P2 stands near the loose key, aims and taps **A alone**. Check **Key follows P1** and tap **A again** within 2.4 seconds. Walk P1 toward the gate with the key. Forager controls whether it opens. Picking up a boss key does not spend an ordinary inventory key.
+
+**Crystal Cave.** When a key or small chest shows **Thaw with fire**, P2 can aim the Fire or Meteor Rod and press X or RT. A direct cast removes up to 90 units of ice, so 180 units takes two hits. Wait for the game to allow interaction. Frozen doors and ice blocks rely on the game’s melting animation. For a blue reward chest, check for **Claim reward**. For a locked chest, **Use 1 key** warns that confirmation can spend an ordinary key. Confirm with A or walk away. Either controller can advance the rewards. Release both sticks, triggers and buttons, then tap A once for each item.
 
 P2 can try the tower bookcase, P1’s wardrobe, museum bundles, the archaeologist and eligible reward chests. Aim nearby with a clear path, tap A alone, check the prompt and tap A again within 2.4 seconds. The game handles menus, donations and rewards. Unsupported interactions stay with P1. Testing is incomplete for puzzles, late bosses, doors, very large islands and long sessions.
 
@@ -73,7 +87,7 @@ P2 can try the tower bookcase, P1’s wardrobe, museum bundles, the archaeologis
 
 Forager owns world objects, shared stock, currency, active crafting jobs and the P1 save. The mod stores `controls.txt` and the partner record under `%LOCALAPPDATA%\ForagerCouch\Profiles`. Controls are shared on this Windows login. Changing Team XP pace creates `xp-pace.txt` in the same folder so the controls file stays readable after a rollback. The partner record stores stats, location, tool, cosmetic, personal level and item shares. It stays on this PC. Steam Cloud can sync the world separately. A rejoin tries the previous nearby walkable position or regroups by P1.
 
-**Upgrading from 1.0.0, 0.8.0 or 0.7.0** preserves the profile format. For releases older than 1.0.0, use their uninstaller before installing 1.1.0. Only the supported 1.0.0 DLL upgrades directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
+**Upgrading from 1.1.0, 1.0.0, 0.8.0 or 0.7.0** preserves the profile format. For releases older than 1.1.0, use their uninstaller before installing 1.2.0. Only the supported 1.1.0 DLL upgrades directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
 
 The mod checks the active Steam account and the local Auto-Cloud marker when present. An unverified account suspends P2 saving. It matches records by account, slot, folder creation time and a stamp of `Data.cin`. Existing records can follow normal solo saves after a match. An old unstamped record, a different world in the same slot or changes made elsewhere can cause a new P2 profile to appear. The old copy is preserved. Identical world contents cannot be distinguished. Replacing files while Forager is running can look like a normal autosave.
 
@@ -91,7 +105,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.1.0 -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.2.0 -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 

@@ -4,7 +4,7 @@
 
 **One world · Two controllers · Shared progression**
 
-[**Download 1.1.0 for Windows**](https://github.com/Knaapman/forager-couch/releases/download/v1.1.0/Forager-Couch-1.1.0.zip)　·　[Photo guide](docs/PLAY.md)　·　[Controls](START.md)　·　[Release notes](https://github.com/Knaapman/forager-couch/releases/tag/v1.1.0)
+[**Download 1.2.0 for Windows**](https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip)　·　[Photo guide](docs/PLAY.md)　·　[Controls](START.md)　·　[Release notes](https://github.com/Knaapman/forager-couch/releases/tag/v1.2.0)
 
 [![P1 explores the new island while P2 stays by the furnace. Each has their own hearts and stamina.](docs/screenshots/split-screen.jpg)](docs/PLAY.md)
 
@@ -27,9 +27,19 @@ Play **Steam Forager 4.1.9** together on one Windows PC and one TV. When the fir
 Requires **Steam build 6160665 on Windows** and two XInput controllers. The game must be installed separately through Steam.
 
 1. Close Forager. Back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if present.
-2. Extract **Forager-Couch-1.1.0.zip** into a new writable folder and run **Install.cmd** once. For 0.8.0 or earlier, run the old uninstaller first. The automatic GitHub source archives require compilation.
+2. Extract **Forager-Couch-1.2.0.zip** into a new writable folder and run **Install.cmd** once. For 1.0.0 or earlier, run the old uninstaller first. The automatic GitHub source archives require compilation.
 3. Launch through Steam, choose **Controller** and start a fresh **Classic** world without other mods. Press **Start** on pad 2 to join. Use **View + Start** on pad 2 to leave.
-4. Save through the ordinary Forager menu. Keep the extracted folder for **Uninstall.cmd** and, after an eligible 1.0.0 upgrade, **Rollback.cmd**. Rollback restores the previous mod only.
+4. Save through the ordinary Forager menu. Keep the extracted folder for **Uninstall.cmd** and, after an eligible 1.1.0 upgrade, **Rollback.cmd**. Rollback restores the previous mod only.
+
+## Take on a boss together
+
+[![Thunder Elemental appears in the Ancient Tomb with both players in the arena](docs/screenshots/thunder.jpg)](docs/PLAY.md#boss-fights-and-rewards)
+
+**In a dungeon**, P2 can tap **A** near a loose boss key and tap **A** again to take it. Walk P1 to the gate with the key. After the fight, P2 can inspect the blue chest and confirm **Claim reward**. Either controller can advance the rewards. Release both sticks, triggers and buttons, then tap A once for each item.
+
+**On the island**, either player can open a backpack with **D-pad Up**, highlight a Slime, Skull, Beet or Toxic Sigil and press **Start**. Hold **A** by itself to summon a boss near P1. Release early to cancel.
+
+**If someone falls**, follow the rescue prompt. P2 holds **A** close to P1 to help. To revive P2, P1 stays close. If separated, P2 can hold **LT + B** to regroup.
 
 ## Read an item while your partner plays
 
@@ -56,7 +66,7 @@ P2 can use the pickaxe, sword, bow, shovel and six elemental rods. Cycle with **
 - Each player has hearts, stamina, their own tool selection and a backpack grid. Item shares come from one stock. You share gear unlocks, coins, land and skill points.
 - Use **LT + A** at a supported station to browse recipes. A busy station can take one follow-up batch. Stay nearby with the panel open until it starts.
 - Travel as a team. At the Druid Tree, Museum, Wizard Tower, Ancient Tomb, Skull Maze, Crystal Cave and Fire Temple, P2 can lead both players through a door. Close both menus and stand still by the threshold. Tap **A**, read the prompt and tap **A** again within 2.4 seconds.
-- P1 handles special gates, boss doors, the original toolbar and some special tools and effects. Full menus and dialogue can pause both players. Steam Cloud can sync the world while P2’s profile stays on this PC.
+- P1 approaches the gate with the boss key and handles the original toolbar, some puzzle mechanics, special tools and the Void portal. Full menus and dialogue can pause both players. Steam Cloud can sync the world while P2’s profile stays on this PC.
 
 This is an unsigned community mod, unaffiliated with the game's creators. Live testing used virtual Xbox controllers. Physical controllers and the full campaign still need playtesting.
 

@@ -452,7 +452,7 @@ void Draw(yyc::CInstance* world,int view) {
     for(int i=0;i<2;++i) {
         const auto& note=ui.toast[i];
         if(note.end<=now) continue;
-        if((couch::P1Down() || Data().hp<=0) && !note.important) continue;
+        if(couch::P1Down() || Data().hp<=0) continue;
         const bool panel=i?right:left;
         const bool separate=view!=1 || left || right;
         const double tx=view==3 || !separate ? w*.5 : w*(i?.75:.25);
@@ -465,16 +465,23 @@ void Draw(yyc::CInstance* world,int view) {
     if(couch::P1Down() || Data().hp<=0) {
         const bool firstDown=couch::P1Down();
         const double x=w*(view==2?(firstDown?.75:.25):.5);
-        const double y=h*(view==3?(firstDown?.66:.18):.22);
-        std::string cue=firstDown?"p1 down   hold a nearby":"p2 down   stand nearby";
-        if(host) {
-            const double dx=partner.x-yyc::GetBuiltinReal(host,yyc::va::YYVar_x);
-            const double dy=partner.y-yyc::GetBuiltinReal(host,yyc::va::YYVar_y);
-            auto dir=Direction(firstDown?-dx:dx,firstDown?-dy:dy);
-            if(!dir.empty()) cue=(firstDown?"p1 down   go":"p2 down   go")+dir;
-        }
+        const double y=h*(view==3?(firstDown?.88:.38):.78);
+        const auto m=couch::RescueState();
+        std::string cue=firstDown?"p1 down   ":"p2 down   ";
+        if(firstDown && m.missing) cue+="reconnect p2";
+        else if(m.distant) cue+="p2 hold lt+b";
+        else cue+=firstDown?"p2 hold a":"p1 stay near";
+        if(firstDown) cue+="   "+std::to_string(m.seconds);
         const double scale=(std::min)(s,(view==2?.46:.94)*w/(Translate(cue).size()*16+28));
         Label(x,y,cue,colors[4],scale,gui::kAlignCenter);
+        const double radius=118*scale;
+        auto bar=[&](int dy,double fraction,int tint) {
+            const double top=y+dy*scale;
+            gui::Fill({x-radius,top,x+radius,top+4*scale},navy);
+            if(fraction>0) gui::Fill({x-radius,top,x-radius+2*radius*fraction,top+4*scale},tint);
+        };
+        if(firstDown) bar(17,m.timeLeft,gui::Rgb(243,101,72));
+        if(m.assisted>0) bar(firstDown?23:17,m.assisted,gui::Rgb(136,243,216));
     }
     for(int i=0;i<2;++i) {
         if(!(i?right:left)) { ui.danger[i]=0; continue; }

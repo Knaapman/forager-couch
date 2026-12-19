@@ -2,7 +2,7 @@
 
 # Your first island together
 
-The first six screenshots show a Classic world in **0.7.0**. We continued the same save in **0.8.0** and [bought our second island](#from-one-skill-point-to-a-new-island). In **1.0.0** we returned to the same island to [share the berries](#one-berry-one-player). In **1.1.0** we [read item cards while mining](#read-while-your-partner-mines). These are Steam screenshots taken while playing with two virtual Xbox controllers. Select a picture to see it full size.
+The first six screenshots show a Classic world in **0.7.0**. We continued the same save in **0.8.0** and [bought our second island](#from-one-skill-point-to-a-new-island). In **1.0.0** we returned to the same island to [share the berries](#one-berry-one-player). In **1.1.0** we [read item cards while mining](#read-while-your-partner-mines). In **1.2.0** we [took on bosses together](#boss-fights-and-rewards). These are Steam screenshots taken while playing with two virtual Xbox controllers. Select a picture to see it full size.
 
 ## 1　Bring a friend
 
@@ -103,5 +103,33 @@ P1 held **LT** to eat one piece, pressed **B** twice to close the left panel and
 We disconnected pad 2 with the card open, rejoined with **Start**, then saved and reloaded the island. After opening both cards again, we still had one piece of Citrus and 51 stone.
 
 [![After reloading, both players see the same saved quantities and shares](screenshots/restored.jpg)](screenshots/restored.jpg)
+
+## Boss fights and rewards
+
+We used a separate **1.2.0** test world with prepared items and positions for these Steam screenshots. The diagnostic build let us test specific fights without completing an entire campaign. We used health refills for the three dungeon victories. [See the test conditions](../TESTS.md).
+
+### Call a boss to the island
+
+P2 has selected a Slime Sigil. Open your backpack with **D-pad Up**, then tap **Start** to inspect the sigil. Wait for your partner to get ready. Hold **A** alone to summon the boss near P1, or release it early to cancel.
+
+[![P2 inspects a Slime Sigil before calling Slime King](screenshots/summon.jpg)](screenshots/summon.jpg)
+
+### Walk through the gate together
+
+P2 can stand by the boss key and tap **A** twice. The key follows P1. Walk P1 up to the gate. Here we met the Thunder Elemental in the Ancient Tomb. P2 defeated it with a sword.
+
+[![Thunder Elemental and both players in the Ancient Tomb](screenshots/thunder.jpg)](screenshots/thunder.jpg)
+
+### Check the chest before spending a key
+
+In the Skull Maze, P2 checked a blue chest. **Claim reward** means the chest holds a dungeon prize. **Use 1 key** warns that a regular key will be spent. Tap **A** again to agree or just walk away.
+
+[![P2 reads the Claim reward prompt in the Skull Maze](screenshots/reward.jpg)](screenshots/reward.jpg)
+
+### Take the prize home
+
+Here P2 opened the chest in the Crystal Cave after defeating the Ice Wizard. The Frozen Seal fills the screen. To continue, release both sticks, buttons and triggers, then tap **A** on either pad. Repeat for the next reward.
+
+[![The Frozen Seal on the shared reward screen](screenshots/seal.jpg)](screenshots/seal.jpg)
 
 **Taking a break?** On controller 2 hold **View** and press **Start** to leave. Press **Start** to rejoin. Save and exit through Forager as usual.

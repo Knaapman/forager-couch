@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include "couch.h"
 #include "couch_craft.h"
 #include "couch_build.h"
@@ -26,7 +27,7 @@ unsigned hint = 0;
 int focusId = kNoOne;
 std::string focusText;
 int interactionDelay = 0;
-enum class Interaction { Station, Talk, Treasure, Puzzle, Bell, Bookcase, Wardrobe, Museum, Door };
+enum class Interaction { Station, Talk, Treasure, Puzzle, Bell, Bookcase, Wardrobe, Museum, Door, BossKey, Frozen };
 Interaction focusKind=Interaction::Station;
 struct Offer {
     int id=-1,object=-1,item=-1,amount=0,room=-1,bundle=-1;
@@ -263,7 +264,7 @@ bool ReadFlag(CInstance* target,int field,bool missing=false) {
     return result;
 }
 // Objects with free User 1 interactions in puzzles.cpp and dungeons.cpp.
-// Inventory-funded sockets, blood altars, boss keys and doors are excluded.
+// Keys and doors need the shared character. Never run these as a puppet.
 const char* Piece(int object) {
     switch(object) {
     case 164:case 182:return "press pillar";
@@ -313,11 +314,19 @@ bool DisplayBase(CInstance* actor,double hit,double x,double y,double tx,double 
     if(x==edgeX && y==edgeY) return true;
     return CallReal(actor,"collision_line",{x,y,edgeX,edgeY,271,1,1})<=0;
 }
-// Only ordinary, two-way entrances in Steam 4.1.9. These objects and
-// objDoorBackToGame have their own Other_11 interaction, which owns the
-// fade, save and return position. Never substitute room_goto or use
-// dungeon gates, Void/space portals, boss doors or a transition object.
+double NumericField(CInstance* instance,int slot) {
+    RValue value{};
+    const double n=GetVar(Id(instance),slot,&value) && IsNumber(value)
+        ?ToReal(value):std::numeric_limits<double>::quiet_NaN();
+    Free(&value);
+    return n;
+}
+// Only two-way entrances with their own Other_11 in Steam 4.1.9. The
+// game owns the fade, save and return position. Never substitute room_goto
+// or invoke a dungeon gate, Void portal, boss door or transition object.
+constexpr int kTower=210,kGalaxyExit=211;
 const char* DoorName(int room,int object) {
+    if(room>=18 && room<=21) return object==kGalaxyExit?"leave galaxy":nullptr;
     if(room!=kRoomGame)
         return object==kExit && (couch::IsInterior(room) || (room>=14 && room<=17))
             ?"leave together":nullptr;
@@ -329,8 +338,34 @@ const char* DoorName(int room,int object) {
         case 197:return "skull maze";
         case 198:return "crystal cave";
         case 203:return "fire temple";
+        case kTower:return "galaxy tower";
         default:return nullptr;
     }
+}
+// Tower Step_1 pairs four destinations with their dungeon and gear IDs.
+// Step_0 requires GearGet(gear,2)==noone. The return portal instead
+// waits for TrueInstanceExists(objTreasureChest) to be false. Do not
+// enter an unconfigured tower or leave an unclaimed reward behind.
+int GalaxyRoute(CInstance* target,int object) {
+    constexpr uint32_t gearGet=0x006CA490,trueExists=0x004D04A0;
+    if(!ReadFlag(target,0x8CA)) return -1;
+    if(object==kGalaxyExit) {
+        RValue chest=Real(150),answer{};
+        RValue* args[]={&chest};
+        At<ScriptFn>(trueExists)(target,target,&answer,1,args);
+        const bool clear=(IsNumber(answer) || (answer.kind&kKindMask)==kBool) && ToReal(answer)==0.;
+        Free(&answer);
+        return clear?kRoomGame:-1;
+    }
+    const double room=NumericField(target,0x68D);
+    if(!(room>=18 && room<=21 && room==std::floor(room)) ||
+       NumericField(target,0x68C)!=room-14 || NumericField(target,0x690)!=room+11) return -1;
+    RValue gear=Real(room+11),column=Real(2),answer{};
+    RValue* args[]={&gear,&column};
+    At<ScriptFn>(gearGet)(target,target,&answer,2,args);
+    const bool clear=IsNumber(answer) && ToReal(answer)==kNoOne;
+    Free(&answer);
+    return clear?int(room):-1;
 }
 bool TravelReady(CInstance* first) {
     // Let P1's simultaneous A and active panels take priority. Never start
@@ -339,6 +374,17 @@ bool TravelReady(CInstance* first) {
         !(couch_input::Primary().down & XINPUT_GAMEPAD_A) &&
         CallReal(first,"instance_exists",{287.})==0 &&
         CallReal(first,"instance_exists",{324.})==0;
+}
+// In 4.1.9 objBossKey is a familiar, not a stack of inventory keys. Its
+// Other_11 attaches it to PlayerFind(). objDungeonDoor Step_0 accepts that
+// follower automatically. Never set follow, consume a key or force a gate.
+constexpr int kBossKey=75,kFollow=0x435,kFreeze=0x443,kIceChest=153;
+enum class KeyState { Unavailable, Frozen, Ready };
+KeyState BossKeyState(CInstance* target) {
+    if(NumericField(target,kFollow)!=kNoOne) return KeyState::Unavailable;
+    const double freeze=NumericField(target,kFreeze);
+    if(freeze>0 && std::isfinite(freeze)) return KeyState::Frozen;
+    return freeze==0 && ReadFlag(target,0x8CA)?KeyState::Ready:KeyState::Unavailable;
 }
 // P2 needs to be in reach and have a clear line. Aiming wins in crowded areas.
 CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
@@ -354,13 +400,16 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
     Interaction kind=Interaction::Station;
     std::string label;
     for(int parent : {obj::parStructure,47,150,151,152,164,180,181,182,190,191,193,200,205,207,
-                      kBookcase,kWardrobe,kBundle,165,171,185,192,197,198,203,kExit}) {
+                      kBookcase,kWardrobe,kBundle,165,171,185,192,197,198,203,kExit,kBossKey,kIceChest,
+                      kTower,kGalaxyExit}) {
+        if(parent==kBossKey && (room<14 || room>17 || interactionDelay)) continue;
+        if(parent==kIceChest && room!=16) continue;
         const bool station=parent==obj::parStructure;
         const bool furnishing=parent==kBookcase || parent==kWardrobe || parent==kBundle;
         const char* door=DoorName(room,parent);
         if(door) {
             if(interactionDelay) continue;
-        } else if(parent==kExit || DoorName(kRoomGame,parent)) continue;
+        } else if(parent==kExit || parent==kGalaxyExit || DoorName(kRoomGame,parent)) continue;
         else if(inside) {
             if(!InteriorTarget(room,parent)) continue;
         } else if(furnishing || (!outside && (station || parent==47))) continue;
@@ -375,8 +424,9 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         double ty=GetBuiltinReal(candidate,va::YYVar_y);
         if(door) {
             if(object!=parent || std::abs(tx-x)>20) continue;
-            if(outside) {
+            if(outside || parent==kGalaxyExit) {
                 if(y<ty || !ReadFlag(candidate,0x8CA)) continue;
+                if((parent==kTower || parent==kGalaxyExit) && GalaxyRoute(candidate,parent)<0) continue;
                 // Aim at the front step, not through the whole building.
                 ty=(std::min)(y,ty+16.);
             } else {
@@ -400,6 +450,19 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         if(door) {
             title=door;
             type=Interaction::Door;
+        } else if(parent==kBossKey) {
+            if(object!=kBossKey) continue;
+            const auto state=BossKeyState(candidate);
+            if(state==KeyState::Unavailable) continue;
+            type=state==KeyState::Ready?Interaction::BossKey:Interaction::Frozen;
+            title=state==KeyState::Ready?"take boss key":"boss key   thaw with fire";
+        } else if(parent==kIceChest) {
+            if(object!=kIceChest || !ReadFlag(candidate,0x54D)) continue;
+            const double freeze=NumericField(candidate,kFreeze);
+            if(!(freeze>=0 && std::isfinite(freeze))) continue;
+            if(freeze==0 && !ReadFlag(candidate,0x8CA)) continue;
+            type=freeze>0?Interaction::Frozen:Interaction::Treasure;
+            title=freeze>0?"chest   thaw with fire":"open thawed chest";
         } else if(station) {
             // A station can be replaced without moving the player.
             // Resolve its current class again before dispatching User 1.
@@ -456,7 +519,7 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
     focusId=best?Id(best):kNoOne;
     focusKind=kind;
     focusText=label;
-    if(pendingUse.id!=focusId) pendingUse={};
+    if(pendingUse.id!=focusId || kind==Interaction::Frozen) pendingUse={};
     return best;
 }
 bool ConfirmEvent(CInstance* first,CInstance* target) {
@@ -473,7 +536,19 @@ bool ConfirmEvent(CInstance* first,CInstance* target) {
             if(BagOpen(1)) home::Notify("close p1 panel to travel",2);
             return false;
         }
-        message=now.object==kExit?"a again   leave together":"a again   enter together";
+        if(now.object==kTower || now.object==kGalaxyExit) {
+            now.bundle=GalaxyRoute(target,now.object);
+            if(now.bundle<0) {pendingUse={};return false;}
+        }
+        message=now.object==kExit || now.object==kGalaxyExit?"a again   leave together":"a again   enter together";
+    } else if(focusKind==Interaction::BossKey) {
+        if(now.object!=kBossKey || now.room<14 || now.room>17 ||
+           BossKeyState(target)!=KeyState::Ready || !TravelReady(first)) {
+            pendingUse={};
+            if(BagOpen(1)) home::Notify("close p1 panel for key",2);
+            return false;
+        }
+        message="a again   key follows p1";
     } else if(focusKind==Interaction::Museum) {
         now.bundle=BundleNumber(target,false);
         if(now.room!=24 || now.bundle<0) {pendingUse={};return false;}
@@ -510,10 +585,15 @@ bool ConfirmEvent(CInstance* first,CInstance* target) {
             if(now.bundle<0) {pendingUse={};return false;}
             message="a again   museum reward";
         }
-        if(now.object==150 && GetBuiltinReal(target,va::YYVar_sprite_index)!=1090) {
-            now.item=110;
-            now.amount=1;
-            message="a again   use 1 key";
+        if(now.object==150) {
+            // Blue dungeon rewards use the same object as a locked chest.
+            // Show the actual cost and let Other_11 handle it. A changed
+            // cost invalidates the displayed offer through item and amount.
+            if(GetBuiltinReal(target,va::YYVar_sprite_index)!=1090) {
+                now.item=110;
+                now.amount=1;
+                message="a again   use 1 key";
+            } else if(couch::IsDungeon(now.room)) message="a again   claim reward";
         }
     }
     now.epoch=couch_input::FocusEpoch();
@@ -835,8 +915,12 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
             return true;
         }
         if (CInstance* structure = Focus(second,pad)) {
+            if(focusKind==Interaction::Frozen) {
+                home::Notify(focusText,2);
+                return true;
+            }
             const bool interior=couch::IsInterior(int(GetBuiltinReal(second,va::YYVar_room)));
-            const bool confirmation=interior || focusKind==Interaction::Door ||
+            const bool confirmation=interior || focusKind==Interaction::Door || focusKind==Interaction::BossKey ||
                 focusKind==Interaction::Treasure || focusKind==Interaction::Talk;
             if(confirmation && (pad.pressed!=XINPUT_GAMEPAD_A || (pad.down & ~unsigned(XINPUT_GAMEPAD_A)) ||
                GetBuiltinReal(first,va::YYVar_room)!=GetBuiltinReal(second,va::YYVar_room))) {
@@ -846,6 +930,19 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
             if(confirmation) {
                 if(!ConfirmEvent(first,structure)) return true;
             } else if (!Ready(structure)) return true;
+            if(focusKind==Interaction::BossKey) {
+                const int key=Id(structure);
+                focusId=kNoOne;
+                focusText.clear();
+                interactionDelay=15;
+                PerformEvent(structure,first,kEvOther,kEvUser0+1);
+                if(FindInstance(hostId)==first && FindInstance(key)==structure && !IsDeactivated(structure)) {
+                    const bool taken=NumericField(structure,kFollow)==hostId;
+                    Log("couch: P2 boss key %d following P1 %d",key,int(taken));
+                    if(taken) home::Notify("boss key follows p1",2);
+                }
+                return true;
+            }
             if(focusKind==Interaction::Door) {
                 // Keep PlayerFind() on the saved character during SaveGame.
                 // The normal party arrival path will respawn P2 after the
@@ -891,6 +988,7 @@ bool BorrowedMenu() { return automatic; }
 std::string Prompt() {
     auto* station=focusId>0?FindInstance(focusId):nullptr;
     if (focusText.empty() || !station || IsDeactivated(station)) return {};
+    if(focusKind==Interaction::Frozen) return focusText;
     if(focusKind!=Interaction::Station) return "a "+focusText;
     return "a "+focusText+(couch_craft::Supports(station)?"   quick":"");
 }

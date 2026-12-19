@@ -1,35 +1,37 @@
-# Forager Couch 1.1.0 test results
+# Forager Couch 1.2.0 test results
 
-Steam Forager 4.1.9, Windows build 6160665. One game process, English, 1280 × 720, a disposable Classic island and **two virtual Xbox 360 controllers** connected through Windows XInput. No physical controllers or full campaign were tested.
+Steam Forager 4.1.9 on Windows, build 6160665. One game process, English, 1280 × 720, a disposable Classic island and **two virtual Xbox 360 controllers** through Windows XInput. No physical controllers or full campaign were tested. These runs test specific mechanics. They do not measure boss difficulty.
 
-## Installed Windows release
+## Installed Windows builds
 
-We upgraded the 1.0.0 mod with the installer and ran the release DLL on a copy of the previous test island. We used the normal Steam launch, normal controller selection and the game's own save screen. No diagnostic commands were available in this build.
+We launched through Steam and chose Controller. For the combat checks we used an island prepared with sigils, levels and gear. Damage, death and rescue ran normally without the diagnostic healing or attack overrides.
 
 | Check | Observed result |
-|---|---|
-| Join | The level 3 island loaded with 10 coins. Start on pad 2 brought back P2 with two hearts, 37.2 energy and four allocated stacks. |
-| Two private menus | Both players opened backpacks with D-pad Up and pressed Start. P1 browsed to Citrus with LB while P2 used RB to inspect Stone. Both characters were visible. |
-| Food | P1 held LT for 430 ms. The two pieces of Citrus became one. P2’s card stayed open. |
-| Independent play | P1 closed the left panel, walked, mined and collected a drop. The total on P2's open card changed from 50 to 51 stone. P1’s share rose from 24 to 25 and P2 kept 26. |
-| Disconnect | Removing virtual pad 2 closed its card and returned the game to solo view. Reconnecting and tapping Start brought P2 back without reopening the old card. |
-| Controller swap | Both players held their left stick buttons. Controller two opened P1’s backpack. Repeating the gesture restored the original mapping. |
-| Save and reload | We saved, loaded solo and rejoined. P2 had two hearts and 37.2 energy again. The two cards showed one Citrus and 51 stone, still split 25 and 26. The final save closed with no pending partner write. |
+| --- | --- |
+| First 1.2 candidate | Releasing A early left the sigils intact. P1 held A on a Skull Sigil, the count fell from two to one and Skeleton King appeared. |
+| Rescue in both directions | P2 regrouped with LT + B and held A to revive P1. A boomerang took P2 from three hearts to zero. P1 stood close and revived P2. The next wipe left four attempts. |
+| Revised HUD | We replaced the overlapping prompts with one instruction and progress bars. The final DLL loaded the same boss again. P2 joined on Start. The countdown stayed below the fight. A boomerang took P2 down during the rescue. Forager showed three attempts left. |
+| Rejoin after a wipe | P2 loaded with no hearts and revived beside P1. P1 then fell. Holding A on pad 2 brought P1 back. We saw both rescues again in a subsequent fight. |
+| Second summon during combat | Both players inspected Slime Sigils and pressed A with Skeleton King present. Both cards showed **Boss already here**. There was no second activation. Forager announced the boss would despawn after the last failed attempt. |
+| Summoning after despawn | Ordinary enemies stayed near the spawn area. After moving out of danger and reviving P2, P2 held A on a Slime Sigil. The count went from two to one. Slime King spawned. The final DLL logged three hits by P2, from 1,498 HP to 1,495. The team fell and the game showed four attempts left. |
 
-[See the three screenshots](https://github.com/Knaapman/forager-couch/blob/v1.1.0/docs/PLAY.md#read-while-your-partner-mines)
+We did not defeat Skeleton King or Slime King on the release build. If P2 reloads down, move P1 to a safer area before P2 joins and stand together to revive.
 
-## Additional Steam checks during development
+## Live diagnostic encounters
 
-These sessions used instrumented builds and separate copies of the test island. Test setup supplied items, skill availability, equipment, health values, locations or structures. The actions below used virtual controller input. These runs exercise the live game, but do not establish that every unlock, route and interaction works in a normal campaign.
+We used separate, instrumented builds of the mod in the Steam game. We positioned players near targets and prepared keys, gear, skills and materials as needed. For the three dungeon victories we used frequent health refills, an attack speed override and a damage bonus. Those commands and overrides are excluded from the release. The game ran the boss fights, hit events, gates, chests and return trips.
 
-| Feature | Observed result |
-|---|---|
-| Party travel | At a test Druid Tree, P2 confirmed entry and return. Both characters went from the overworld to the interior and back. After starting inside Crystal Cave, P2 led both players out through its return door. Other entrances still need live coverage. |
-| Team Pet | P2 held A to learn Pet from the private skill panel while P1 could move. Shared points dropped from two to one. The game created one companion. A later overworld check after reloading still found one. |
-| Rod combat | P2 selected elemental rods. A Meteor Rod cast reduced a live enemy from four health to three. Resource nodes did not take damage in the earlier trials. This check does not establish parity with the original projectiles or puzzle effects. |
-| Healing Potion | P2 opened a private card and used one of two potions. Hearts went from one to three and energy went from 10 to 72. P1 stayed at three hearts and 52.1 energy. |
-| Rare food | Holding LT once on Skeleton Fish left two in stock. Two deliberate presses in Supplies consumed one, restoring P2 from one heart and 9.9 energy to three and 72. P1 stayed at three hearts and 52.1 energy. |
-| First mill job | A newly created mill initially refused a first quick order. After the fix, P2 could browse ten recipes and start Berry Seeds before any native order. The first job took six of 24 berries. RT previewed a repeat and A queued it without charging. The second charge took the stack from 18 to 12 when the first job finished. P2 collected eight seeds. |
+| Encounter | What happened |
+| --- | --- |
+| Slime King | P2 released A early without spending a sigil. A full hold spent one Slime Sigil and created a 1,500 HP boss. P2 landed a Meteor hit. |
+| Crystal Cave | P2 thawed the boss key with two Meteor hits, taking ice from 180 to 90 to zero. P2 tapped A twice to take the key. It followed P1 to the gate. An ice bolt cost P2 one heart. P2 finished the 500 HP Ice Wizard with a sword and opened the Frozen Seal chest. P1 advanced the reward in that build. |
+| Ancient Tomb | P2 took the key, P1 approached the gate and both entered. P2 defeated the 300 HP Thunder Elemental with a sword. After the reward input change P2 opened the chest and used separate A presses for the Ancient Seal and Spirit Orb. Both players returned to the island. |
+| Fire Temple | P2 picked up red and white keys. The gate used the white key and left the red key following P1. Both players fought the 700 HP Great Demon. One P2 swing hit the boss and a minion. P2 opened the chest. P1 advanced the Fire Seal and P2 advanced the Spirit Orb. |
+| Skull Maze | P2 saw the blue chest confirmation. We did not claim this prize. |
+| Galaxy rooms | After direct placement in each of the four rooms, P2 confirmed the exit with A twice. This checks return trips only. |
+| Save and reload | After the Ancient Tomb and Fire Temple runs we saved and reloaded. Two Spirit Orbs, five unspent skill points, level eight, 19 coins and P2’s item shares persisted. |
+
+The full route through each dungeon, the four tower entry puzzles, the Void, live Beet and Toxic Sigil fights and every projectile or rod interaction still need playtesting. A prepared world can unlock Steam achievements. Keep that in mind when choosing a test account.
 
 ## Offline checks
 
@@ -38,14 +40,13 @@ With the [build prerequisites](COUCH.md#rebuild), run these from the package roo
     powershell.exe -NoProfile -File tools\gametest\offline.ps1
     powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -SelfTest
 
-All **314 groups in 13 suites** passed. Input 11, backpack and menus 116, actor 51, camera 16, crafting 35, placement 11, saving 22, backup 4, skills 10, XP 10, digging 10, meals 6 and deployment 12. The separate recovery self-test passed. These checks use fixtures and simulated input.
+All **338 groups in 13 suites** passed. Input 12, backpack and menus 123, actor 57, camera 16, crafting 35, placement 11, saving 22, backup 4, skills 10, XP 13, digging 10, meals 13 and deployment 12. The separate recovery self-test passed. Tests include all four supported sigils, release and interruption, changing stock, both players choosing the same item, active bosses, both travel states, reward input, key ownership, rescue timing and disconnects. These checks use simulated fixtures.
 
-Previous live reports cover [simultaneous meals, mining and camera changes in 1.0.0](https://github.com/Knaapman/forager-couch/blob/v1.0.0/TESTS.md), [land purchases, skill purchases and XP in 0.8.0](https://github.com/Knaapman/forager-couch/blob/v0.8.0/TESTS.md) and [building and rescues in 0.7.0](https://github.com/Knaapman/forager-couch/blob/v0.7.0/TESTS.md).
+Previous live reports cover [backpacks, rods and crafting in 1.1.0](https://github.com/Knaapman/forager-couch/blob/v1.1.0/TESTS.md), [simultaneous meals and camera changes in 1.0.0](https://github.com/Knaapman/forager-couch/blob/v1.0.0/TESTS.md), [land purchases, skill purchases and XP in 0.8.0](https://github.com/Knaapman/forager-couch/blob/v0.8.0/TESTS.md) and [building in 0.7.0](https://github.com/Knaapman/forager-couch/blob/v0.7.0/TESTS.md).
 
-## What still needs playtesting
+## What stays shared
 
-- Try both physical pads on a new Classic world. Check Steam Input ordering, waking from sleep, TV readability, stick drift, vibration and reconnection.
-- Private panels keep the world moving, including hunger and enemies. Full menus, dialogue and the original skill tree can pause play or move the camera. Both characters travel in the same room.
-- P1 handles boss doors, unusual transitions, the original toolbar and some special tools, potions and interactions. Not all rods, puzzles, bosses, stations, quest branches or door combinations have been exercised in Steam.
-- Item shares divide one stock. A station handles one active job. Stay in reach with the panel open for a follow-up batch. A recipe can be absent if the game’s table or unlocks do not match the checks.
-- Keep backups of the world and partner profile together. The P2 record is local. Power loss, recovery across PCs, other mods and long campaigns remain unverified. When reporting issues include the Steam build, controller models, resolution, steps and which player opened the menu. Keep personal files and account information private.
+- Each player can use a personal panel while the other plays. Hunger and enemies stay active. Full menus, reward screens, dialogue and the original skill tree can pause play or move the camera. Both characters travel in the same room.
+- P1 approaches the gate with the key and handles unusual transitions, the original toolbar and some special tools, potions and interactions. Some P2 effects differ from P1’s.
+- Item shares divide one stock. A station handles one active job. Stay in reach with the panel open for a follow-up batch.
+- Back up the world and partner profile together. The P2 record is local. Power loss, recovery across PCs, other mods and long campaigns remain unverified. When reporting issues include the Steam build, controller models, resolution, steps and which player opened the menu. Keep personal files and account information private.

@@ -17,6 +17,10 @@ namespace sim {
 yyc::CInstance one{1,660,640,3},two{2,676,640,3},mob{3,692,640,20},rock{4,689,640,9};
 yyc::CInstance puzzle{10,0,0,0};
 int puzzleKind=0;
+int mobKind=23,projectileKind=0;
+double projectileOwner=0;
+bool mobHidden=false,immune=false,doorFrozen=true;
+double mobWidth=0,mobHeight=0;
 double frozen=0,burning=0,charge=0,mobIce=0,mobFire=0;
 bool noStatus=false;
 yyc::CInstance extras[5]={{5,0,0,20},{6,0,0,20},{7,0,0,20},{8,0,0,20},{9,0,0,20}};
@@ -35,6 +39,7 @@ int room=yyc::kRoomGame,slot=3,gear[4]={114,121,126,118};
 int ammo=6,checks=0,hits=0,dirty=0,folks=0,timer=0,depth=0,harvested=0,lastTool=0,warningCount=0;
 double barrier=0,exitX=0,damage=0,hearts=3;
 int guard=0;
+int rewardId=0,rewardSeen=0;
 bool camera=false;
 bool failCreate=false;
 bool menu=false,live=false,bag=false,target=false,resource=false,water=false,bridge=false;
@@ -72,6 +77,12 @@ CInstance* FindInstance(int id){
 bool IsDeactivated(const CInstance*) {return false;}
 double GetBuiltinReal(CInstance* p,uint32_t k){
     if(k==va::YYVar_object_index && p==&puzzle)return puzzleKind;
+    if(k==va::YYVar_object_index && p==&mob)return mobKind;
+    if(k==va::YYVar_object_index && p==&rock && projectileKind)return projectileKind;
+    if(k==0x01AD8C80)return p!=&mob || !mobHidden;
+    if(p==&mob && k==va::YYVar_bbox_left)return p->x-mobWidth;
+    if(p==&mob && k==va::YYVar_bbox_right)return p->x+mobWidth;
+    if(p==&mob && k==va::YYVar_bbox_top)return p->y-mobHeight;
     if(k==va::YYVar_id)return p->id;
     if(k==va::YYVar_object_index)return p==&mob || p->id>=5?23:p==&rock?80:22;
     if(k==va::YYVar_x || k==va::YYVar_bbox_left || k==va::YYVar_bbox_right)return p->x;
@@ -82,6 +93,8 @@ double GetBuiltinReal(CInstance* p,uint32_t k){
     return 0;
 }
 bool GetVar(int id,int k,RValue* r){
+    if(k==yyc::slot::owner){CHECK(id==4);*r=Real(projectileOwner);return true;}
+    if(k==0x447){CHECK(id==10 && puzzleKind==209);*r=Real(doorFrozen);r->kind=kBool;return true;}
     if(k==0x443 || k==0xD7 || k==0x565 || k==0x1D2){
         if(noStatus)return false;
         if(id==10)*r=Real(k==0x443?frozen:k==0xD7?burning:charge);
@@ -130,8 +143,17 @@ RValue ArrayElement(RValue* array,int i) {
 }
 double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     auto a=args.begin();std::string n(fn);
+    if(n=="instance_find" && a[0]==289) {
+        CHECK(args.size()==2 && a[1]==0);
+        return rewardId?rewardId:kNoOne;
+    }
     if(n=="collision_line" && puzzleKind && a[4]==puzzleKind) {
-        return a[0]<puzzle.x && a[2]>=puzzle.x && std::abs(a[3]-puzzle.y+5)<1 ? 10:kNoOne;
+        const bool aimed=puzzleKind==75 ? a[3]>=puzzle.y-2 && a[3]<=puzzle.y+5 :
+                                            std::abs(a[3]-puzzle.y+5)<1;
+        return a[0]<puzzle.x && a[2]>=puzzle.x && aimed ? 10:kNoOne;
+    }
+    if(n=="collision_line" && a[4]==mobKind && target && mobKind!=23) {
+        return std::abs(a[2]-mob.x)<=mobWidth && a[3]<=mob.y && a[3]>=mob.y-mobHeight?mob.id:kNoOne;
     }
     if((n=="collision_line" || n=="collision_rectangle") && a[4]==276) {
         CHECK(coop::couch::IsInterior(room));
@@ -150,6 +172,8 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
         return kNoOne;
     }
     if(n=="instance_nearest") {
+        if(target && (a[2]==mobKind || (a[2]==24 && mobKind>30 && mobKind<=42)) && a[2]!=23)
+            return mob.id;
         if(a[2]!=23) return a[2]==80 && resource ? rock.id:kNoOne;
         auto* best=target?&mob:nullptr;
         auto dist=[&](CInstance* t){ return std::hypot(a[0]-t->x,a[1]-t->y); };
@@ -158,7 +182,7 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
         }
         return best?best->id:kNoOne;
     }
-    if(n=="object_is_ancestor")return 0;
+    if(n=="object_is_ancestor")return a[1]==23 && a[0]>23 && a[0]<=45;
     if(n=="view_get_camera")return camera?42:-1;
     if(n=="camera_get_view_width")return 160;
     if(n=="camera_get_view_height")return 112;
@@ -199,6 +223,7 @@ template<> ScriptFn At<ScriptFn>(uint32_t va) {
 void PerformEvent(CInstance* p,CInstance* other,int k,int number) {
     CHECK(k==kEvOther && number==kEvUser0 && other==&two && depth==1);
     CHECK(p==&mob || p==&rock || p->id>=5);
+    if(p==&mob && immune)return;
     p->hp-=damage;++hits;
     if(interruptHit==1) hostAlive=false;
     if(interruptHit==2) menu=true;
@@ -208,6 +233,7 @@ void PerformEvent(CInstance* p,CInstance* other,int k,int number) {
 }
 }
 namespace couch_input {
+void Reward(int instance){sim::rewardSeen=instance;}
 Pad Poll(bool,bool,bool){return sim::report;}
 int Exchange(bool allowed){sim::canExchange=allowed;return 0;}
 bool SharedMenu(){return false;}
@@ -308,6 +334,17 @@ int main(){
     barrier=two.x+5;water=bridge=false;step(10,0,1);CHECK(two.x<barrier);
     barrier=0;
     puts("PASS join gating, strongest owned tool, water and bridge traversal, wall collision");
+    {
+        const double before=two.x;
+        const int views=invalidated;
+        rewardId=100900;bag=true;
+        step(5,a|rt|XINPUT_GAMEPAD_DPAD_UP,1);
+        CHECK(rewardSeen==rewardId && !bag && !canExchange && two.x==before && !hits);
+        CHECK(invalidated>views && Active() && live);
+        rewardId=100901;step(1,a);CHECK(rewardSeen==rewardId);
+        rewardId=0;step();CHECK(!rewardSeen && Active() && !bag);
+    }
+    puts("PASS native item rewards close panels, suppress P2 and follow consecutive prizes");
     target=resource=true;
     rock.x=two.x+14;rock.hp=2;mob.x=two.x+29;
     step(1,rt);CHECK(rock.hp<=0 && mob.hp==20 && hits==1 && harvested==1 && depth==0);
@@ -341,14 +378,14 @@ int main(){
     step(89);CHECK(!p.hp);step();CHECK(p.hp>0);
     puts("PASS friendly-fire warning and proximity revival of P2");
     one.hp=0;bag=true;step();
-    CHECK(P1Down() && !bag && one.hp==1);
-    Draw(&two);CHECK(gui::lastX==one.x && gui::caption.find("p2 hold a")!=std::string::npos);
+    CHECK(P1Down() && !bag && one.hp==1 && RescueState().seconds==12);
+    gui::caption.clear();Draw(&two);CHECK(gui::caption.empty() && RescueState().timeLeft==1);
     home::vitals::Draw(1280,720,false,2,3,95,100,true,0,1,P1Down());
     CHECK(gui::filled==2 && gui::empty==2 && one.hp==1);
-    puts("PASS rescue follows the fallen player, masks the temporary autosave heart and preserves native HP");
+    puts("PASS rescue meter starts full without duplicate world text, masks the autosave heart and preserves native HP");
     step(30,a);step(20,0,0,0,false);
-    CHECK(g.rescue.missing && !g.rescue.progress && Active());
-    step(89,a);CHECK(P1Down());step(1,a);CHECK(!P1Down() && one.hp==1 && timer==120);
+    CHECK(RescueState().missing && RescueState().assisted==0 && Active());
+    step(89,a);CHECK(P1Down() && RescueState().assisted>.98 && RescueState().timeLeft<1);step(1,a);CHECK(!P1Down() && one.hp==1 && timer==120);
     puts("PASS P1 rescue closes menus, unplug resets progress, reconnect and hold resumes rescue");
     const int visits=folks;
     for(int next=14;next<=21;++next) {
@@ -556,7 +593,7 @@ int main(){
     step(89,recall|a|rt);CHECK(g.recall==89 && !g.rescue.progress && ammo==5);
     step(1,recall|a|rt);CHECK(!g.recall && !g.rescue.progress && std::abs(one.x-two.x)<=16);
     CHECK(P1Down() && g.rescue.remaining==720-182 && ammo==5);
-    step(89,a);CHECK(P1Down());step(1,a);CHECK(!P1Down());
+    step(89,a);CHECK(P1Down() && RescueState().assisted>.98 && RescueState().timeLeft<1);step(1,a);CHECK(!P1Down());
     puts("PASS P1 rescue recall resets on release and disconnect, consumes time and requires a separate nearby assist");
     g.rescue.cooldown=0;one.hp=-2;step();CHECK(P1Down());
     room=16;failCreate=true;step();CHECK(P1Down() && g.rescue.abort && !live);
@@ -724,14 +761,70 @@ int main(){
     for(int kind:{193,194}) {puzzleKind=kind;charge=0;strike();CHECK(charge==1);}
     rod(182);puzzleKind=151;strike();CHECK(frozen==90 && !hits);
     rod(183);
-    for(int kind:{75,153,178,209}) {
+    for(int kind:{178,209}) {
         puzzleKind=kind;burning=0;frozen=0;strike();CHECK(!burning);
         frozen=30;barrier=two.x+45;strike();CHECK(!burning);barrier=0;
         strike();CHECK(burning==90 && frozen==30);
     }
+    burning=0;doorFrozen=false;strike();CHECK(!burning && frozen==30);
+    doorFrozen=true;
     burning=0;target=true;place(mob,24,0);strike();CHECK(!burning && hits==1);
     puzzleKind=0;traceMode=false;ballistics=0;
     puts("PASS rods reach the closest eligible puzzle timer without crossing walls or enemies or awarding loot");
+    target=false;traceMode=true;
+    for(int kind:{75,153}) {
+        puzzleKind=kind;frozen=180;burning=0;room=14;
+        strike();CHECK(frozen==180 && !burning);
+        room=16;barrier=two.x+24;strike();CHECK(frozen==180);barrier=0;
+        noStatus=true;strike();CHECK(frozen==180);noStatus=false;
+        rod(182);strike();CHECK(frozen==180);
+        rod(195);strike();CHECK(frozen==90 && !burning);
+        rod(183);strike();CHECK(frozen==0 && !burning);
+        strike();CHECK(frozen==0 && !burning);
+    }
+    puzzleKind=0;traceMode=false;
+    puts("PASS two unobstructed fire impacts thaw Crystal Cave key and small chest, with no free unlock or hits in other rooms");
+    target=true;resource=false;extraCount=0;room=16;
+    gear[1]=p.tool=121;actor::Equip(&one,0);
+    mobWidth=22;mobHeight=28;
+    for(int boss:{27,32,34,36,41,42,45}) {
+        mobKind=boss;hits=0;place(mob,49,12);
+        strike();CHECK(mob.hp==17 && hits==1);
+        barrier=two.x+15;strike();CHECK(mob.hp==17 && hits==1);barrier=0;
+        mobHidden=true;strike();CHECK(mob.hp==17 && hits==1);mobHidden=false;
+        place(mob,60,12);strike();CHECK(mob.hp==20 && hits==1);
+        place(mob,-49,12);strike();CHECK(mob.hp==20 && hits==1);
+    }
+    puts("PASS seven boss classes use live melee contact mask and respect aim, visibility, range and dungeon walls");
+    mobKind=36;place(mob,51,9);extraCount=2;hits=0;
+    place(extras[0],14,10);place(extras[1],14,-10);
+    strike();CHECK(hits==3 && mob.hp==17 && extras[0].hp==17 && extras[1].hp==17);
+    extraCount=0;hits=0;
+    mobWidth=0;mobHeight=0;place(mob,15,0);immune=true;
+    const auto oldHarvest=harvested;
+    const auto oldXp=p.xp;
+    strike();CHECK(!hits && mob.hp==20 && harvested==oldHarvest && p.xp==oldXp);
+    immune=false;mob.hp=1;strike();strike();CHECK(mob.hp<=0 && hits==1 && harvested==oldHarvest+1);
+    puts("PASS adds cannot hide a nearby boss from a sword and native immunity or defeat yields no duplicate damage or reward");
+    rod(195);place(mob,8,0);hits=0;mobFire=0;traceMode=true;
+    mobHidden=true;strike();CHECK(!hits && !mobFire && mob.hp==20);mobHidden=false;
+    mobKind=22;strike();CHECK(!hits && !mobFire && mob.hp==20);
+    mobKind=41;strike();CHECK(hits==1 && mob.hp==18);
+    puts("PASS a boss can take one hit per Meteor volley and hidden targets and player collisions never receive burn or damage");
+    traceMode=false;resource=true;place(rock,0,0);rock.hp=0;place(mob,0,0);
+    for(int kind:{305,306,307,317,308}) {
+        projectileKind=kind;projectileOwner=mob.id;g.invulnerable=0;p.hp=3;
+        rock.x+=12;actor::EnemyContact(&rock,&two,0,nullptr);rock.x-=12;CHECK(p.hp==3);
+        actor::EnemyContact(&rock,&two,0,nullptr);
+        actor::EnemyContact(&rock,&two,0,nullptr);CHECK(p.hp==2 && g.invulnerable==60);
+    }
+    for(double owner:{1.,2.,-4.,3.5,999.}) {
+        projectileOwner=owner;g.invulnerable=0;p.hp=3;
+        actor::EnemyContact(&rock,&two,0,nullptr);CHECK(p.hp==3 && !g.invulnerable);
+    }
+    projectileKind=303;actor::EnemyContact(&rock,&two,0,nullptr);CHECK(p.hp==3);
+    projectileKind=0;mobKind=23;target=resource=false;
+    puts("PASS hostile arrows, boomerangs, beet shots, toxic shots and enemy ice hits damage P2 only with contact and respect invulnerability");
     Reset();live=false;room=yyc::kRoomGame;slot=3;
     one={1,660,640,3};two={2,676,640,3};
     p={};home::Config()={};hearts=3;energyCap=72;

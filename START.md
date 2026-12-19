@@ -1,8 +1,8 @@
-# Forager Couch 1.1.0 • Quick start
+# Forager Couch 1.2.0 • Quick start
 
-**Install or upgrade from 1.0.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 1.0.0 mod. These scripts leave your saves in place.
+**Install or upgrade from 1.1.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 1.1.0 mod. These scripts leave your saves in place.
 
-**Already playing on 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.0.0, use its uninstaller before installing 1.1.0. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
+**Already playing on 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.1.0, use its uninstaller before installing 1.2.0. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
 
 ## Play with two controllers
 
@@ -46,6 +46,7 @@ For an extra **cyan P2 bar**, tap **View** on P2. From the first setting press *
 | Open the highlighted item’s details | Start | Start |
 | Browse item cards | LB or RB | LB or RB |
 | Eat or drink one from a card | Tap LT alone | Tap LT alone |
+| Summon from a supported sigil card | Hold A alone | Hold A alone |
 | Return from a card to the grid | B or Start | B or Start |
 | See your controls or return to items | Click right stick | Click right stick |
 | Give one / take one | D-pad Left / Right | D-pad Left / Right |
@@ -70,6 +71,18 @@ Your personal panels keep the world running. Choose a safe spot. The other playe
 3. **B** or **Start** returns to the grid. For the full Items menu, press **Y**. This may pause both players.
 
 **Rare food and minerals.** If the card directs you to Supplies, return to the grid, click the **left stick** and press **D-pad Left**. Highlight the item and tap **LT twice** before the prompt fades (about 1.7 seconds at 60 steps per second). If the stack or selection changes, check again. Edible minerals require Calciverous. Quick meals skip rare foods, minerals and Healing Potions.
+
+## Summon a boss from your backpack
+
+**The boss appears near P1**, even when P2 uses the sigil. Pick an open spot in the overworld, get both players on their feet and make sure you are both ready. Finish any current boss fight first.
+
+1. On either controller, press **D-pad Up** and highlight a **Slime Sigil**, **Skull Sigil**, **Beet Sigil** or **Toxic Sigil**. With item shares on, the caller needs one in their share. In the grid, **D-pad Right** takes one from your partner.
+2. Tap **Start** to inspect the sigil. Check for **Summons a boss near P1**. Release the other controls, then hold **A alone** until the percentage fills (75 steps, about 1¼ seconds at 60 steps per second). Release early to cancel.
+3. A successful summon spends one sigil. If stock changes during the hold, release A and check your share before trying again. If you see **Check sigil stock**, look for the boss and check the count before using another.
+
+**Fight as P2.** Cycle tools with **LB / RB**. Aim with the right stick and use **X** or **RT**. Swords can hit several enemies in one swing, including a large boss near its edge. Dodge hostile arrows, boomerangs, ice bolts and other shots with **LT + X**. Release X before attacking. Your personal menu keeps the battle running.
+
+**After a Game Over**, load the same island and press Start on pad 2. P2 can still be down. If enemies are close, move P1 to a safer spot before P2 joins. Stay beside P2 until the bar fills. A boss can disappear while ordinary enemies remain nearby.
 
 ## Tools and requests
 
@@ -147,7 +160,7 @@ After the full menu closes, leave the other pad neutral for a moment to return t
 | X or RT | Harvest, attack, dig or cast |
 | LB or RB | Cycle unlocked tools, including rods. |
 | A | Use a station or puzzle. For a supported idle station, press Y inside the private recipe panel to open the full menu. |
-| A, then A again | Read the NPC, door or treasure prompt before agreeing. The game can use a key or quest items. |
+| A, then A again | Read the NPC, boss key, door or treasure prompt before agreeing. The game can use a key or quest items. |
 | LT + X | Release B, hold LT and tap X. Dodge in the direction you move, or where you aim when stationary. Release X before attacking. Each roll costs four energy. Wait 45 steps between rolls (about ¾ second). |
 | D-pad Down | Eat a quick meal from your share when hurt or hungry. |
 | D-pad Left | Controls |
@@ -157,17 +170,27 @@ After the full menu closes, leave the other pad neutral for a moment to return t
 | Tap View / Back | Co-op settings. Use LB or RB to change page, arrows to adjust and A or B to save. |
 | Hold View / Back and press Start | Leave co-op immediately. Release both buttons and tap Start to join again. |
 
-## Doors and rescues
+## Boss keys and dungeon rewards
 
-**Either player can lead the trip.** For P2, try the Druid Tree, Museum, Wizard Tower, Ancient Tomb, Skull Maze, Crystal Cave or Fire Temple.
+1. **If a key is frozen**, P2 can equip the **Fire** or **Meteor** Rod with **LB / RB**. In Crystal Cave, aim at the key with a clear line and use **X** or **RT**. A fully frozen key can take two direct hits. The same trick works on a frozen small chest. Wait until the thaw prompt changes.
+2. **To take a boss key**, close both players’ panels. P1 releases A. P2 stands still close to the key, aims with the right stick and taps **A alone**. Look for **Key follows P1**, then tap **A again** within 2.4 seconds.
+3. **Walk P1 to the boss gate.** The key follows P1 even when P2 picked it up. Forager checks the key and opens eligible gates. The boss key stays separate from your inventory keys.
+4. **Read the chest prompt.** P2 can tap **A** to inspect a supported chest. **Claim reward** identifies a blue dungeon reward. **Use 1 key** spends an ordinary key if you confirm. Tap **A again** to agree or walk away to decline.
+5. Either controller can advance the rewards. Release both sticks, triggers and buttons, then tap A once for each item.
 
-1. Both players close their panels. P1 releases A. P2 stands still just below the entrance, or just above the return door inside. Keep a clear path and aim toward the threshold.
+## Doors and Galaxy towers
+
+**Either player can lead the trip.** For P2, try the Druid Tree, Museum, Wizard Tower, Ancient Tomb, Skull Maze, Crystal Cave, Fire Temple or an available Galaxy tower.
+
+1. Close both players’ panels. P1 releases A. P2 stands still **below an entrance or Galaxy return portal** or **above a regular return door**. Keep a clear path and aim toward the threshold.
 2. P2 taps **A alone**. Look for **Enter together** or **Leave together**. Check the destination together, since both characters will travel.
-3. P2 taps **A again** within 2.4 seconds. If the prompt fades, try again. P1 handles boss doors, special gates, portals and transitions without a prompt.
+3. P2 taps **A again** within 2.4 seconds. If the prompt fades, try again. A Galaxy portal can stay inactive until you open the reward chest. Leave the Void portal and unsupported transitions to P1.
 
-In dungeons (rooms 14–21), the Wizard Tower, Druid Tree and Museum (22–24), stay in the same room and share the game camera. Release sticks and buttons as the room changes. P2 regroups near P1. Either player can reopen a private backpack with **Up**. Return to the overworld for building, land, quick crafting and private skill purchases.
+In dungeons (rooms 14–17), Galaxies (18–21), the Wizard Tower, Druid Tree and Museum (22–24), stay in the same room and share the game camera. Release sticks and buttons as the room changes. P2 regroups near P1. Either player can reopen a private backpack with **Up**. Return to the overworld for building, land, quick crafting and private skill purchases.
 
 P2 can aim at supported objects such as the tower bookcase, the Druid Tree wardrobe or a museum bundle. Tap **A alone**, read the prompt and tap A again to confirm. The wardrobe changes P1’s appearance. The game handles donations and can open a shared screen.
+
+## Rescue your partner
 
 - **P2 down** — P1 stands alongside for 90 game steps, about 1½ seconds. Keep a clear path between you.
 - **P1 down** — Look for the empty heart and timer. P2 gets close and holds **A** for 90 steps within the 720-step window, about 12 seconds at 60 steps per second. P2 cannot dodge while P1 is down. Leaving co-op ends the rescue attempt.
@@ -187,4 +210,4 @@ P2 can aim at supported objects such as the tower bookcase, the Druid Tree wardr
 - If P2 disconnects, reconnect, release the sticks and tap **Start** to rejoin. At the title screen, tap **Start** alone on your preferred P1 pad while the other pad is idle. If Windows shows an extra idle controller, try pressing Start again on the desired P2 pad after half a second. After switching windows, release both sticks, buttons and triggers once.
 - For solo play, leave P2 unjoined. To remove the mod, close Forager and run **Uninstall.cmd** in the folder used to install it. See the [build guide](COUCH.md) for installation details.
 
-Checks included simulations and Steam gameplay with two virtual Xbox controllers. The [test results](TESTS.md) distinguish diagnostic builds from the release. Physical controller testing is still needed.
+Steam checks used two virtual Xbox controllers, including diagnostic worlds for boss encounters. See [test results](TESTS.md) for what ran on the release build and what was simulated. Physical controllers and the full campaign still need playtesting.

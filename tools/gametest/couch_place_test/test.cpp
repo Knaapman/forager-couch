@@ -36,7 +36,12 @@ bool Purchase(yyc::CInstance*,int,int) {CHECK(false);return false;}
 
 // Host meals use these accessors in the bag translation unit. None
 // should run when exercising building or stock reconciliation.
-namespace coop::couch { bool P1Down(){CHECK(false);return false;} }
+// These paths are exclusive to the sigil card, never placement.
+namespace coop::couch {
+bool P1Down(){CHECK(false);return false;}
+bool Active(){CHECK(false);return false;}
+}
+namespace couch_input { unsigned FocusEpoch(){CHECK(false);return 0;} }
 namespace yyc {
 RValue String(const char*){CHECK(false);return {};}
 BuiltinFn BuiltinAddress(const char*){CHECK(false);return nullptr;}

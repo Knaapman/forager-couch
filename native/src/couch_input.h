@@ -29,6 +29,9 @@ Pad Poll(bool guestPanelOpen=false, bool guestJoined=true, bool nativeMenu=false
 int Exchange(bool allowed);
 const Pad& Primary(); // raw player 1 report, refreshed by Poll (including during handoff)
 unsigned FocusEpoch();
+// Call once after Poll. Positive IDs are live objItemGet displays only.
+// P2 can acknowledge a reward without taking over P1's controller.
+void Reward(int instance);
 void GuardGuestExit();
 void Personal(bool available, bool open); // joined gameplay only; false,false on menus/leave
 void FullMenu(); // P1 Y in personal pack: request vanilla Items while available

@@ -31,6 +31,8 @@ struct TransferHold {
 };
 struct Detail {
     int item=-1,total=0,second=0,flash=0;
+    int summon=0;
+    unsigned summonEpoch=0;
     bool food=false,split=false;
     MealEffect effect;
     std::string message;
@@ -508,6 +510,43 @@ std::vector<std::string> ItemLines(const std::string& data,int id) {
     }
     return lines;
 }
+bool BossSigil(int item) {
+    // The four sigils handled by the installed version's native UseSigil.
+    return item==237 || item==238 || item==240 || item==317;
+}
+constexpr int kSummonSteps=75;
+const char* CanSummon(CInstance* first,int owner,int total,int second,bool split) {
+    if(!couch::Active() || couch::P1Down() || home::Data().hp<=0) return "revive your partner";
+    if(GetBuiltinReal(first,va::YYVar_room)!=kRoomGame) return "overworld only";
+    if(total<1 || second<0 || second>total) return "stock changed";
+    if(split && (owner==1?total-second:second)<1) return "in partner pack";
+    // Slime King and Toxic Guardian don't inherit from parBoss.
+    for(int obj:{24,27,45})
+        if(CallReal(first,"instance_exists",{double(obj)})) return "boss already here";
+    if(CallReal(first,"instance_exists",{287.}) || CallReal(first,"instance_exists",{324.}))
+        return "wait for travel";
+    return nullptr;
+}
+void Summon(CInstance* first,int owner,int item,int total,int second,bool split) {
+    // UseItem checks and debits the real inventory, fires the native
+    // events and chooses the spawn relative to P1. Call exactly once.
+    const int id=int(GetBuiltinReal(first,va::YYVar_id));
+    RValue arg=Real(item),out{};
+    RValue* args[]={&arg};
+    At<ScriptFn>(0x006B9160)(first,first,&out,1,args);
+    const bool used=IsNumber(out) && ToReal(out)==1.;
+    Free(&out);
+    Counts after;
+    if(FindInstance(id)!=first || !couch::Active() || !Snapshot(first,after)) return;
+    const int now=Amount(after,item);
+    const bool spent=now==total-1;
+    if(spent && split && owner==2 && Amount(home::Data().items,item)==second)
+        SetShare(item,second-1);
+    Clamp(after);
+    Log("couch: P%d sigil %d count %d -> %d native %d",owner,item,total,now,int(used));
+    if(used || spent) CloseBag(owner);
+    home::Notify(used && spent?"boss summoned":used || spent?"check sigil stock":"cannot summon here",owner);
+}
 void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pad) {
     auto& d=pack.detail;
     const bool opening=d.item<0;
@@ -528,6 +567,33 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         d.lines=ItemLines(data,item);
     }
     if(d.flash) --d.flash;
+    if(BossSigil(item)) {
+        const bool changed=d.total!=total || d.second!=second || d.split!=split;
+        d.total=total;d.second=second;d.split=split;
+        const bool start=press==XINPUT_GAMEPAD_A;
+        if(browsing || !pad.connected || pad.down!=XINPUT_GAMEPAD_A || (press && !start)) {
+            d.summon=0;
+            return;
+        }
+        if(!start && !d.summon) return;
+        if(start) d.summonEpoch=couch_input::FocusEpoch();
+        else if(d.summonEpoch!=couch_input::FocusEpoch()) {
+            d.summon=0;
+            return;
+        }
+        const char* stop=changed?"stock changed":CanSummon(first,owner,total,second,split);
+        if(stop) {
+            d.summon=0;d.message=stop;d.flash=75;
+            return;
+        }
+        d.flash=0;
+        if(start) d.summon=0;
+        if(++d.summon>=kSummonSteps) {
+            d.summon=0;
+            Summon(first,owner,item,total,second,split);
+        }
+        return;
+    }
     MealEffect effect;
     const bool food=Food(first,item,&effect);
     if(!browsing && pad.connected && press==couch_input::kLT && pad.down==couch_input::kLT) {
@@ -906,7 +972,9 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
             text(18,277,"p1 "+std::to_string(d.total-d.second),.8,home::Color(home::Config().color1));
             text(408,277,"p2 "+std::to_string(d.second),.8,home::Color(home::Config().color2),gui::kAlignRight);
         } else text(18,277,"one shared bag",.79,white);
-        if(d.food) {
+        if(BossSigil(d.item)) {
+            text(18,310,"summons a boss near p1",.74,gold);
+        } else if(d.food) {
             auto number=[](double n) {
                 int t=int(n*10+.5);
                 return std::to_string(t/10)+(t%10?"."+std::to_string(t%10):"");
@@ -919,7 +987,9 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         }
         bar(333,2,slate);
         const bool mine=!d.split || (owner==1?d.total>d.second:d.second>0);
-        text(18,352,d.flash?d.message:!d.food?"y items   pauses both":d.effect.mineral?
+        text(18,352,d.flash?d.message:BossSigil(d.item)?
+            (mine?(d.summon?"calling boss "+std::to_string(d.summon*100/kSummonSteps)+"%":
+             "hold a to summon"):"in partner pack"):!d.food?"y items   pauses both":d.effect.mineral?
             "use supplies for minerals":d.effect.rare?"use supplies for rare food":
             mine?(d.item==88?"lt drink one":"lt eat one"):"in partner pack",.74,aqua);
         text(18,388,"lb rb   browse",.76,gold);

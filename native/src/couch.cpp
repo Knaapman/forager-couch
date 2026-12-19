@@ -420,6 +420,14 @@ void HelpP1(CInstance* p1, const couch_input::Pad& pad, float px, float py) {
 
 bool Active() { return g.joined; }
 bool P1Down() { return g.joined && g.rescue.remaining>0; }
+RescueMeter RescueState() {
+    const auto& r=g.rescue;
+    const bool first=P1Down();
+    const bool distant=first?r.distant:!g.revive;
+    const int progress=distant?g.recall:(first?r.progress:g.revive);
+    return {r.missing,distant,(r.remaining+59)/60,double(r.remaining)/kRescueWindow,
+            double(progress)/kAssistFrames};
+}
 bool NativeDeathActive() {return g.joined && g.rescue.failed;}
 
 // Do this once, before the original death screen polls its controller.
@@ -514,35 +522,8 @@ void Draw(CInstance* p2) {
     actor::DrawShot();
     const auto& p = home::Data();
     const double x=g.x, y=g.y-16.;
-    if (P1Down()) {
-        const auto& r=g.rescue;
-        // The helper may be a whole screen away. Anchor the countdown to
-        // the player who is actually down, even with separate cameras.
-        auto* fallen=yyc::FindInstance(r.player);
-        if(!fallen) return;
-        const double fx=GetBuiltinReal(fallen,yyc::va::YYVar_x);
-        const double fy=GetBuiltinReal(fallen,yyc::va::YYVar_y)-43;
-        const std::string label=(r.missing?"p2 reconnect   ":"p2 hold a   ")+std::to_string((r.remaining+59)/60);
-        gui::Fill({fx-45,fy-6,fx+45,fy+8},0);
-        gui::Text(fx,fy,label,.29,gui::Rgb(255,215,132),gui::kAlignCenter);
-        gui::Fill({fx-45,fy+6,fx+45,fy+8},gui::Rgb(90,35,29));
-        gui::Fill({fx-45,fy+6,fx-45+90.*r.remaining/kRescueWindow,fy+8},gui::Rgb(243,101,72));
-        if(r.progress) gui::Fill({fx-45,fy+9,fx-45+90.*r.progress/kAssistFrames,fy+11},gui::Rgb(136,243,216));
-        if(r.distant && !r.missing && p.hp>0) {
-            gui::Text(x,y-14,"hold lt+b to regroup",.31,gui::Rgb(255,215,132),gui::kAlignCenter);
-            if(g.recall) {
-                gui::Fill({x-20,y-10,x+20,y-8},gui::Rgb(36,36,55));
-                gui::Fill({x-20,y-10,x-20+40.*g.recall/kAssistFrames,y-8},gui::Rgb(136,243,216));
-            }
-        }
-        return;
-    }
-    if (p.hp <= 0) {
-        gui::Text(x,y-26,g.revive?"p1 stay close":"hold lt+b to regroup",.33,gui::Rgb(255,215,132),gui::kAlignCenter);
-        gui::Fill({x-20,y-22,x+20,y-20},gui::Rgb(36,36,55));
-        gui::Fill({x-20,y-22,x-20+40.*(g.revive+g.recall)/kAssistFrames,y-20},gui::Rgb(136,243,216));
-        return;
-    }
+    // The rescue prompt is rendered once on the HUD, even with two cameras.
+    if(P1Down() || p.hp<=0) return;
     if(g.dodge.frames>0) {
         const auto& d=g.dodge;
         for(int i=0;i<3;++i) {
@@ -572,6 +553,7 @@ void Draw(CInstance* p2) {
     couch_items::Draw(p2);
 }
 void Reset() {
+    couch_input::Reward(0);
     couch_xp::Reset();
     returning={};
     if (!g.joined) return;
@@ -623,7 +605,14 @@ void Tick(CInstance* p1) {
     const int player=int(GetBuiltinReal(p1,yyc::va::YYVar_id));
     const int world=IsPartyRoom(room) ? WorldSlot() : -1;
     const bool arriving=g.joined && (g.room!=room || g.player!=player);
-    const bool native=g.joined && !arriving && couch_items::NativeUI(p1);
+    // objItemGet takes over the screen but is not always reported by
+    // IsMenuOpen. Track its identity across consecutive reward animations.
+    int reward=0;
+    if(g.joined && !arriving && !P1Down() && IsPartyRoom(room)) {
+        const double id=CallReal(p1,"instance_find",{289.,0.});
+        if(id>0 && id<2147483647 && id==std::floor(id)) reward=int(id);
+    }
+    const bool native=g.joined && !arriving && (reward || couch_items::NativeUI(p1));
     auto pad=couch_input::Poll(couch_items::BagOpen(2) || home::SettingsOpen() || native,
                                g.joined || returning.pad>=0,native);
     // Both sticks must be held intentionally in open play. This exchanges
@@ -705,6 +694,19 @@ void Tick(CInstance* p1) {
     g.room=room;
     g.player=player;
     if (world>=0) g.world=world;
+    if(reward) {
+        // Do not process the same A as loot, an interaction or a rescue.
+        // Poll sees a panel until the display ends and gates held P2 input.
+        if(couch_input::SharedMenu()) couch_input::SetSharedMenu(false);
+        if(home::SettingsOpen()) home::ResetPanel();
+        couch_items::ClosePersonal();
+        g.dodge.frames=g.recall=0;
+        actor::Aim(nullptr,0,0,0,0,false);
+        SetViews(nullptr,nullptr,false);
+        couch_input::Reward(reward);
+        return;
+    }
+    couch_input::Reward(0);
     if (g.rescue.failed) return;
     if (!P1Down() && home::Handle(p1,pad)) {
         g.dodge.frames=g.recall=0;

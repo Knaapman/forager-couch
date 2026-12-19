@@ -37,6 +37,12 @@ enum class Pack { Off, Available, Open };
 std::atomic<Pack> pack{Pack::Off};
 std::atomic<unsigned> hostRelease{0};
 std::atomic<unsigned> hostPulse{0};
+std::atomic<bool> rewardPulse{false};
+struct RewardInput {
+    int id=0,slot=-1;
+    unsigned epoch=0;
+    bool ready=false;
+} reward;
 Pad previous, first, secondPhysical;
 int guestPhysical = -1;
 // Game-thread filters for the raw controls (the runner has separate masks).
@@ -89,6 +95,7 @@ bool Foreground() {
             waitNeutral |= knownDevices.load();
             resetEdges = true;
             bagPulse = tabPulse = hostPulse = 0;
+            rewardPulse=false;
         }
         generation += 0x100000u;
     }
@@ -332,6 +339,7 @@ DWORD WINAPI GetState(DWORD index, XINPUT_STATE* out) {
             Gate(heldOnSwap,out->Gamepad);
             if (!inspecting.load()) HostControls(out->Gamepad);
             if (tabPulse.load()) out->Gamepad.wButtons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
+            if (rewardPulse.load()) out->Gamepad.wButtons |= XINPUT_GAMEPAD_A;
         }
         if(inspecting.load() || !inFront.load() || (waitNeutral.load() & (1u << device))) out->Gamepad={};
         // A handoff is an input change even if both pads have equal packet numbers.
@@ -573,6 +581,7 @@ void Inspect(bool active) {
 }
 
 void Title() {
+    Reward(0);
     Personal(false,false);
     standby=-1;
     seats={};
@@ -653,6 +662,7 @@ void Title() {
 
 Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
     atTitle=false;
+    if(rewardPulse.exchange(false)) ++generation;
     const bool active = Foreground();
     auto tick = [](std::atomic<unsigned>& value) {
         unsigned old = value.load();
@@ -823,6 +833,40 @@ bool LabFocused() { return inFront.load() && !waitNeutral.load(); }
 #endif
 
 unsigned FocusEpoch() {return focusEpoch.load();}
+void Reward(int instance) {
+    if(instance<=0) {
+        if(reward.id) {
+            hostRelease|=first.down & XINPUT_GAMEPAD_A;
+            hostHeld|=first.down & XINPUT_GAMEPAD_A;
+            // Poll has already sampled P1 for this tick. Drop the closing
+            // press and its release before the personal panel reads Primary.
+            first.down&=~unsigned(XINPUT_GAMEPAD_A);
+            first.pressed&=~unsigned(XINPUT_GAMEPAD_A);
+            first.released&=~unsigned(XINPUT_GAMEPAD_A);
+            reward={};
+        }
+        if(rewardPulse.exchange(false)) ++generation;
+        return;
+    }
+    // P1's native report remains authoritative. Never transfer either
+    // controller, or repeat a press held from the chest or a prior award.
+    const unsigned epoch=FocusEpoch();
+    const bool clear=previous.connected && first.connected && !inspecting.load() &&
+                     !SharedMenu() && !guestHeld && inFront.load() && guestPhysical>=0 &&
+                     !(waitNeutral.load() & (1u<<guestPhysical));
+    const bool same=instance==reward.id && guestPhysical==reward.slot && epoch==reward.epoch;
+    const unsigned input=Gestures(previous);
+    const bool hostA=(first.down & XINPUT_GAMEPAD_A)!=0;
+    if(clear && same && reward.ready && !hostA && previous.pressed==XINPUT_GAMEPAD_A &&
+       input==XINPUT_GAMEPAD_A) {
+        // All reads during this single game tick see one ordinary A.
+        // Let the native animation decide when the reward can advance.
+        rewardPulse=true;
+        ++generation;
+        coop::Log("couch: P2 confirmed item reward %d",instance);
+    }
+    reward={instance,guestPhysical,epoch,clear && !input && !hostA};
+}
 void GuardGuestExit() {guestInPanel=true;}
 void Personal(bool available, bool open) {
     const Pack target = !available ? Pack::Off : open ? Pack::Open : Pack::Available;
@@ -942,6 +986,40 @@ int main() {
         assert(GetState(0,&out) == ERROR_SUCCESS);
         return out.Gamepad;
     };
+    {
+        constexpr WORD ok=XINPUT_GAMEPAD_A;
+        auto prize=[&](int instance,WORD buttons) {
+            reports[1].wButtons=buttons;
+            auto pad=Poll(instance>0,true,instance>0);
+            Reward(instance);
+            return pad;
+        };
+        prize(1001,ok);assert(Neutral(native()));
+        prize(1001,0);prize(1001,ok);
+        assert(native().wButtons==ok && native().wButtons==ok);
+        prize(1001,ok);assert(Neutral(native()));
+        prize(1002,ok);assert(Neutral(native()));
+        prize(1002,0);prize(1002,ok|XINPUT_GAMEPAD_X);assert(Neutral(native()));
+        prize(1002,0);reports[0].wButtons=ok;prize(1002,ok);
+        assert(!rewardPulse.load() && native().wButtons==ok);
+        reports[0]={};prize(1002,0);
+        testForeground=false;prize(1002,ok);assert(Neutral(native()));
+        testForeground=true;prize(1002,ok);assert(Neutral(native()));
+        prize(1002,0);prize(1002,ok);assert(native().wButtons==ok);
+        auto back=prize(0,ok);
+        assert(Neutral(native()) && !back.down && !back.pressed && !back.released);
+        back=prize(0,0);assert(!back.released);
+        assert(prize(0,ok).pressed==ok && Neutral(native()));
+        prize(0,0);
+        prize(1003,0);
+        reports[0].wButtons=ok;prize(1003,0);assert(native().wButtons==ok);
+        prize(0,0);assert(Neutral(native()) && !Primary().down && !Primary().pressed);
+        prize(0,0);assert(Neutral(native()) && !Primary().released);
+        reports[0]={};prize(0,0);assert(Neutral(native()) && !Primary().released);
+        reports[0].wButtons=ok;prize(0,0);assert(native().wButtons==ok && Primary().pressed==ok);
+        reports[0]={};prize(0,0);
+        puts("PASS native reward confirmation accepts one fresh A and gates focus, hold, exit and chords");
+    }
     // Solo B and ordinary co-op attacks pass through. Both openers and the
     // quick-furnace chord must disappear before native Step consumes them.
     reports[0].wButtons = XINPUT_GAMEPAD_B;

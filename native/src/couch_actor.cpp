@@ -31,6 +31,22 @@ constexpr int kDamage = 0x197, kKilledByPlayer = 0x5DF;
 constexpr uint32_t kRoomSpeed = 0x01AD8750;
 constexpr uint32_t kDmgPlayer = 0x00727030; // emotes::HurtLocal
 constexpr int kObject = 80, kHerb = 81;
+constexpr int kBoss=24,kSlimeKing=27,kToxicGuardian=45;
+constexpr uint32_t kVisible=0x01AD8C80; // CanHit checks the instance's visible flag.
+bool Boss(int object) {
+    // Both sigil bosses derive from parEnemy directly, not parBoss.
+    return object==kSlimeKing || object==kToxicGuardian || object==32 ||
+           object==34 || object==36 || object==41 || object==42;
+}
+bool Enemy(CInstance* actor,int object) {
+    return object==obj::parEnemy || (object>0 && object!=obj::player &&
+           CallReal(actor,"object_is_ancestor",{double(object),obj::parEnemy})==1);
+}
+bool Attackable(CInstance* target,int object) {
+    // Keep targeting and side effects off hidden phases, including when
+    // another member of a volley just changed the encounter.
+    return !Boss(object) || GetBuiltinReal(target,kVisible)==1;
+}
 double Health(int id) {
     RValue hp{};
     const double n = GetVar(id, slot::hp, &hp) && IsNumber(hp) ? ToReal(hp) : 0;
@@ -140,14 +156,16 @@ void Damage(CInstance* p2, int id, double amount, bool renewal=false) {
     if (before <= 0) return;
     const double x=GetBuiltinReal(target,va::YYVar_x), y=GetBuiltinReal(target,va::YYVar_y);
     const double object=GetBuiltinReal(target,va::YYVar_object_index);
-    const bool reward=(renewal || wings) &&
-        (object==obj::parEnemy || CallReal(p2,"object_is_ancestor",{object,obj::parEnemy})==1);
+    if(!Attackable(target,int(object))) return;
+    const bool reward=(renewal || wings) && Enemy(p2,int(object));
     RValue timer = Real(GetBuiltinReal(target, kRoomSpeed)), dmg = Real(amount);
     const int actorId=static_cast<int>(GetBuiltinReal(p2,va::YYVar_id));
     RValue prior{};
     const bool restore=GetVar(actorId,kDamage,&prior) && IsNumber(prior);
     SetVar(id, kKilledByPlayer, &timer);
     SetVar(actorId,kDamage,&dmg);
+    // Boss overrides of Other_10 apply the shared Destruction skill
+    // themselves. No direct HP or phase writes, even on a finishing blow.
     NativeHit(p2,target,actorId,restore?&prior:nullptr);
     Free(&prior);
     const bool present = FindInstance(id) != nullptr;
@@ -171,8 +189,8 @@ void Damage(CInstance* p2, int id, double amount, bool renewal=false) {
             home::Dirty();
         }
     }
-    Log("couch: P2 hit id=%d tool=%d hp=%.1f -> %.1f%s", id, current.id, before,
-        after, present ? "" : " destroyed");
+    Log("couch: P2 hit id=%d tool=%d hp=%.1f -> %.1f%s object=%d", id, current.id, before,
+        after, present ? "" : " destroyed",int(object));
 }
 struct Preview {
     int target=0, delay=0, tool=0;
@@ -224,18 +242,34 @@ SwingHits MeleeTargets(CInstance* p2, float x, float y, float ax, float ay) {
     // resource, or just beyond reach. Probe a small fan to find a valid
     // alternative. Deduplicate before applying any native event so a
     // destroyed object can never be hit twice by a second probe.
-    int visited[27]{};
+    int visited[30]{};
     int count=0;
     auto candidate=[&](int parent, double u, double v){
         const int id = int(CallReal(p2,"instance_nearest",{u,v,double(parent)}));
-        if (id<=0 || count>=27 || std::find(visited,visited+count,id)!=visited+count) return;
+        if (id<=0 || count>=30 || std::find(visited,visited+count,id)!=visited+count) return;
         visited[count++]=id;
         CInstance* target = FindInstance(id);
         if (!target || IsDeactivated(target)) return;
         const double object = GetBuiltinReal(target, va::YYVar_object_index);
-        if (object == obj::parStructure ||
+        if ((parent==obj::parEnemy && !Enemy(p2,int(object))) || !Attackable(target,int(object)) ||
+            object == obj::parStructure ||
             CallReal(p2,"object_is_ancestor",{object,obj::parStructure})) return;
-        const double dx = GetBuiltinReal(target,va::YYVar_x)-x, dy = GetBuiltinReal(target,va::YYVar_y)-y;
+        const double ox=GetBuiltinReal(target,va::YYVar_x),oy=GetBuiltinReal(target,va::YYVar_y);
+        double dx=ox-x,dy=oy-y;
+        if(Boss(int(object))) {
+            // A large boss's origin can be a whole swing beyond its
+            // near edge. Confirm the contact against its current mask.
+            const auto left=GetBuiltinReal(target,va::YYVar_bbox_left);
+            const auto right=GetBuiltinReal(target,va::YYVar_bbox_right);
+            const auto top=GetBuiltinReal(target,va::YYVar_bbox_top);
+            const auto bottom=GetBuiltinReal(target,va::YYVar_bbox_bottom);
+            if(!(left<=right && top<=bottom)) return;
+            const double cx=std::clamp(tx,left,right),cy=std::clamp(ty-2,top,bottom);
+            if(CallReal(p2,"collision_line",{x,y-2,cx,cy,object,1,1})==id) {
+                dx=cx-x;
+                dy=cy-(y-2);
+            }
+        }
         const double score=std::hypot(dx-16*ax,dy-16*ay);
         const double distance=std::hypot(dx,dy);
         if(!(distance<=reach) || Health(id)<=0) return;
@@ -243,7 +277,7 @@ SwingHits MeleeTargets(CInstance* p2, float x, float y, float ax, float ay) {
             if(distance>5 && dx*ax+dy*ay<.5*distance) return;
         } else if(score>=23) return;
         if(!Clear(p2,x,y-2,x+dx,y+dy-2,id)) return;
-        hits.Add({id,int(object),score+(cut && parent!=obj::parEnemy?40:0),x+dx,y+dy},sword?4:1);
+        hits.Add({id,int(object),score+(cut && (parent==kHerb || parent==kObject)?40:0),ox,oy},sword?4:1);
     };
     for (const int parent : {obj::parEnemy, kHerb, kObject}) {
         if (sword && !cut && parent!=obj::parEnemy) continue;
@@ -259,6 +293,9 @@ SwingHits MeleeTargets(CInstance* p2, float x, float y, float ax, float ay) {
             }
         }
     }
+    // A group of adds can occupy every nearest-enemy probe. Independently
+    // check boss masks without changing a sword's four-target cap.
+    for(int group:{kBoss,kSlimeKing,kToxicGuardian}) candidate(group,tx,ty);
     return hits;
 }
 
@@ -296,7 +333,21 @@ void Extend(int id,int key,double duration) {
     auto value=Real(duration);
     SetVar(id,key,&value);
 }
-void Element(const SwingTarget& hit) {
+constexpr int kBossKey=75,kSmallFrozen=153,kIceBlock=178,kDoor=209;
+bool Meltable(CInstance* actor,int object,int id,double& ice) {
+    if(!Timer(id,kFreeze,ice) || ice<=0) return false;
+    if(object==kBossKey || object==kSmallFrozen)
+        return GetBuiltinReal(actor,va::YYVar_room)==16;
+    if(object==kDoor) {
+        RValue frozen{};
+        const bool valid=GetVar(id,0x447,&frozen) &&
+            (IsNumber(frozen) || (frozen.kind&kKindMask)==kBool) && ToReal(frozen)==1;
+        Free(&frozen);
+        if(!valid) return false;
+    }
+    return object==kDoor || object==kIceBlock;
+}
+void Element(CInstance* actor,const SwingTarget& hit) {
     if(!hit.puzzle) {
         if(current.kind==Ice) Extend(hit.id,kFreeze,90);
         if(current.kind==Fire) Extend(hit.id,kBurn,90);
@@ -309,26 +360,43 @@ void Element(const SwingTarget& hit) {
         Extend(hit.id,kFreeze,90);
     } else if(current.kind==Fire) {
         double ice;
-        if(Timer(hit.id,kFreeze,ice) && ice>0) Extend(hit.id,kBurn,90);
+        if(!Meltable(actor,hit.object,hit.id,ice)) return;
+        if(hit.object==kBossKey || hit.object==kSmallFrozen) {
+            // These Crystal Cave objects read freeze directly. Unlike the
+            // frozen door and block they don't consume a burn timer. Match
+            // a 90-unit fire impact and let their next native step unlock
+            // interaction. Never set usable, solved, following or loot.
+            RValue reduced=Real((std::max)(0.,ice-90.));
+            SetVar(hit.id,kFreeze,&reduced);
+        } else {
+            // The door / block consumes burn to animate its own thaw.
+            Extend(hit.id,kBurn,90);
+        }
+        Log("couch: P2 fire impact object=%d id=%d ice=%.1f",hit.object,hit.id,ice);
     }
 }
 SwingTarget PuzzleOnRay(CInstance* p2,double x,double y,double ax,double ay) {
     SwingTarget closest;
     closest.score=145;
     auto consider=[&](int object) {
-        const auto raw=CallReal(p2,"collision_line",{x,y-5,x+ax*144,y+ay*144-5,double(object),0,1});
+        // The small boss key's mask starts only two pixels above its
+        // origin. A level shot from the same row otherwise sails over it.
+        const double lift=object==kBossKey?2.:5.;
+        const auto raw=CallReal(p2,"collision_line",{x,y-lift,x+ax*144,y+ay*144-lift,double(object),0,1});
         if(!(raw>0 && raw<2147483647 && raw==std::floor(raw))) return;
         const int id=int(raw);
         auto* t=FindInstance(id);
         if(!t || IsDeactivated(t) || GetBuiltinReal(t,va::YYVar_object_index)!=object) return;
+        double ice;
+        if(current.kind==Fire && !Meltable(p2,object,id,ice)) return;
         const double tx=GetBuiltinReal(t,va::YYVar_x),ty=GetBuiltinReal(t,va::YYVar_y);
-        const double d=(tx-x)*ax+(ty-y+5)*ay;
+        const double d=(tx-x)*ax+(ty-y+lift)*ay;
         if(!(d>0 && d<closest.score && std::hypot(tx-x,ty-y)<=148)) return;
-        if(!Clear(p2,x,y-5,tx,ty-5,id,true)) return;
+        if(!Clear(p2,x,y-lift,tx,ty-lift,id,true)) return;
         closest={id,object,d,tx,ty,true};
     };
     if(current.kind==Thunder) for(int object:{175,193,194}) consider(object);
-    if(current.kind==Fire) for(int object:{75,153,178,209}) consider(object);
+    if(current.kind==Fire) for(int object:{kBossKey,kSmallFrozen,kIceBlock,kDoor}) consider(object);
     if(current.kind==Ice) consider(151);
     return closest;
 }
@@ -349,9 +417,11 @@ Impact Trace(CInstance* p2,double x,double y,double ax,double ay,Flight* path=nu
         const int id=int(CallReal(p2,"collision_circle",{sx,sy,4,obj::parEnemy,0,1}));
         auto* e=id>0?FindInstance(id):nullptr;
         if(e && !IsDeactivated(e) && Health(id)>0) {
+            const int object=int(GetBuiltinReal(e,va::YYVar_object_index));
+            if(!Enemy(p2,object) || !Attackable(e,object)) continue;
             const auto ex=GetBuiltinReal(e,va::YYVar_x),ey=GetBuiltinReal(e,va::YYVar_y)-5;
             if(Clear(p2,sx,sy,ex,ey,id,true)) {
-                if(path) path->Add({id,int(GetBuiltinReal(e,va::YYVar_object_index)),double(d),ex,ey+5.});
+                if(path) path->Add({id,object,double(d),ex,ey+5.});
                 if(!path || !path->pierce || path->count==int(path->hits.size()))
                     return {sx,sy,double(d),id,false};
             }
@@ -458,22 +528,39 @@ void FriendlySwing(CInstance* p1, float dx, float dy) {
 }
 
 void EnemyContact(CInstance* attacker,CInstance* partner,int argc,RValue** args) {
-    // The local contact event must have a living enemy touching this
-    // specific companion. Exclude reflected events during our own swing,
-    // other puppets, inert objects, projectiles and unrelated scripts.
+    // DmgPlayer is called with the victim as other for both body contact
+    // and enemy projectiles. Do not redirect these attacks to PlayerFind.
     if(!attacker || !partner || !couch::Active() || puppet::IsActing() ||
        partner!=puppet::Instance(couch::kPeer) || IsDeactivated(attacker)) return;
-    const double kind=GetBuiltinReal(attacker,va::YYVar_object_index);
-    if(kind!=obj::parEnemy && !CallReal(attacker,"object_is_ancestor",{kind,obj::parEnemy})) return;
+    const int kind=int(GetBuiltinReal(attacker,va::YYVar_object_index));
     const int id=int(GetBuiltinReal(attacker,va::YYVar_id));
-    if(FindInstance(id)!=attacker || Health(id)<=0) return;
+    if(FindInstance(id)!=attacker) return;
+    // Skeleton arrow/boomerang, Dark Beet projectile and toxic projectile
+    // are hostile-only. Ice bolts are shared with players and need an
+    // identified enemy source. None of these projectiles has enemy HP.
+    if(kind==308) {
+        RValue owner{};
+        const double value=GetVar(id,slot::owner,&owner) && IsNumber(owner)?ToReal(owner):0;
+        Free(&owner);
+        auto* source=value>0 && value<2147483647 && std::floor(value)==value?
+                     FindInstance(int(value)):nullptr;
+        if(!source || IsDeactivated(source) ||
+           !Enemy(attacker,int(GetBuiltinReal(source,va::YYVar_object_index)))) return;
+    } else if(kind!=305 && kind!=306 && kind!=307 && kind!=317) {
+        if(!Enemy(attacker,kind) || Health(id)<=0 || !Attackable(attacker,kind)) return;
+    }
     auto overlaps=[&](uint32_t lo,uint32_t hi) {
         const double a=GetBuiltinReal(attacker,lo),b=GetBuiltinReal(attacker,hi);
         const double c=GetBuiltinReal(partner,lo),d=GetBuiltinReal(partner,hi);
         return a<=b && c<=d && a<=d+1 && c<=b+1;
     };
     if(overlaps(va::YYVar_bbox_left,va::YYVar_bbox_right) &&
-       overlaps(va::YYVar_bbox_top,va::YYVar_bbox_bottom)) couch::Hurt(argc,args);
+       overlaps(va::YYVar_bbox_top,va::YYVar_bbox_bottom)) {
+        const auto before=home::Data().hp;
+        couch::Hurt(argc,args);
+        if(before!=home::Data().hp)
+            Log("couch: P2 contact object=%d hp=%.1f -> %.1f",kind,before,home::Data().hp);
+    }
 }
 
 void Step() {
@@ -663,7 +750,8 @@ void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) 
         if(!target || IsDeactivated(target) || GetBuiltinReal(target,va::YYVar_object_index)!=t.object ||
             GetBuiltinReal(target,va::YYVar_x)!=t.x || GetBuiltinReal(target,va::YYVar_y)!=t.y ||
             !Clear(p2,x,y-(ranged?5:2),t.x,t.y-(ranged?5:2),t.id,ranged)) return;
-        if(rod) Element(t);
+        if(!t.puzzle && (Health(t.id)<=0 || !Attackable(target,t.object))) return;
+        if(rod) Element(p2,t);
         if(!t.puzzle) Damage(p2,t.id,damage,perks.renewal);
     };
     const bool friendly=home::Config().friendly && !couch::P1Down();

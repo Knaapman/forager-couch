@@ -17,6 +17,8 @@ bool ReadyForCollection(yyc::CInstance*);
 } } while(false)
 
 namespace fake {
+yyc::ScriptFn summon=nullptr;
+bool bossActive=false;
 struct Stack { int id=-4, amount=0; };
 std::array<Stack,40> grid;
 bool available=true, rejectRemoval=false;
@@ -66,6 +68,7 @@ int focusCalls=0, observations=0, verifiedStructure=0;
 int requestCount=0, requested=3, mapTile[2]={-1,-1};
 bool spoken=true;
 int chestKind=0,opened=0,conversations=0,blocker=-4;
+int chestSprite=1001;
 bool usable=true,grounded=true,unloaded=false;
 int reqLength=2;
 int piece=0,uses=0,area=yyc::kRoomGame,barrier=-4;
@@ -73,6 +76,10 @@ bool acting=false;
 bool delayed=false;
 int bundle=-4,door=-4,npcKind=48;
 int changing=0,trips=0;
+int keyUses=0,keyOwner=-4,missingKeyField=0;
+double keyFreeze=0.;
+int towerRoom=18,towerOffset=0,towerGear=0;
+bool towerSolved=false,galaxyReward=false;
 int displayEdge=-4;
 double baseRadius=32;
 double displayY=0,wave=0,guestY=0;
@@ -108,6 +115,14 @@ CInstance* FindInstance(int id) {
 bool IsDeactivated(const CInstance* p) { return fake::unloaded && (p==&npc || p==&chest); }
 void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
     if(instance==&puzzle) {
+        if(fake::piece==210 || fake::piece==211) {
+            CHECK(player==fake::host && !fake::acting && !fake::changing && !fake::menu);
+            CHECK(type==kEvOther && which==kEvUser0+1 && fake::usable);
+            CHECK(fake::piece==210?(fake::area==8 && !fake::towerSolved && !fake::towerOffset && !fake::towerGear):
+                  (fake::area>=18 && fake::area<=21 && !fake::galaxyReward));
+            ++fake::trips;fake::changing=287;
+            return;
+        }
         if(fake::piece==276 || fake::piece==165 || fake::piece==171 || fake::piece==185 ||
            fake::piece==192 || fake::piece==197 || fake::piece==198 || fake::piece==203) {
             CHECK(player==fake::host && !fake::acting && !fake::changing && !fake::menu);
@@ -117,6 +132,14 @@ void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
             return;
         }
         CHECK(type==kEvOther && which==kEvUser0+1 && fake::piece>0 && fake::usable);
+        if(fake::piece==75) {
+            CHECK(player==fake::host && !fake::acting && !fake::changing && !fake::menu);
+            CHECK(fake::area>=14 && fake::area<=17 && !fake::missingKeyField &&
+                  !fake::keyFreeze && fake::keyOwner==kNoOne);
+            ++fake::keyUses;
+            fake::keyOwner=42;
+            return;
+        }
         if(fake::piece==166 || fake::piece==172 || fake::piece==186) {
             CHECK(player==fake::host && !fake::acting);
             CHECK(fake::area==(fake::piece==186?22:fake::piece==166?23:24));
@@ -131,6 +154,7 @@ void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
     }
     if(instance==&npc || instance==&chest) {
         CHECK(player==fake::host && type==kEvOther && which==kEvUser0+1 && fake::usable && !fake::unloaded);
+        if(instance==&chest && fake::chestKind==153) CHECK(fake::area==16 && fake::keyFreeze==0.);
         if(instance==&npc) ++fake::conversations;
         else {CHECK(fake::grounded);++fake::opened;fake::usable=false;}
         fake::menu=!fake::delayed;
@@ -158,7 +182,7 @@ double GetBuiltinReal(CInstance* actor,uint32_t key) {
     if(actor==&npc || actor==&chest) {
         if(key==va::YYVar_id) return actor==&npc?888:777;
         if(key==va::YYVar_object_index) return actor==&npc?fake::npcKind:fake::chestKind;
-        if(key==va::YYVar_sprite_index) return 1001;
+        if(key==va::YYVar_sprite_index) return actor==&chest?fake::chestSprite:1001;
     }
     for(int i=0;i<2;++i) if(actor==&cursors[i]) {
         const auto& preview=fake::previews[i];
@@ -182,6 +206,15 @@ bool GetVar(int id,int slot,RValue* out) {
     }
     if(id==42 && (slot==0x573 || slot==0x576)) { *out=Real(slot==0x573?fake::hostHp:fake::hostMax); return true; }
     if(id==917 && slot==(fake::payoutType==125?0x146:0xf8)) {out->kind=kArray;out->i32=73;return true;}
+    if(id==778 && fake::piece==210 && (slot==0x68c || slot==0x68d || slot==0x690)) {
+        *out=Real(fake::towerRoom+(slot==0x68d?0:slot==0x68c?fake::towerOffset-14:fake::towerGear+11));
+        return true;
+    }
+    if(id==777 && fake::chestKind==153 && slot==0x443) {*out=Real(fake::keyFreeze);return true;}
+    if(id==778 && fake::piece==75 && (slot==0x435 || slot==0x443)) {
+        *out=Real(slot==0x435?fake::keyOwner:fake::keyFreeze);
+        return fake::missingKeyField!=slot;
+    }
     if(id==778 && (slot==0x8ca || slot==0x7d8)) {*out=Real(slot==0x8ca?fake::usable:!fake::usable);return true;}
     if((id==778 && slot==0x6AF) || (id==777 && slot==0x129)) {*out=Real(fake::bundle);return true;}
     if((id==888 || id==777) && slot==0x8ca){*out=Real(fake::usable);return true;}
@@ -266,6 +299,7 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
         return p.id;
     }
     if (name=="instance_exists") {
+        if(a[0]==24 || a[0]==27 || a[0]==45) return fake::bossActive;
         if(a[0]==287 || a[0]==324) return fake::changing==a[0];
         CHECK(args.size()==1 && (a[0]==282 || a[0]==229 || a[0]==215));
         return a[0]==282 && (fake::placing || fake::hasPreview());
@@ -273,8 +307,9 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
     if (name=="instance_nearest") {
         CHECK(args.size()==3);
         if(a[2]==47) return fake::requestCount?888:kNoOne;
-        if(a[2]>=150 && a[2]<=152) return fake::chestKind==a[2]?777:kNoOne;
-        if((a[2]>=164 && a[2]<=207) || a[2]==276) return fake::piece==a[2]?778:kNoOne;
+        if(a[2]>=150 && a[2]<=153) return fake::chestKind==a[2]?777:kNoOne;
+        if(a[2]==75 || (a[2]>=164 && a[2]<=207) || a[2]==210 || a[2]==211 || a[2]==276)
+            return fake::piece==a[2]?778:kNoOne;
         if (a[2]==109 || a[2]==obj::parStructure) {
             if(fake::crowded && a[0]<fake::stationX-4) return kNoOne;
             return 100;
@@ -461,7 +496,22 @@ RValue* __cdecl MealAward(CInstance* first,CInstance* other,RValue* result,int a
     fake::mealXp+=int(ToReal(*args[0]));
     return result;
 }
+RValue* __cdecl GalaxyCheck(CInstance* first,CInstance* other,RValue* result,int argc,RValue** args) {
+    CHECK(first==&puzzle && other==first && fake::usable);
+    if(fake::piece==211) {
+        CHECK(fake::area>=18 && fake::area<=21 && argc==1 && ToReal(*args[0])==150);
+        *result=Real(fake::galaxyReward);
+    } else {
+        CHECK(fake::piece==210 && fake::area==8 && fake::towerRoom>=18 && fake::towerRoom<=21);
+        CHECK(argc==2 && !fake::towerGear && !fake::towerOffset &&
+              ToReal(*args[0])==fake::towerRoom+11 && ToReal(*args[1])==2.);
+        *result=Real(fake::towerSolved?1:kNoOne);
+    }
+    return result;
+}
 template<> ScriptFn At<ScriptFn>(uint32_t address) {
+    if(address==0x006CA490 || address==0x004D04A0) return GalaxyCheck;
+    if(address==0x006B9160 && fake::summon) return fake::summon;
     if (address==0x00730600) return MealAward;
     if (address==0x0070DD60) return StructureGet;
     if (address==0x00840EA0) return MaxBuild;
@@ -572,6 +622,7 @@ namespace coop { void Log(const char*,...) {} }
 namespace coop::couch {
 bool Active() { return fake::dispatch; }
 bool P1Down() { return fake::fallen; }
+RescueMeter RescueState() {return {};}
 bool NativeDeathActive() {return false;}
 }
 namespace coop::puppet {
@@ -1936,6 +1987,112 @@ int main() {
     fake::area=8;fake::piece=209;frame(0,confirm);CHECK(Confirmation().empty());
     std::puts("PASS no wrong-room entrances, ordinary door offers in space towers or other dungeon gates");
     fake::piece=0;fake::guestY=0;
+    for(int room:{14,16,17}) {
+        begin();fake::area=room;fake::piece=75;fake::usable=true;
+        yyc::puzzle.x=second.x+16;
+        fake::keyOwner=-4;
+        const int beforeKeys=fake::keyUses;
+        frame(0,confirm);frame(0,confirm);
+        CHECK(fake::keyUses==beforeKeys && Confirmation()=="a again   key follows p1");
+        frame(0,confirm);
+        CHECK(fake::keyUses==beforeKeys+1 && fake::keyOwner==42 && !fake::debits &&
+              !fake::acting && !fake::shared && !fake::menu && Confirmation().empty());
+        for(int i=0;i<20;++i) frame(0,0);
+        frame(0,confirm);frame(0,confirm);
+        CHECK(fake::keyUses==beforeKeys+1 && Confirmation().empty());
+        fake::piece=0;
+    }
+    std::puts("PASS P2 requests the native boss key once for the saved player without a puppet, inventory debit or gate event");
+    begin();fake::area=16;fake::piece=75;fake::keyOwner=-4;fake::usable=false;
+    fake::keyFreeze=180;
+    frame(0,confirm);frame(0,confirm);
+    CHECK(fake::keyUses==3 && Prompt()=="boss key   thaw with fire" && Confirmation().empty());
+    fake::keyFreeze=0;
+    frame(0,confirm);CHECK(Confirmation().empty());
+    fake::usable=true;
+    frame(0,confirm);CHECK(!Confirmation().empty());
+    fake::keyFreeze=1;
+    frame(0,confirm);CHECK(Confirmation().empty() && fake::keyUses==3);
+    fake::keyFreeze=0;
+    for(int invalid:{0x435,0x443}) {
+        fake::missingKeyField=invalid;
+        frame(0,confirm);CHECK(Confirmation().empty());
+    }
+    fake::missingKeyField=0;
+    std::puts("PASS frozen, refrozen, inactive and incomplete boss keys never grant a native pickup");
+    for(int blocked=0;blocked<8;++blocked) {
+        fake::area=14;fake::piece=75;fake::keyOwner=-4;fake::stationX=149;
+        fake::changing=0;fake::barrier=fake::blocker=-4;yyc::puzzle.x=second.x+16;
+        frame(0,confirm);CHECK(!Confirmation().empty());
+        if(blocked==0) fake::area=8;
+        if(blocked==1) fake::keyOwner=42;
+        if(blocked==2) fake::keyOwner=999;
+        if(blocked==3) fake::changing=287;
+        if(blocked==4) fake::barrier=123;
+        if(blocked==5) fake::blocker=321;
+        if(blocked==6) yyc::puzzle.x=second.x+40;
+        frame(blocked==7?confirm:0,confirm);
+        CHECK(Confirmation().empty() && fake::keyUses==3 && !fake::debits);
+    }
+    std::puts("PASS boss key confirmation rechecks room, ownership, transition, barrier, range and competing P1 input");
+    fake::piece=0;
+    begin();fake::area=16;fake::chestKind=153;yyc::chest.x=second.x+16;
+    const int beforeIceChest=fake::opened;
+    fake::usable=false;fake::grounded=true;fake::keyFreeze=180;
+    frame(0,confirm);frame(0,confirm);
+    CHECK(Confirmation().empty() && Prompt()=="chest   thaw with fire" && fake::opened==beforeIceChest);
+    fake::keyFreeze=0;frame(0,confirm);CHECK(Confirmation().empty());
+    fake::usable=true;fake::grounded=false;frame(0,confirm);CHECK(Confirmation().empty());
+    fake::grounded=true;fake::area=17;frame(0,confirm);CHECK(Confirmation().empty());
+    fake::area=16;frame(0,confirm);CHECK(Confirmation()=="a again to open chest");
+    fake::keyFreeze=1;frame(0,confirm);CHECK(Confirmation().empty() && fake::opened==beforeIceChest);
+    fake::keyFreeze=0;frame(0,confirm);CHECK(!Confirmation().empty());
+    frame(0,confirm);CHECK(fake::opened==beforeIceChest+1 && fake::menu && fake::shared && !fake::debits);
+    fake::chestKind=0;
+    std::puts("PASS Crystal Cave chest needs thaw, grounded, usable and a fresh offer before a native event");
+    for(int room:{18,19,20,21}) {
+        begin();fake::area=8;fake::stationX=149;fake::piece=210;fake::towerRoom=room;
+        fake::guestY=24;yyc::puzzle.x=second.x;fake::usable=true;
+        const int beforeTrip=fake::trips;
+        fake::towerGear=1;frame(0,confirm);CHECK(Confirmation().empty());
+        fake::towerGear=0;fake::towerOffset=1;frame(0,confirm);CHECK(Confirmation().empty());
+        fake::towerOffset=0;fake::towerSolved=true;frame(0,confirm);CHECK(Confirmation().empty());
+        fake::towerSolved=false;fake::towerRoom=-4;frame(0,confirm);CHECK(Confirmation().empty());
+        fake::towerRoom=room;frame(0,confirm);CHECK(Confirmation()=="a again   enter together");
+        fake::towerRoom=room==21?18:room+1;
+        frame(0,confirm);CHECK(!Confirmation().empty() && fake::trips==beforeTrip);
+        fake::towerRoom=room;frame(0,confirm);CHECK(!Confirmation().empty() && fake::trips==beforeTrip);
+        frame(0,confirm);CHECK(fake::trips==beforeTrip+1 && !fake::debits);
+        fake::piece=fake::changing=0;
+    }
+    std::puts("PASS four Galaxy tower destinations respect native gear, route and reward checks and re-confirm changes");
+    for(int room:{18,19,20,21}) {
+        begin();fake::area=room;fake::piece=211;fake::guestY=-12;
+        const int beforeTrip=fake::trips;
+        frame(0,confirm);CHECK(Confirmation().empty());
+        fake::guestY=16;fake::usable=false;frame(0,confirm);CHECK(Confirmation().empty());
+        fake::usable=true;frame(0,confirm);CHECK(Confirmation()=="a again   leave together");
+        fake::galaxyReward=true;frame(0,confirm);CHECK(Confirmation().empty() && fake::trips==beforeTrip);
+        fake::galaxyReward=false;frame(0,confirm);CHECK(!Confirmation().empty());
+        frame(0,confirm);CHECK(fake::trips==beforeTrip+1 && !fake::debits);
+        fake::piece=fake::changing=0;
+    }
+    fake::guestY=0;
+    std::puts("PASS P2 leads through four Galaxy return portals only from the front and with no reward chest pending");
+    for(int room:{14,15,16,17,18,19,20,21}) {
+        begin();fake::area=room;fake::chestKind=150;fake::chestSprite=1090;
+        fake::usable=true;fake::grounded=false;
+        const int beforeReward=fake::opened;
+        frame(0,confirm);CHECK(Confirmation().empty());
+        fake::grounded=true;frame(0,confirm);CHECK(Confirmation()=="a again   claim reward");
+        fake::chestSprite=1001;frame(0,confirm);CHECK(Confirmation()=="a again   use 1 key");
+        fake::chestSprite=1090;frame(0,confirm);CHECK(Confirmation()=="a again   claim reward");
+        CHECK(fake::opened==beforeReward && !fake::menu);
+        frame(0,confirm);frame(0,confirm);
+        CHECK(fake::opened==beforeReward+1 && fake::menu && fake::shared && !fake::debits);
+        fake::chestKind=0;fake::chestSprite=1001;
+    }
+    std::puts("PASS P2 confirms one landed blue reward through its native owner and re-confirms any change in key cost");
     fake::area=8;fake::chestKind=0;
     begin();
     // Let both controllers page, filter and transfer while a synthetic player

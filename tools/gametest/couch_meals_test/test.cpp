@@ -48,6 +48,175 @@ bool Select(double item,uint32_t caller=0x00D5ED6C) {
     return out.real==1;
 }
 
+namespace sigils {
+using namespace coop::couch_items;
+using namespace fake;
+constexpr unsigned a=XINPUT_GAMEPAD_A;
+constexpr unsigned next=XINPUT_GAMEPAD_RIGHT_SHOULDER;
+constexpr int hold=75;
+int calls=0,expected=0;
+bool accept=true,charge=true;
+unsigned clockStep=0;
+
+// Use the actual Remove double here, inside the native call. A second
+// manual debit by the card would be visible in both the stock and count.
+yyc::RValue* __cdecl Use(yyc::CInstance* first,yyc::CInstance* other,yyc::RValue* out,
+                          int argc,yyc::RValue** args) {
+    CHECK(first==host && first==other && argc==1 && args && args[0]);
+    CHECK(yyc::IsNumber(*args[0]) && yyc::ToReal(*args[0])==expected);
+    CHECK(dispatch && !fallen && !bossActive && !changing && area==yyc::kRoomGame);
+    ++calls;
+    if(charge) yyc::Remove(first,other,out,argc,args);
+    *out=yyc::Real(accept?1:0);
+    return out;
+}
+void Prepare(int id=237,int total=3,int count=2,bool split=true) {
+    Reset();
+    summon=Use;
+    calls=debits=changing=0;
+    expected=id;
+    accept=charge=dispatch=available=true;
+    menu=shared=fallen=bossActive=false;
+    area=yyc::kRoomGame;
+    grid={};grid[0]={id,total};
+    notice.clear();noticesFor=0;
+    auto& p=coop::home::Data();
+    p.hp=3;
+    p.items.clear();
+    if(count) p.items[id]=count;
+    coop::home::Config().bags=split;
+}
+void Step(int owner,unsigned down=0,unsigned edge=0,bool connected=true) {
+    couch_input::Pad pad{};
+    pad.connected=connected;pad.pressed=edge;pad.down=down;
+    BagStep(host,pad,++clockStep,owner);
+}
+void Press(int owner,unsigned button) {
+    Step(owner,button,button);
+    Step(owner);
+}
+void Inspect(int owner) {
+    Press(owner,XINPUT_GAMEPAD_DPAD_UP);
+    Press(owner,XINPUT_GAMEPAD_START);
+    CHECK(BagOpen(owner) && PackFor(owner).detail.item==expected);
+}
+void Hold(int owner,int steps=hold,bool fresh=true) {
+    for(int i=0;i<steps;++i) Step(owner,a,i==0 && fresh?a:0);
+}
+int Share() {return Amount(coop::home::Data().items,expected);}
+void Test() {
+    for(int id:{237,238,240,317}) for(int owner:{1,2}) {
+        Prepare(id);
+        Inspect(owner);
+        Hold(owner,hold-1);
+        CHECK(!calls && !debits && grid[0].amount==3 && Share()==2 && BagOpen(owner));
+        Step(owner,a);
+        CHECK(calls==1 && debits==1 && grid[0].amount==2 && !BagOpen(owner));
+        CHECK(Share()==(owner==1?2:1) && noticesFor==owner && notice=="boss summoned");
+        Hold(owner,100,false);
+        CHECK(calls==1 && debits==1);
+    }
+    std::puts("PASS four boss sigils wait for step 75, use one native debit and charge only the activating player's share");
+
+    for(int owner:{1,2}) {
+        Prepare(317,1,owner==1?1:0);
+        Inspect(owner);Hold(owner);
+        CHECK(!calls && !debits && grid[0].amount==1 && Share()==(owner==1?1:0));
+        CHECK(PackFor(owner).detail.message=="in partner pack");
+        Prepare(317,1,0,false);
+        Inspect(owner);Hold(owner);
+        CHECK(calls==1 && debits==1 && !grid[0].amount && !Share() && !BagOpen(owner));
+    }
+    Prepare(240,1,1);
+    Inspect(2);Hold(2);
+    CHECK(calls==1 && debits==1 && !grid[0].amount && !coop::home::Data().items.count(240));
+    std::puts("PASS sigils respect individual stock, clear the final P2 share and permit either owner in shared mode");
+
+    for(int owner:{1,2}) for(int interrupted=0;interrupted<5;++interrupted) {
+        Prepare();Inspect(owner);
+        Hold(owner,hold-1);
+        switch(interrupted) {
+            case 0: Step(owner);break;
+            case 1: Step(owner,a|couch_input::kLT,couch_input::kLT);break;
+            case 2: Step(owner,a,0,false);break;
+            case 3: ++epoch;Step(owner,a);break;
+            case 4: Step(owner,a,XINPUT_GAMEPAD_X);break;
+        }
+        Hold(owner,hold+5,false);
+        CHECK(!calls && !debits && grid[0].amount==3 && !PackFor(owner).detail.summon);
+        Step(owner);
+        Hold(owner,hold-1);
+        CHECK(!calls && !debits);
+        Step(owner,a);
+        CHECK(calls==1 && debits==1);
+    }
+    std::puts("PASS release, mixed gestures, lost focus and disconnect cancel sigil charge until a new full hold");
+
+    for(int invalid=0;invalid<7;++invalid) {
+        Prepare();Inspect(2);Hold(2,hold-1);
+        switch(invalid) {
+            case 0: bossActive=true;break;
+            case 1: changing=287;break;
+            case 2: area=14;break;
+            case 3: fallen=true;break;
+            case 4: coop::home::Data().hp=0;break;
+            case 5: dispatch=false;break;
+            case 6: changing=324;break;
+        }
+        Step(2,a);
+        CHECK(!calls && !debits && grid[0].amount==3 && Share()==2);
+        if(invalid==0) CHECK(PackFor(2).detail.message=="boss already here");
+        bossActive=fallen=false;changing=0;area=yyc::kRoomGame;dispatch=true;coop::home::Data().hp=3;
+        Hold(2,hold+5,false);
+        CHECK(!calls && !debits);
+    }
+    std::puts("PASS an active boss, travel, dungeon, downed player or solo transition on the last tick cancels the summon");
+
+    for(int invalid=0;invalid<6;++invalid) {
+        Prepare();Inspect(2);Hold(2,hold-1);
+        switch(invalid) {
+            case 0: grid[0].amount=2;break;
+            case 1: grid[0].amount=0;break;
+            case 2: coop::home::Data().items[237]=1;break;
+            case 3: coop::home::Config().bags=false;break;
+            case 4: available=false;break;
+            case 5: grid[0]={238,3};coop::home::Data().items[238]=3;break;
+        }
+        Step(2,a);Hold(2,hold+5,false);
+        CHECK(!calls && !debits);
+        if(invalid==4) CHECK(!BagOpen(2));
+        if(invalid==5) CHECK(grid[0].amount==3 && coop::home::Data().items.at(238)==3);
+    }
+    Prepare();grid[1]={238,3};coop::home::Data().items[238]=2;
+    Inspect(2);Hold(2,hold-1);Step(2,next,next);Hold(2,hold+5,false);
+    CHECK(!calls && !debits && PackFor(2).detail.item==238);
+    std::puts("PASS changed sigil stock, shares, bag mode, unreadable inventory and browsing never spend a replacement stack");
+
+    for(int winner:{1,2}) {
+        Prepare();Inspect(1);Inspect(2);
+        Hold(1,hold-1);Hold(2,hold-1);
+        Step(winner,a);Step(3-winner,a);
+        CHECK(calls==1 && debits==1 && grid[0].amount==2 && Share()==(winner==1?2:1));
+        CHECK(!BagOpen(winner) && BagOpen(3-winner));
+        Hold(3-winner,hold+5,false);
+        CHECK(calls==1 && debits==1);
+    }
+    std::puts("PASS simultaneous matching sigils in either order commit once and leave the other player's panel open");
+
+    for(int conflict=0;conflict<3;++conflict) {
+        Prepare();Inspect(2);
+        accept=conflict==1;
+        charge=conflict==2;
+        Hold(2);Hold(2,hold+5,false);
+        CHECK(calls==1 && debits==int(charge) && grid[0].amount==3-int(charge));
+        CHECK(Share()==2-int(charge) && BagOpen(2)==(!accept && !charge));
+        CHECK(noticesFor==2 && notice==(conflict?"check sigil stock":"cannot summon here"));
+    }
+    std::puts("PASS refused or inconsistent native sigil results reconcile only observed consumption and never retry on hold");
+    Reset();summon=nullptr;
+}
+} // namespace sigils
+
 int main() {
     using namespace fake;
     CHECK(coop::couch_meals::Install());
@@ -134,5 +303,6 @@ int main() {
     CHECK(Select(88) && debits==5 && grid[1].amount==1 && p.hp==3 && p.energy==100);
     CHECK(!Select(88) && debits==5 && hostHp==2 && hostEnergy==45 && mealXp==24);
     std::puts("PASS one healing potion restores only P2 without food XP and full health rejects a second dose");
+    sigils::Test();
     return 0;
 }

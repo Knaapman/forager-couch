@@ -179,6 +179,31 @@ const char* CallerName() {
     return top != nullptr ? top->name : nullptr;
 }
 
+// Host and partner share one real backpack. Even inside a partner's attack,
+// a drop or a nested reward must look up that backpack, not the puppet's.
+bool StockLookup(const char* caller) {
+    return caller && (strcmp(caller,"gml_Script_ItemCount")==0 ||
+                      strcmp(caller,"gml_Script_HasEmptySlot")==0 ||
+                      strcmp(caller,"gml_Script_GainItem")==0 ||
+                      strcmp(caller,"gml_Script_RemoveItem")==0);
+}
+
+bool CombatLookup(const char* caller) {
+    if (!caller) return false;
+    // Both ordinary enemies and bosses read PlayerFind().dmg in User 0.
+    // Destroy applies on-kill bonuses to that player. Neither is an AI
+    // target choice. A partner strike already has an explicit actor ID.
+    const auto length=strlen(caller);
+    auto ends=[&](const char* suffix) {
+        const auto n=strlen(suffix);
+        return length>=n && strcmp(caller+length-n,suffix)==0;
+    };
+    return ends("_Other_10") || ends("_Destroy_0") ||
+           strcmp(caller,"gml_Script_DmgPlayer")==0 ||
+           strcmp(caller,"gml_Script_HasBuff")==0 ||
+           strcmp(caller,"gml_Script_GearGet")==0;
+}
+
 bool IsA(yyc::CInstance* self, int object, int parent) {
     yyc::RValue args[2] = {yyc::Real(object), yyc::Real(parent)};
     yyc::RValue result{};
@@ -238,6 +263,8 @@ yyc::RValue* __cdecl PlayerFindHook(yyc::CInstance* self, yyc::CInstance* other,
     // or a familiar choose its owner when looking up the XP recipient.
     if (g_sharedXp) return LocalPlayerFind(self, other, result, argc, args);
     int id = g_actorId;
+    if (id && !g_creating && !g_puppets.empty() && couch::Active() && StockLookup(CallerName()))
+        return LocalPlayerFind(self, other, result, argc, args);
     // objNewBuilding uses PlayerFind for atkCd *and* for XP & inventory.
     // Only the two timer accesses are personal. Keep all payments on P1.
     const auto callerAddress=_ReturnAddress();
@@ -262,6 +289,9 @@ yyc::RValue* __cdecl PlayerFindHook(yyc::CInstance* self, yyc::CInstance* other,
         }
     }
     if (id == 0 && g_enemiesSeeAll && !g_puppets.empty() && self != nullptr && KindOf(self) == kEnemy) {
+        const char* caller=CallerName();
+        if (CombatLookup(caller) || StockLookup(caller))
+            return LocalPlayerFind(self, other, result, argc, args);
         g_origPlayerFind(self, other, result, argc, args);
         id = NearestPuppetId(self, static_cast<int>(yyc::ToReal(*result)));
         if (id == 0) return result;
