@@ -72,6 +72,7 @@ int piece=0,uses=0,area=yyc::kRoomGame,barrier=-4;
 bool acting=false;
 bool delayed=false;
 int bundle=-4,door=-4,npcKind=48;
+int changing=0,trips=0;
 int displayEdge=-4;
 double baseRadius=32;
 double displayY=0,wave=0,guestY=0;
@@ -107,6 +108,14 @@ CInstance* FindInstance(int id) {
 bool IsDeactivated(const CInstance* p) { return fake::unloaded && (p==&npc || p==&chest); }
 void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
     if(instance==&puzzle) {
+        if(fake::piece==276 || fake::piece==165 || fake::piece==171 || fake::piece==185 ||
+           fake::piece==192 || fake::piece==197 || fake::piece==198 || fake::piece==203) {
+            CHECK(player==fake::host && !fake::acting && !fake::changing && !fake::menu);
+            CHECK(type==kEvOther && which==kEvUser0+1);
+            CHECK(fake::piece==276?fake::area!=8:(fake::area==8 && fake::usable));
+            ++fake::trips;fake::changing=287;
+            return;
+        }
         CHECK(type==kEvOther && which==kEvUser0+1 && fake::piece>0 && fake::usable);
         if(fake::piece==166 || fake::piece==172 || fake::piece==186) {
             CHECK(player==fake::host && !fake::acting);
@@ -257,6 +266,7 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
         return p.id;
     }
     if (name=="instance_exists") {
+        if(a[0]==287 || a[0]==324) return fake::changing==a[0];
         CHECK(args.size()==1 && (a[0]==282 || a[0]==229 || a[0]==215));
         return a[0]==282 && (fake::placing || fake::hasPreview());
     }
@@ -264,7 +274,7 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
         CHECK(args.size()==3);
         if(a[2]==47) return fake::requestCount?888:kNoOne;
         if(a[2]>=150 && a[2]<=152) return fake::chestKind==a[2]?777:kNoOne;
-        if(a[2]>=164 && a[2]<=207) return fake::piece==a[2]?778:kNoOne;
+        if((a[2]>=164 && a[2]<=207) || a[2]==276) return fake::piece==a[2]?778:kNoOne;
         if (a[2]==109 || a[2]==obj::parStructure) {
             if(fake::crowded && a[0]<fake::stationX-4) return kNoOne;
             return 100;
@@ -1077,7 +1087,9 @@ int main() {
     fake::tree[45]=0;fake::mealXp=0;
     std::puts("PASS Gluttony applies to both private meal routes and awards team XP exactly once after payment");
     MealEffect effect;
-    for(int id:{0,53,61,63,78,79,80,81,84,85,200}) CHECK(!Food(&first,id));
+    for(int id:{0,53,61,63,84,85,89,90,96,200}) CHECK(!Food(&first,id));
+    for(int id:{78,79,80,81}) CHECK(Food(&first,id,&effect) && effect.rare && effect.ConfirmTwice());
+    CHECK(Food(&first,88,&effect) && !effect.ConfirmTwice());
     for(int id:{54,57,58,59,60,62,65,66,67,68,70,71,72,73,74,75,76,77,82,83}) CHECK(Food(&first,id));
     fake::invalidMeal=true;CHECK(!Food(&first,55));
     fake::invalidMeal=false;fake::mealEnergy=-1;CHECK(!Food(&first,55));
@@ -1096,6 +1108,14 @@ int main() {
     inventory(2,couch_input::kLT);CHECK(fake::debits==1 && share.at(31)==1 && grid[0].amount==1);
     fake::tree[42]=0;
     std::puts("PASS Calciverous requires both a valid game effect and two deliberate LT presses on unchanged stock");
+    reset();grid={};grid[0]={79,2};share[79]=2;
+    diner.hp=1;diner.energy=20;fake::mealEnergy=250;fake::mealHp=5;
+    Meal(&first);CHECK(!fake::debits);
+    inventory(2,up);inventory(2,toolsButton);inventory(2,left);
+    inventory(2,confirm);CHECK(!fake::debits);
+    inventory(2,couch_input::kLT);CHECK(!fake::debits);
+    inventory(2,couch_input::kLT);CHECK(fake::debits==1 && grid[0].amount==1 && diner.hp==3);
+    std::puts("PASS rare food needs two deliberate LT presses and is never a quick meal");
     reset();grid[3]={63,2};fake::mealEnergy=90;fake::mealHp=3;
     diner.hp=0;diner.energy=15;
     CHECK(!TryFairy(&first) && !fake::debits);
@@ -1875,6 +1895,47 @@ int main() {
         fake::chestKind=0;
     }
     std::puts("PASS only a tower small chest or an identified museum reward is offered, always through native confirmation");
+    for(int object:{165,171,185,192,197,198,203}) {
+        begin();fake::area=8;fake::stationX=149;fake::piece=object;
+        fake::guestY=28;yyc::puzzle.x=second.x;
+        const int beforeTrip=fake::trips;
+        fake::usable=false;frame(0,confirm);CHECK(Confirmation().empty());
+        fake::usable=true;fake::guestY=-9;frame(0,confirm);CHECK(Confirmation().empty());
+        fake::guestY=28;fake::blocker=333;frame(0,confirm);CHECK(Confirmation().empty());
+        fake::blocker=-4;frame(0,confirm);frame(0,confirm);
+        CHECK(fake::trips==beforeTrip && Confirmation()=="a again   enter together");
+        frame(0,confirm);frame(0,confirm);
+        CHECK(fake::trips==beforeTrip+1 && !fake::shared && !fake::debits && Confirmation().empty());
+        fake::changing=0;fake::piece=0;
+    }
+    std::puts("PASS P2 leads at seven enabled entrances from the front with a displayed offer and one native travel event");
+    for(int room:{14,15,16,17,22,23,24}) {
+        begin();fake::area=room;fake::piece=276;fake::usable=false;
+        yyc::puzzle.x=second.x;fake::guestY=-30;
+        const int beforeTrip=fake::trips;
+        frame(0,confirm);CHECK(Confirmation().empty());
+        fake::guestY=-16;
+        fake::barrier=123;frame(0,confirm);CHECK(Confirmation().empty());
+        fake::barrier=-4;frame(0,confirm);CHECK(Confirmation()=="a again   leave together");
+        fake::changing=324;frame(0,confirm);CHECK(Confirmation().empty());
+        fake::changing=0;frame(0,confirm);CHECK(Confirmation()=="a again   leave together");
+        frame(confirm,confirm);CHECK(Confirmation().empty());
+        frame(up,confirm);CHECK(BagOpen(1) && Confirmation().empty());
+        frame(cancel,0);frame(0,confirm);CHECK(!Confirmation().empty());
+        fake::changing=287;frame(0,confirm);CHECK(Confirmation().empty() && fake::trips==beforeTrip);
+        fake::changing=0;frame(0,confirm);CHECK(!Confirmation().empty());
+        frame(0,confirm);CHECK(fake::trips==beforeTrip+1 && !fake::shared && !fake::debits);
+        fake::changing=0;fake::piece=0;
+    }
+    std::puts("PASS P2 leads back from four dungeons and three interiors while respecting range, barriers, P1 actions and fades");
+    begin();fake::stationX=140;fake::usable=true;
+    for(int room:{8,18,19,20,21}) {
+        fake::area=room;fake::piece=276;frame(0,confirm);CHECK(Confirmation().empty());
+    }
+    fake::area=16;fake::piece=198;frame(0,confirm);CHECK(Confirmation().empty());
+    fake::area=8;fake::piece=209;frame(0,confirm);CHECK(Confirmation().empty());
+    std::puts("PASS no wrong-room entrances, ordinary door offers in space towers or other dungeon gates");
+    fake::piece=0;fake::guestY=0;
     fake::area=8;fake::chestKind=0;
     begin();
     // Let both controllers page, filter and transfer while a synthetic player

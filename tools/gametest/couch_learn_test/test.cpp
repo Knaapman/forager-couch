@@ -33,7 +33,9 @@ constexpr std::array<int,3> upgraded{117,411,412};
 enum class Result { Success, NoGrid, TooFew, Duplicate, Invalid, NoChange, DebitOnly, UnlockOnly,
                     FaultCreate, FaultStep, StuckNode, MissingMask, NoReveal, WrongReveal };
 struct World {
-    std::array<CInstance,kNodes+64> actors;
+    std::array<CInstance,kNodes+65> actors;
+    RValue petType=Real(0);
+    int rolls=0;
     std::array<int,64> states{};
     std::array<int,3> gear=upgraded;
     int room=kRoomGame,points=2,pending=0,creates=0,steps=0,loads=0,edits=0;
@@ -192,6 +194,7 @@ bool IsDeactivated(const CInstance* a){CHECK(a && a->live);return false;}
 RValue* GlobalVar(int key) {
     static RValue tree{};
     if(key==slot::learnedSkills) return &sim::world.learned;
+    if(key==0x6E8) return &sim::world.petType;
     CHECK(key==slot::skillUnlocked);
     tree.kind=kArray;return &tree;
 }
@@ -206,6 +209,7 @@ RValue ArrayElement(RValue* array,int i) {
 double GetBuiltinReal(CInstance* a,uint32_t k) {
     CHECK(a && a->live);
     if(k==va::YYVar_room) return sim::world.room;
+    if(k==va::YYVar_depth) return -72;
     if(k==va::YYVar_object_index) return a->object;
     if(k==va::YYVar_image_index) return a->image;
     if(k==va::YYVar_x) return a->x;
@@ -234,7 +238,8 @@ bool GetVar(int id,int key,RValue* out) {
 }
 void SetVar(int id,int key,RValue* v) {
     auto* a=FindInstance(id);
-    CHECK(a && (a->object==sim::kNode || a->object==sim::kControl));
+    CHECK(a && (a->object==sim::kNode || a->object==sim::kControl ||
+        (a->object==79 && key==slot::owner)));
     a->vars[key]=ToReal(*v);
 }
 bool GetVarAt(int id,int slot,int i,RValue* out) {
@@ -255,6 +260,15 @@ double CallReal(CInstance* p,const char* key,std::initializer_list<double> args)
         for(const auto& item:w.actors) if(item.live && item.object==sim::kNode &&
             item.x==a[0] && item.y==a[1] && item.sx==1 && item.sy==1) return item.id;
         return kNoOne;
+    }
+    if(action=="irandom_range") {
+        CHECK(args.size()==2 && a[0]==1 && a[1]==5);
+        ++w.rolls;return 3;
+    }
+    if(action=="instance_create_depth" && args.size()==4 && a[3]==79) {
+        CHECK(w.states[35]==2 && !w.acting.depth && p==sim::Host());
+        CHECK(a[0]==p->x && a[1]==p->y && a[2]==-72 && w.petType.real>=1);
+        return w.add(sim::kNodes+64,79)->id;
     }
     if(action=="instance_create_depth") {
         CHECK(args.size()==4 && a[3]==sim::kControl && p==sim::Host());
@@ -369,12 +383,29 @@ int main() {
     for(int object:{287,kControl,kNode}) {world.pending=object;CHECK(!Purchase(Host(),0,1));}
     world.pending=0;
     world.main=false;CHECK(!Purchase(Host(),0,1));world.main=true;
-    world.states[35]=1;CHECK(!Purchase(Host(),35,2));
+    world.states[35]=1;world.petType=yyc::Real(7);CHECK(!Purchase(Host(),35,2));
     world.points=0;CHECK(!Purchase(Host(),0,1));world.points=2;
     for(int state:{-1,0,2,8}) {world.states[0]=state;CHECK(!Purchase(Host(),0,2));}
     CHECK(!world.creates && !world.pauses && !world.steps);
     Verify();
-    puts("PASS invalid choices, solo play, occupied grid, transition, side rooms, Void and pet never create a grid");
+    puts("PASS invalid choices, solo play, occupied grid, transition, side rooms, Void and invalid pet data never create a grid");
+
+    for(int owner:{1,2}) for(int type:{0,5}) {
+        Reset(35);world.petType=yyc::Real(type);
+        Host()->x=140;Host()->y=246;
+        CHECK(Purchase(Host(),35,owner));
+        auto& pet=world.actors.back();
+        CHECK(pet.live && pet.object==79 && pet.vars.at(yyc::slot::owner)==Host()->id);
+        CHECK(world.rolls==(type==0) && world.petType.real==(type?type:3));
+        CHECK(!Purchase(Host(),35,3-owner) && world.points==1 && world.pauses==world.resumes);
+        pet.live=false;Verify(true);
+    }
+    puts("PASS either pad learns Pet with one team point and one pet for the world owner");
+    Reset(35);world.pending=79;
+    CHECK(Purchase(Host(),35,2) && !world.actors.back().live && !world.rolls);
+    Reset(35,Result::NoChange);
+    CHECK(!Purchase(Host(),35,1) && !world.actors.back().live && !world.rolls);
+    puts("PASS no duplicate pet or companion on failed purchase");
 
     for(int owner:{1,2}) for(int skill=0;skill<64;++skill) {
         if(skill==35) continue;

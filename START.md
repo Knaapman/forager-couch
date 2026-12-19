@@ -1,8 +1,8 @@
-# Forager Couch 1.0.0 • Quick start
+# Forager Couch 1.1.0 • Quick start
 
-**Install or upgrade from 0.8.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 0.8.0 mod. These scripts leave your saves in place.
+**Install or upgrade from 1.0.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 1.0.0 mod. These scripts leave your saves in place.
 
-**Already playing on 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. For 0.7.0 or earlier, use that version’s uninstaller before installing 1.0.0. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
+**Already playing on 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.0.0, use its uninstaller before installing 1.1.0. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
 
 ## Play with two controllers
 
@@ -19,7 +19,7 @@ P1's hearts and green stamina bar are on the left. P2's are on the right, in the
 
 **One meal feeds one player.** Eating a berry removes one from the stack and gives energy only to the eater. Food that restores hearts heals only the eater. Open your pack with **D-pad Up**, click the **left stick** for Tools, then press **X** for a quick meal. To choose a food, press **D-pad Left** in Tools, browse Supplies with **Up / Down**, then tap **LT**. The preview shows what that food restores.
 
-**Using Forager’s Items menu?** Open it with **D-pad Up → Y**. Check the P1 or P2 control indicator before using food. The player in control eats it. The original toolbar always acts for P1. For a P2 meal while P1 keeps playing, use Supplies.
+**Using Forager’s Items menu?** Open it with **D-pad Up → Y**. Check the P1 or P2 control indicator before using food. The player in control eats it. The original toolbar always acts for P1. For a meal while your partner keeps playing, use your own item card or Supplies.
 
 **TEAM XP** is the shared level bar. Both players help unlock skills. By default P2 follows that level, including when joining a world in progress. The Team XP label makes room for Forager’s skill point notice whenever a point is waiting.
 
@@ -42,7 +42,11 @@ For an extra **cyan P2 bar**, tap **View** on P2. From the first setting press *
 | Open your backpack | D-pad Up or B | D-pad Up or Y |
 | Move around the 4 × 2 item grid | Left stick | Left stick |
 | Select previous / next item | D-pad Up / Down | D-pad Up / Down |
-| Change page in a long list | LB or RB | LB or RB |
+| Change backpack page | LB or RB | LB or RB |
+| Open the highlighted item’s details | Start | Start |
+| Browse item cards | LB or RB | LB or RB |
+| Eat or drink one from a card | Tap LT alone | Tap LT alone |
+| Return from a card to the grid | B or Start | B or Start |
 | See your controls or return to items | Click right stick | Click right stick |
 | Give one / take one | D-pad Left / Right | D-pad Left / Right |
 | Filter all, mine or partner | Tap LT | Tap LT |
@@ -55,19 +59,31 @@ For an extra **cyan P2 bar**, tap **View** on P2. From the first setting press *
 | Close your panel | B | B |
 | Open Forager’s shared menu from your panel | Y | Y |
 
-Use the stick to browse without changing shares. Hold D-pad Left or Right to repeat a transfer. For odd totals the larger share keeps the extra item. Filters are independent and reset on close.
+Use the stick to browse without changing shares. In the grid, LT filters the list. On an item card, LT uses one serving. Hold D-pad Left or Right to repeat a transfer. For odd totals the larger share keeps the extra item. Filters are independent and reset on close.
 
 Your personal panels keep the world running. Choose a safe spot. The other player can keep playing or open their own panel at the same time. If both confirm a job at the same furnace, the first accepted job gets it. Quick recipes cover coal, bricks, iron ingots and gold ingots when unlocked. Materials, tool unlocks and progression are shared. The P1 and P2 counts divide one real backpack. The game can draw from both shares when crafting.
 
+## Check an item or heal
+
+1. Open your own backpack with **D-pad Up**. Highlight a stack and tap **Start** alone. The card shows the total, each player’s share when enabled and a short description when available.
+2. Browse with **LB / RB**. For food or a **Healing Potion**, check the hearts or energy shown, then tap **LT alone** to use one from your share. Only you recover. A Healing Potion gives no food XP. If your share is empty, return to the grid with **B** and use **D-pad Right** to take one.
+3. **B** or **Start** returns to the grid. For the full Items menu, press **Y**. This may pause both players.
+
+**Rare food and minerals.** If the card directs you to Supplies, return to the grid, click the **left stick** and press **D-pad Left**. Highlight the item and tap **LT twice** before the prompt fades (about 1.7 seconds at 60 steps per second). If the stack or selection changes, check again. Edible minerals require Calciverous. Quick meals skip rare foods, minerals and Healing Potions.
+
 ## Tools and requests
 
-Click the **left stick** in your pack. Use Up or Down to select a tool and **A** to equip it. P1 uses the existing toolbar. P2 chooses a pickaxe, sword, bow or shovel. The best unlocked tier in that class is selected. The arrow count shows your share. P2 needs arrows unless the team has the Quiver.
+Click the **left stick** in your pack. Use Up or Down to select a tool and **A** to equip it. P1 uses the existing toolbar. P2 chooses a pickaxe, sword, bow, shovel or elemental rod. The best unlocked tier in that class is selected. With Extra HUD on, look for P2’s tool icon beside their stamina bar after closing the panel. The arrow count shows your share. P2 needs arrows unless the team has the Quiver.
 
-**Dig as P2.** In the overworld use **LB / RB** to cycle to a shovel. Stand on a patch of dirt and press **X** or **RT**. Digging centres on the tile beneath P2. The outline shows the target, but some tiles cannot be dug. Choose Controller input and leave rods and other special tools to P1.
+**Dig as P2.** In the overworld use **LB / RB** to cycle to a shovel. Stand on a patch of dirt and press **X** or **RT**. Digging centres on the tile beneath P2. The outline shows the target, but some tiles cannot be dug. Choose Controller input for digging.
 
-Press **Right** on the tools page to check item requests from NPCs you have spoken to on loaded islands. The list shows the combined backpack quantity. Browse with LB or RB. Press A to mark an island and B to go back. To talk as P2, press B until all panels are closed. Stand still close to the NPC and aim with the right stick. Tap **A**, read the prompt, then tap **A** again within 2.4 seconds. The game handles dialogue, any item payment and rewards. If the requirement changes, read the new prompt first. Let P1 handle unusual requests.
+**Cast as P2.** In the overworld or a dungeon, cycle to an unlocked rod with **LB / RB**. Aim with the **right stick** and press **X** or **RT**. Thunder, Ice and Fire cast in a straight line. Their upgrades, Storm, Blizzard and Meteor, spread three rays. Casts use P2’s energy. Effects and puzzle reactions can differ from the original rods. Use P1 for other tools or if a target does not respond.
 
-Press **Left** on the tools page to see **Supplies**. Either player can tap **LT** to eat the highlighted food from their share. With separate shares, X gives one item to the other player and RT splits the stack. P1 can also press A to send one. On P2, press A to eat the highlighted food from your share. B returns to Tools. Quick meals use basic foods. With Calciverous, press **LT twice** on the same mineral in Supplies to eat one. Check the highlighted item carefully before spending a gem. Gluttony adds energy and team XP to eligible meals. Some rare foods and potions are unavailable for P2.
+Press **Right** on the tools page to check item requests from NPCs you have spoken to on loaded islands. The list shows the combined backpack quantity. Browse with the left stick, Up / Down or LB / RB. Press **A** to mark the island for 30 seconds. Press A again to clear the marker. Marking spends nothing. **B** or **D-pad Left** returns to Tools.
+
+To talk as P2, press B until all panels are closed. Stand still close to the NPC and aim with the right stick. Tap **A alone**, read the request and tap **A alone** again within 2.4 seconds to confirm. To decline, walk away or let the prompt expire. The game handles dialogue, any item payment and rewards. If the requirement changes, read the new prompt first. Let P1 handle unusual requests.
+
+Press **Left** in Tools for **Supplies**. Use the left stick, Up / Down or LB / RB to browse and tap **LT** to eat or drink. With separate shares, X gives one and RT splits the stack. P1 can also press A to send one. P2 can press A to eat ordinary food. **B** or **D-pad Right** returns to Tools. Gluttony adds energy and team XP to eligible meals. Potions with timed effects still require P1.
 
 P2 benefits from shared boots, gloves, Evasion, shield, Wings and Fairy Aura. A bottled fairy in P2’s share can automatically save P2 on defeat. It is not a selectable meal.
 
@@ -77,7 +93,16 @@ Click the **right stick** in the pack to open controller help. Use LB and RB to 
 
 At a supported station in the overworld, press **LT + A**. Choose a recipe with Up or Down and change the quantity with Left or Right. Tap **X** for one or the maximum, up to ten. Check the materials and tap **A** to start. If you see **Review**, check the updated quantity and tap A again.
 
-**While a job is running**, press **LT + A** to check progress. Tap **X** for a reminder or **A** for **Next batch**. Choose a recipe and quantity, then tap **A** to queue it. Stay close and **keep that panel open**. The first player to queue gets the next turn. Materials stay available to both players until the station frees up. If the stock still covers the order, it pays and starts then. Press **B** to cancel the follow-up. Leaving, disconnecting or opening a shared menu also clears it. **Y** on a running job invokes the game's ordinary action and can interrupt that job.
+**Which recipes appear?** Besides the four basic furnace recipes, the panel checks 64 possible recipes across 11 station types, including seeds, potions and scrolls. A recipe needs matching game data, an English name and the right unlock. Use the full menu with **Y** at an idle station if a recipe is missing. Some crafted items still require P1 to use them.
+
+**While a job is running**, press **LT + A** to check progress. Tap **X** for a reminder. To line up the next batch, use one of these shortcuts on the progress screen.
+
+- **A** opens the recipe list. Choose a recipe and quantity.
+- **RT** previews one more run of the current recipe. If you see **No quick repeat**, use **A** to browse available recipes.
+
+**Confirm with A** after checking the recipe and quantity. Stay close and keep the panel open. Each station holds one follow-up between both players. The station charges for it when the current job ends. If materials run short, the order cancels. Press **B** to cancel it yourself. Leaving, disconnecting or opening a shared menu also clears it.
+
+**Use Y with care.** At a busy station, **Y** on the progress screen calls the game’s normal station action. It may pause both players or interrupt the current job. If your partner already has the next batch queued, this shortcut is unavailable. Use **B** to close the panel safely.
 
 **Add a recipe.** Open an idle station with **LT + A**, then **Y** for its full menu. Make two ordinary stackable items in one batch, paying entirely from the backpack. Alternatively, make one item, collect it into the backpack and keep it there. Use **LT + A → Y** again at that same station and make one more of the same item. Two matching singles teach a one-at-a-time recipe. Try **LT + A** again when the station is free. Only eligible recipes with matching costs and timing are remembered. Leaving co-op or changing rooms clears them.
 
@@ -88,16 +113,18 @@ At a supported station in the overworld, press **LT + A**. Choose a recipe with 
 **Buy without pausing your partner.** In the overworld, press **D-pad Right → X**. Move to a gold tile directly above, below, left or right of owned land. Click the right stick to mark it for both players for 30 seconds. Click again to clear it.
 
 1. Release the stick and tap **A** to review. Check the island code, cost and coins left. The earlier **Last price** can change.
-2. Tap **A again** to spend coins from **the shared wallet** and buy the island for both players. **B** cancels the offer. Press B again to return to Build.
+2. Once **A Buy** appears, tap **A again** within 480 game steps (about 8 seconds at 60 steps per second) to spend coins from **the shared wallet** and buy the island for both players. **B** cancels the offer. Press B again to return to Build.
 3. If the price changes, your partner buys land or the offer expires, review the new numbers before confirming. **Y** opens the full map if you need it. This can pause both players. Release both sticks, check which sign is highlighted and verify its price before buying there.
 
 ## Spend a shared skill point
 
 **Either player** can press **D-pad Up**, click the **left stick (L3)** for Tools, then tap **RT** for **Team skills**. Browse with the stick or D-pad. Both players can have this panel open, each with a separate cursor. **B** returns to Tools.
 
-**Learn for both.** In the overworld, highlight an **Available** skill, release all controls and hold **A alone** until the bar fills (75 game steps). Each unlock costs one team point. Check for **Learned** and one fewer point. If your partner unlocks another skill during your hold, release A and check the updated tree.
+**Learn for both.** In the overworld, highlight an **Available** skill, release all controls and hold **A alone** until the bar fills (75 game steps, about 1¼ seconds at 60 steps per second). Each unlock costs one team point. Check for **Learned** and one fewer point. If your partner unlocks another skill during your hold, release A and check the updated tree.
 
-**Prefer Forager’s original skill tree?** Either player can open it from the backpack with **D-pad Up → Y → LB → Gear → Skills**. Use this shared screen for **Pet** or if the private panel cannot complete a purchase. Press **A** on **Skills**. The small P1 or P2 in the corner shows who has control. Choose a skill, press A to inspect it, then hold A until the tree expands and the point count changes. This can take several seconds. B returns to the tree or the island. Release both sticks while returning. If P2 does not reappear, press Start on pad 2 once you can walk.
+**Want a pet?** Either player can learn **Pet** from Team skills when available. It costs one shared point. Look for one companion near P1 after purchase, even if P2 chose the skill.
+
+**Prefer Forager’s original skill tree?** Either player can open it from the backpack with **D-pad Up → Y → LB → Gear → Skills**. Use this shared screen if the private panel cannot complete a purchase. Press **A** on **Skills**. The small P1 or P2 in the corner shows who has control. Choose a skill, press A to inspect it, then hold A until the tree expands and the point count changes. This can take several seconds. B returns to the tree or the island. Release both sticks while returning. If P2 does not reappear, press Start on pad 2 once you can walk.
 
 ## When a full menu opens
 
@@ -117,27 +144,33 @@ After the full menu closes, leave the other pad neutral for a moment to return t
 |---|---|
 | Left stick / right stick | Move / aim. Gold shows a potential target. Red warns of a blocked bow shot or a teammate in the line of fire with friendly fire on. |
 | Hold B | Run |
-| X or RT | Harvest, attack or dig |
-| LB or RB | Cycle unlocked pickaxe, sword, bow or shovel. |
-| A | Use a station or puzzle. For a supported crafting station, try Y inside the private recipe panel to open the full menu. |
-| A, then A again | Read the NPC or treasure prompt before agreeing. The game can use a key or quest items. |
-| LT + X | Release B, hold LT and tap X to dodge in your movement or aim direction. Costs four energy. |
+| X or RT | Harvest, attack, dig or cast |
+| LB or RB | Cycle unlocked tools, including rods. |
+| A | Use a station or puzzle. For a supported idle station, press Y inside the private recipe panel to open the full menu. |
+| A, then A again | Read the NPC, door or treasure prompt before agreeing. The game can use a key or quest items. |
+| LT + X | Release B, hold LT and tap X. Dodge in the direction you move, or where you aim when stationary. Release X before attacking. Each roll costs four energy. Wait 45 steps between rolls (about ¾ second). |
 | D-pad Down | Eat a quick meal from your share when hurt or hungry. |
 | D-pad Left | Controls |
 | Click right stick | Cycle Auto, Shared, Side by side and Top and bottom |
 | LT + B | Regroup near P1 |
 | Tap left stick | With the pack closed, borrow or return P1’s controls. |
 | Tap View / Back | Co-op settings. Use LB or RB to change page, arrows to adjust and A or B to save. |
-| Hold View / Back and press Start | Leave co-op. Press Start to join again. |
+| Hold View / Back and press Start | Leave co-op immediately. Release both buttons and tap Start to join again. |
 
 ## Doors and rescues
 
-**P1 leads through doors.** In dungeons (rooms 14–21), the Wizard Tower, Druid Tree and Museum (22–24), stay in the same room and share the game camera. Release sticks and buttons as the room changes. P2 regroups near P1. Either player can reopen a private backpack with **Up**. Return to the overworld for building, land, quick crafting and private skill purchases.
+**Either player can lead the trip.** For P2, try the Druid Tree, Museum, Wizard Tower, Ancient Tomb, Skull Maze, Crystal Cave or Fire Temple.
 
-P2 can aim at supported objects such as the tower bookcase, the Druid Tree wardrobe or a museum bundle. Tap **A alone**, read the prompt and tap A again to confirm. The wardrobe changes P1’s appearance. The game handles donations and can open a shared screen. Let P1 handle doors and anything without a prompt.
+1. Both players close their panels. P1 releases A. P2 stands still just below the entrance, or just above the return door inside. Keep a clear path and aim toward the threshold.
+2. P2 taps **A alone**. Look for **Enter together** or **Leave together**. Check the destination together, since both characters will travel.
+3. P2 taps **A again** within 2.4 seconds. If the prompt fades, try again. P1 handles boss doors, special gates, portals and transitions without a prompt.
+
+In dungeons (rooms 14–21), the Wizard Tower, Druid Tree and Museum (22–24), stay in the same room and share the game camera. Release sticks and buttons as the room changes. P2 regroups near P1. Either player can reopen a private backpack with **Up**. Return to the overworld for building, land, quick crafting and private skill purchases.
+
+P2 can aim at supported objects such as the tower bookcase, the Druid Tree wardrobe or a museum bundle. Tap **A alone**, read the prompt and tap A again to confirm. The wardrobe changes P1’s appearance. The game handles donations and can open a shared screen.
 
 - **P2 down** — P1 stands alongside for 90 game steps, about 1½ seconds. Keep a clear path between you.
-- **P1 down** — Look for the empty heart and timer. P2 gets close and holds **A** for 90 steps within the 720-step window, about 12 seconds at 60 steps per second. Rescue can also be available in the shared-camera rooms.
+- **P1 down** — Look for the empty heart and timer. P2 gets close and holds **A** for 90 steps within the 720-step window, about 12 seconds at 60 steps per second. P2 cannot dodge while P1 is down. Leaving co-op ends the rescue attempt.
 - **Separated** — P2 can hold **LT + B** for 90 steps to regroup. Release it and start the rescue separately. The timer keeps running.
 - **No rescue timer** — A room transition, shared screen or recent rescue can send a fatal hit straight to Forager. If time runs out or both fall, the game handles P1’s death. Revive P2 after P1 returns.
 
@@ -152,4 +185,6 @@ P2 can aim at supported objects such as the tower bookcase, the Druid Tree wardr
 - In a world, tap **View** on P2 and press **X**. Move one stick at a time. Each pad should affect only its own panel. A requests a short vibration. P2 presses B twice to return. The world stays live.
 - Before launching the game you can also open **tools\GamepadCheck\ControllerCheck.exe**. This optional checker runs without Steam. Hold View + Start for 1.5 seconds to close it. It reports Windows XInput slots, which Steam Input may map differently.
 - If P2 disconnects, reconnect, release the sticks and tap **Start** to rejoin. At the title screen, tap **Start** alone on your preferred P1 pad while the other pad is idle. If Windows shows an extra idle controller, try pressing Start again on the desired P2 pad after half a second. After switching windows, release both sticks, buttons and triggers once.
-- For solo play, leave P2 unjoined. To remove the mod, close Forager and run **Uninstall.cmd** in the folder used to install it. Live checks used two virtual Xbox controllers. See the [build guide](COUCH.md) and [test results](TESTS.md) for what still needs a physical test.
+- For solo play, leave P2 unjoined. To remove the mod, close Forager and run **Uninstall.cmd** in the folder used to install it. See the [build guide](COUCH.md) for installation details.
+
+Checks included simulations and Steam gameplay with two virtual Xbox controllers. The [test results](TESTS.md) distinguish diagnostic builds from the release. Physical controller testing is still needed.

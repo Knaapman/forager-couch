@@ -28,6 +28,7 @@ std::vector<double> cost;
 std::string note;
 std::map<int,std::string> labels;
 bool missingSlot=false,menu=false,locked=false,failedWrite=false,brokenBag=false;
+int fresh=0;
 int debits=0,gains=0,reads=0,time=90,limit=10,failItem=-1,jobSize=2,rowSize=7,fault=0,recipient=0;
 std::set<std::string> text;
 }
@@ -63,6 +64,8 @@ std::string ToString(const RValue& x){
     if(x.i32==507) return "objFactory";
     if(x.i32==508) return "objSpiritForge";
     if(x.i32==509) return "objSigilMaker";
+    if(x.i32==510) return "objCauldron";
+    if(x.i32==511) return "objFlowerPress";
     return x.i32==501?"objForge":x.i32==502?"objSewingStation":"objBank";
 }
 bool GetVar(int id,int key,RValue* out) {
@@ -70,6 +73,12 @@ bool GetVar(int id,int key,RValue* out) {
     auto* a=FindInstance(id);
     CHECK(a && a->kind!=503 && !a->asleep);
     if(key==0x149 && sim::missingSlot) return false;
+    if(sim::fresh && ((key==0x149 && a->original==-4) || (key==0x14c && !a->duration))) {
+        if(sim::fresh==1) return false;
+        if(sim::fresh==2) out->kind=kUndefined;
+        if(sim::fresh==3) *out=Tag(1000);
+        return true;
+    }
     if(key==0x146) *out=Tag(id);
     else if(key==0x149) *out=Real(a->original);
     else if(key==0x14d) *out=Real(a->timer);
@@ -224,6 +233,7 @@ void Ready() {
     p1={1,22,0};p2={2,22,100};station={100,501,0};other={101,501,100};
     bag={{0,24},{1,20},{3,8},{4,10}}; cost={0,3,1,1,3,1,4,2};
     missingSlot=menu=locked=failedWrite=brokenBag=false;
+    fresh=0;
     debits=gains=reads=0;time=90;limit=10;failItem=-1;jobSize=2;
     rowSize=7;fault=recipient=0;
     text.clear();note.clear();labels.clear();spent.clear();
@@ -432,7 +442,8 @@ int main() {
     std::puts("PASS unknown label, wrong station, ingredient mismatch, missing fields, lock, duration and stale row excluded");
 
     const std::map<std::string,int> kinds={{"furnace",109},{"forge",501},{"sewing station",502},
-        {"cookpot",504},{"mill",505},{"inscription table",506},{"factory",507},{"spirit forge",508}};
+        {"cookpot",504},{"mill",505},{"inscription table",506},{"factory",507},{"spirit forge",508},
+        {"sigil maker",509},{"cauldron",510},{"flower press",511}};
     std::set<int> unique;
     for(const auto& spec:supplies) {
         Reset();Ready();
@@ -448,8 +459,76 @@ int main() {
         Press(1,A);
         CHECK(station.item==spec.item && station.runs==2 && bag.empty() && debits==int(spec.materials.size()));
     }
-    CHECK(unique.size()==36);
-    std::puts("PASS 36 candidate shapes across eight station types, including six-material charges and panel bounds");
+    CHECK(unique.size()==64);
+    std::puts("PASS 64 candidate shapes across eleven station types, including six-material charges and panel bounds");
+
+    for(int i=1;i<=4;++i) {
+        Reset();Ready();
+        fresh=i==4?1:i;failedWrite=i==4;
+        other.kind=505;rowSize=13;cost={54,6};labels[233]="Berry Seeds";bag={{54,24}};
+        CHECK(Inspect(&p1,&other,2) && panel.recipes.size()==1);
+        Press(2,A);
+        if(i<=2) CHECK(other.item==233 && other.original==233 && other.duration==90 &&
+                       other.runs==1 && bag.at(54)==18 && debits==1);
+        else CHECK(other.item==-4 && other.original==-4 && other.duration==0 && !other.runs &&
+                   bag.at(54)==24 && debits==i-3 && gains==i-3);
+    }
+    std::puts("PASS first mill order allows absent or undefined history, rejects malformed fields and refunds failed writes");
+
+    for(int i=0;i<6;++i) {
+        Reset();Ready();
+        other.kind=509;rowSize=13;cost={211,10,10,500,42,2};
+        labels[237]="Slime Sigil";bag={{211,20},{10,1000},{42,4}};
+        if(i==1) cost[3]=501;
+        if(i==2) cost[1]=101;
+        if(i==3) cost[5]=500;
+        if(i==4) cost[2]=9;
+        const auto initial=bag;
+        CHECK(Inspect(&p1,&other,2));
+        CHECK(panel.recipes.size()==size_t(i==0 || i==5));
+        if(i==5) cost[3]=400;
+        Press(2,Right);Press(2,A);
+        if(i==0) CHECK(other.item==237 && other.runs==2 && bag.empty() && spent.at(10)==1000);
+        else CHECK(other.item==-4 && !debits && initial==bag && spent.empty());
+    }
+    std::puts("PASS sigil bulk input only accepts the matching material, rechecks payment and charges P2 correctly");
+
+    Reset();Ready();
+    station.kind=510;other.kind=511;rowSize=13;cost={6,10,36,10,11,1,55,10};
+    labels[88]="Healing Potion";bag={{6,10},{55,10},{36,10},{11,1}};
+    CHECK(Inspect(&p1,&station,1) && Inspect(&p1,&other,2));
+    CHECK(hostPanel.recipes.size()==1 && panel.recipes.empty());
+    Press(2,A);CHECK(!debits);Press(1,A);
+    CHECK(station.item==88 && station.runs==1 && bag.empty() && other.item==-4 && !menu);
+    std::puts("PASS private cauldron works while partner browses a flower press, with no global screen");
+
+    for(int owner:{1,2}) {
+        Reset();
+        for(int id=40;id<46;++id) {
+            Ready();StartWatch();Buy(other,id);EndWatch();
+        }
+        Ready();
+        auto& target=owner==1?station:other;
+        auto& ui=ForOwner(owner);
+        target.item=target.original=45;target.runs=4;target.duration=90;
+        CHECK(Inspect(&p1,&target,owner));Draw(&p1,true,owner);
+        CHECK(text.count("rt repeat"));
+        Press(owner,couch_input::kRT|A);
+        CHECK(ui.phase==Phase::Status && !debits);
+        Press(owner,couch_input::kRT);Draw(&p1,true,owner);
+        CHECK(ui.phase==Phase::Next && ui.row==5 && ui.recipes[5].item==45 && ui.quantity==1);
+        CHECK(text.count("item 45") && text.count("a queue x1") && !debits && !menu);
+        Press(owner,A);CHECK(ui.phase==Phase::Waiting && !debits);
+        target.runs=1;Press(owner,0);Finish(target);Press(owner,0);
+        CHECK(target.item==45 && target.runs==1 && debits==4 && !menu && !Active(owner));
+    }
+    std::puts("PASS RT previews the running recipe across pages and requires A before either owner can queue one run");
+
+    Teach();Busy(other,2);
+    Press(2,couch_input::kRT);
+    CHECK(note=="no quick repeat" && panel.phase==Phase::Status && panel.recipes.empty() && !menu && !debits);
+    Press(2,A);CHECK(panel.phase==Phase::Next && !debits && panel.recipes.front().item==40);
+    std::puts("PASS a running job never authorizes an unknown quick recipe or auto-selects an unrelated item on RT");
 
     Reset();Ready();
     station.kind=502;rowSize=13;cost={7,2};labels[20]="thread";bag={{7,120}};

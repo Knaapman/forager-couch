@@ -2,7 +2,7 @@
 
 # Your first island together
 
-The first six screenshots show a Classic world in **0.7.0**. We continued the same save in **0.8.0** and [bought our second island](#from-one-skill-point-to-a-new-island). In **1.0.0** we returned to the same island to [share the berries](#one-berry-one-player). These are Steam screenshots taken while playing with two virtual Xbox controllers. Select a picture to see it full size.
+The first six screenshots show a Classic world in **0.7.0**. We continued the same save in **0.8.0** and [bought our second island](#from-one-skill-point-to-a-new-island). In **1.0.0** we returned to the same island to [share the berries](#one-berry-one-player). In **1.1.0** we [read item cards while mining](#read-while-your-partner-mines). These are Steam screenshots taken while playing with two virtual Xbox controllers. Select a picture to see it full size.
 
 ## 1　Bring a friend
 
@@ -89,5 +89,19 @@ You can both eat from the same stack at once. In the next test we repeated the f
 After mining together we saved, loaded the island and brought P2 back with **Start**. Press **D-pad Up** and use your left stick to inspect a stack. P1 has 24 of the 50 stone. P2 has 19 of the 36 iron ore. The numbers at the bottom of each pack show who owns what.
 
 [![After reloading, both players check their shares of the new resources](screenshots/reload.jpg)](screenshots/reload.jpg)
+
+## Read while your partner mines
+
+Press **D-pad Up**, highlight an item and press **Start**. Compare your shares or use **LB / RB** to browse. P1 has both pieces of Citrus. Our stone is split 24 and 26.
+
+[![P1 checks two pieces of Citrus. P2 inspects the 50 stone.](screenshots/details.jpg)](screenshots/details.jpg)
+
+P1 held **LT** to eat one piece, pressed **B** twice to close the left panel and mined a nearby rock. P2 kept reading. The stone count changed to 51 on the open card. P1 picked up the extra piece.
+
+[![P1 back on the island, and P2’s open card showing 25 and 26 stone](screenshots/mining.jpg)](screenshots/mining.jpg)
+
+We disconnected pad 2 with the card open, rejoined with **Start**, then saved and reloaded the island. After opening both cards again, we still had one piece of Citrus and 51 stone.
+
+[![After reloading, both players see the same saved quantities and shares](screenshots/restored.jpg)](screenshots/restored.jpg)
 
 **Taking a break?** On controller 2 hold **View** and press **Start** to leave. Press **Start** to rejoin. Save and exit through Forager as usual.

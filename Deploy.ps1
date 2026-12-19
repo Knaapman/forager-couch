@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 
 function Get-CouchHashes {
     @{
-        Previous = 'AA680B4B191C612069E070DD9208791525BF1E0033FDB6B862FB2484E3103ACB'
+        Previous = '48BBCFD98DFF0EE89AF87CC3A44338A92EC05AF30E24439BA7233287C7ACD340'
         Exe = 'AD2B90F164320F646C340B0BE60AF966851DFDC74DCE366580F3DCD531853AE6'
         Data = '0F5CCBFBBD80DD7EB5F1C4FDE676C4C1F8F1DC77E24BCCE9086D8EC2B38144E8'
     }
@@ -59,7 +59,7 @@ function Get-CouchExisting([string]$Path) {
 }
 function Get-CouchRelease([string]$Package) {
     if(!(Test-Path -LiteralPath $Package -PathType Leaf)) {
-        throw 'Compiled mod missing. Download Forager-Couch-1.0.0.zip from Releases and extract the whole ZIP before running Install.cmd. The automatic source archive requires a local build.'
+        throw 'Compiled mod missing. Download Forager-Couch-1.1.0.zip from Releases and extract the whole ZIP before running Install.cmd. The automatic source archive requires a local build.'
     }
     if(!(Test-Path -LiteralPath "$Package.sha256" -PathType Leaf)) {
         throw 'Package checksum missing. Extract the complete release ZIP again.'
@@ -131,7 +131,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     $game = $found.Path
     $file = Join-Path $game 'version.dll'
     $package = Join-Path $Root 'native\build\version.dll'
-    $backup = Join-Path $Root 'Forager-Couch-0.8.0.rollback'
+    $backup = Join-Path $Root 'Forager-Couch-1.0.0.rollback'
     $receipt = Join-Path $Root 'installed.sha256'
     $old = Get-CouchExisting $file
     $removing = $Action -eq 'Uninstall'
@@ -150,7 +150,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     }
     $release = Get-CouchRelease $package
     if($Action -eq 'Install' -and $release -eq $hashes.Previous) {
-        throw 'The packaged DLL is still 0.8.0. Extract Forager-Couch-1.0.0.zip into a fresh folder.'
+        throw 'The packaged DLL is still 1.0.0. Extract Forager-Couch-1.1.0.zip into a fresh folder.'
     }
     # A receipt is useful bookkeeping, never authority to replace another mod.
     if($old -and $old -notin @($release,$hashes.Previous)) {
@@ -168,7 +168,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
         $desired = $hashes.Previous
         $source = $backup
         if($old -ne $desired -and (Get-CouchExisting $backup) -ne $desired) {
-            throw 'A verified 0.8.0 backup was not found. Run Rollback.cmd from the folder used to upgrade.'
+            throw 'A verified 1.0.0 backup was not found. Run Rollback.cmd from the folder used to upgrade.'
         }
     } elseif($old -eq $hashes.Previous -and $old -ne $desired) {
         if(!(Test-Path -LiteralPath $backup)) {
@@ -208,12 +208,12 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
         Clear-CouchTemporary $record $receiptAfter
     }
     if($removing) { Write-Host 'Local co-op removed. Saves and backups preserved.' }
-    elseif($Action -eq 'Rollback') { Write-Host 'Forager Couch 0.8.0 restored. Start Forager in Steam.' }
+    elseif($Action -eq 'Rollback') { Write-Host 'Forager Couch 1.0.0 restored. Start Forager in Steam.' }
     elseif($old -eq $desired) { Write-Host 'This release is already installed.' }
     else {
-        Write-Host "Installed Forager Couch 1.0.0 in $game."
+        Write-Host "Installed Forager Couch 1.1.0 in $game."
         Write-Host 'Launch Forager in Steam and choose Controller. Press Start on pad 2 once P1 can walk in a Classic world.'
-        if($old) { Write-Host 'To return to 0.8.0, keep this folder and use Rollback.cmd.' }
+        if($old) { Write-Host 'To return to 1.0.0, keep this folder and use Rollback.cmd.' }
     }
 }
 

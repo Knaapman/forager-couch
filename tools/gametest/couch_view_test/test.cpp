@@ -278,6 +278,18 @@ int main() {
     using namespace sim;
     using namespace coop;
     using namespace coop::couch;
+    for(double s:{.75,1.,1.1,1.45}) {
+        gui::Rect top{0,0,1280*s,360*s},bottom{0,360*s,1280*s,720*s};
+        auto above=compass::Project(bottom,.5,-.4,s,2);
+        auto below=compass::Project(top,.5,1.5,s,1);
+        CHECK(above.edge && above.dy<0 && above.y>=bottom.y1+30*s && above.y<bottom.y1+53*s);
+        CHECK(below.edge && below.dy>0 && below.y>top.y2-53*s && below.y<=top.y2-30*s);
+        compass::ClearPlayer(above,bottom,640*s,431*s,s);
+        CHECK(std::abs(above.x-640*s)>65*s && above.y>=bottom.y1+30*s);
+        auto distant=compass::Project(top,.85,-2,s,1);
+        CHECK(distant.edge && distant.y>=90*s);
+    }
+    puts("PASS horizontal split arrows stay by the divider, clear both actors and leave room for XP");
     cameras[0].visible=true;
     original=originalGui=[](yyc::CInstance*,yyc::CInstance*){};
     auto frame=[](){

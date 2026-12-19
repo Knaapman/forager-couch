@@ -405,6 +405,16 @@ void Draw(yyc::CInstance* world,int view) {
     vitals::Draw(w,h,view==3 && !couch_items::BagOpen(2),partner.hp,partner.hpMax,partner.energy,
                  partner.energyMax,c.hud,Color(c.color1),Color(c.color2),couch::P1Down());
     const bool left=couch_items::BagOpen(1), right=couch_items::BagOpen(2);
+    // P1 can always see the toolbar. Mirror P2's own held item next to
+    // their stamina meter using the installed item's sprite.
+    if(c.hud && partner.hp>0 && partner.tool>0 && !right && w>=640 && h>=360) {
+        const double unit=(std::min)({1.,w/960.,h/540.});
+        const double top=view==3?std::floor(h/2):0.;
+        const double center=w-107*unit;
+        gui::Fill({center-18*unit,top+44*unit,center+18*unit,top+80*unit},navy,.94);
+        gui::Fill({center-18*unit,top+78*unit,center+18*unit,top+81*unit},Color(c.color2));
+        couch_items::DrawIcon(world,partner.tool,center,top+61*unit,30*unit);
+    }
     if(c.hud && !couch::P1Down() && partner.hp>0 && !(view==3 && left) &&
        yyc::GetBuiltinReal(world,yyc::va::YYVar_room)==yyc::kRoomGame) {
         yyc::RValue points{};

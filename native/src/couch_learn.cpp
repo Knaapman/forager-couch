@@ -186,6 +186,42 @@ bool Clean(CInstance* first,const std::vector<int>& players) {
     DropAvatar(first,players);
     return Instances(first,obj::player)==players && Instances(first,node).empty() && Instances(first,grid).empty();
 }
+// The ordinary tree returns through ApplyPatches, which creates one
+// companion for the world. The private tree has no room reload. Match
+// upstream skills.cpp here, once, only after a verified Pet purchase.
+constexpr int kPetSkill=35,kPet=79,kPetType=0x6E8;
+bool PetDataAvailable() {
+    const auto* value=GlobalVar(kPetType);
+    if(!value || !IsNumber(*value)) return false;
+    const double type=ToReal(*value);
+    return type>=0 && type<=5 && type==std::floor(type);
+}
+void WelcomePet(CInstance* first,int host) {
+    if(FindInstance(host)!=first || IsDeactivated(first) ||
+       GetBuiltinReal(first,va::YYVar_room)!=kRoomGame || !Main(first) ||
+       CallReal(first,"instance_exists",{transition}) ||
+       CallReal(first,"instance_exists",{kPet}) || !PetDataAvailable()) return;
+    const double x=GetBuiltinReal(first,va::YYVar_x),y=GetBuiltinReal(first,va::YYVar_y);
+    const double depth=GetBuiltinReal(first,va::YYVar_depth);
+    if(!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(depth)) return;
+    if(ToReal(*GlobalVar(kPetType))==0) {
+        const double type=CallReal(first,"irandom_range",{1,5});
+        if(!(type>=1 && type<=5 && type==std::floor(type)) || !PetDataAvailable()) return;
+        *GlobalVar(kPetType)=Real(type);
+    }
+    const double created=CallReal(first,"instance_create_depth",{x,y,depth,kPet});
+    if(!(created>0 && created<2147483647 && created==std::floor(created))) return;
+    auto* pet=FindInstance(int(created));
+    if(pet && GetBuiltinReal(pet,va::YYVar_object_index)==kPet && FindInstance(host)==first) {
+        Set(int(created),slot::owner,host);
+        Log("skill: team pet %d owner %d",int(created),host);
+    }
+}
+void WelcomeOnHost(CInstance* first,int host) {
+    const auto acting=puppet::PauseActing();
+    __try { WelcomePet(first,host); }
+    __finally { puppet::ResumeActing(acting); }
+}
 bool Commit(CInstance* first,int host,int skill,const Tree& before,const std::vector<int>& players) {
     const auto acting=puppet::PauseActing();
     bool clean=false;
@@ -209,8 +245,7 @@ bool Install() {
                          reinterpret_cast<void**>(&gear))==MH_OK;
 }
 bool Purchase(CInstance* first,int skill,int owner) {
-    // Pet creation relies on Forager's room reload. Use Gear > Skills.
-    if(!first || !couch::Active() || (owner!=1 && owner!=2) || skill<0 || skill>=64 || skill==35 ||
+    if(!first || !couch::Active() || (owner!=1 && owner!=2) || skill<0 || skill>=64 ||
        creating || suspended || couch_place::skillChoice || !load || !gear ||
        GetBuiltinReal(first,va::YYVar_room)!=kRoomGame ||
        GetBuiltinReal(first,va::YYVar_object_index)!=obj::player ||
@@ -218,6 +253,7 @@ bool Purchase(CInstance* first,int skill,int owner) {
        CallReal(first,"instance_exists",{node}) || !Main(first)) return false;
     const Tree before=Read(first);
     if(!before.valid || before.points<1 || before.states[skill]!=1) return false;
+    if(skill==kPetSkill && !PetDataAvailable()) return false;
     const auto host=int(GetBuiltinReal(first,va::YYVar_id));
     const auto players=Instances(first,obj::player);
     if(std::find(players.begin(),players.end(),host)==players.end()) return false;
@@ -228,6 +264,7 @@ bool Purchase(CInstance* first,int skill,int owner) {
         after.states[skill]==2 && Revealed(before,after,skill);
     const bool unchanged=after.valid && after.points==before.points && after.states==before.states;
     suspended=!clean || (!success && !unchanged);
+    if(success && skill==kPetSkill) WelcomeOnHost(first,host);
     Log("couch: P%d team skill %d points %d -> %d learned %d clean %d suspended %d",owner,skill,before.points,after.points,int(success),int(clean),int(suspended));
     return success;
 }

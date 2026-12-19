@@ -29,6 +29,13 @@ struct TransferHold {
     int item=-1;
     unsigned ticks=0;
 };
+struct Detail {
+    int item=-1,total=0,second=0,flash=0;
+    bool food=false,split=false;
+    MealEffect effect;
+    std::string message;
+    std::vector<std::string> lines;
+};
 struct Pack {
     bool open=false;
     int selected=0, axis=0, hold=0;
@@ -36,6 +43,7 @@ struct Pack {
     int tips=0; // 1..4 controller help pages
     int filter=0; // 0 all, 1 mine, 2 partner
     TransferHold repeat;
+    Detail detail;
 };
 Pack packs[2];
 struct SidePack {
@@ -225,15 +233,15 @@ bool Learned(CInstance* first,int skill) {
 }
 static bool ReadMeal(CInstance* first,int item,MealEffect* effect,bool fairy=false) {
     if(effect) *effect={};
-    if(!first || item<1 || item>83) return false;
-    // Explicit supplies only. Bottled milk, bottled fairies, rare finds,
-    // buffs and reusable containers need their own native side effects.
+    if(!first || item<1 || (item>83 && item!=88)) return false;
+    // The healing potion and four rare foods have direct restoration
+    // fields. Never treat a timed buff or automatic fairy as a meal.
     const bool mineral=(item>=1 && item<=4) || item==16 || (item>=31 && item<=34);
     if(fairy) {
         if(item!=63) return false;
     } else if(mineral) {
         if(!Learned(first,kCalciverous)) return false;
-    } else if(!((item>=54 && item<=77 && item!=61 && item!=63) || item>=82)) return false;
+    } else if(!((item>=54 && item<=83 && item!=61 && item!=63) || item==88)) return false;
     const auto data=CallReal(first,"instance_find",{2,0});
     if(!(data>0 && data<2147483647 && std::floor(data)==data)) return false;
     RValue items{};
@@ -253,7 +261,8 @@ static bool ReadMeal(CInstance* first,int item,MealEffect* effect,bool fairy=fal
          (meal.hearts>0 || meal.energy>0))) return false;
     if(effect) {
         meal.mineral=mineral;
-        if(!fairy && Learned(first,kGluttony)) {
+        meal.rare=item>=78 && item<=81;
+        if(!fairy && item!=88 && Learned(first,kGluttony)) {
             meal.energy+=meal.energy*20./100.;
             meal.xp=int(std::ceil(meal.energy/3.));
         }
@@ -466,8 +475,99 @@ void CloseBag(int owner) {
     panels[owner-1]={};
     if(!BagOpen(1) && !BagOpen(2)) metadata.clear();
 }
+namespace {
+// Read the installed localization once, never copy game text into the mod.
+std::string LocalText() {
+    wchar_t exe[4096]{};
+    const DWORD n=GetModuleFileNameW(nullptr,exe,4096);
+    if(!n || n>=4096) return {};
+    const auto path=std::filesystem::path(exe).parent_path()/L"local"/L"english.json";
+    std::ifstream input(path,std::ios::binary|std::ios::ate);
+    const std::streamoff size=input.tellg();
+    if(size<1 || size>1024*1024) return {};
+    std::string bytes(size_t(size),'\0');
+    input.seekg(0);
+    if(!input.read(bytes.data(),std::streamsize(size))) return {};
+    return bytes;
+}
+std::vector<std::string> ItemLines(const std::string& data,int id) {
+    auto desc=couch_skills::Field(data,"itemDescription"+std::to_string(id));
+    for(auto& c:desc) if(c=='*' || c=='#') c=' ';
+    std::vector<std::string> lines;
+    for(size_t start=0;start<desc.size();) {
+        start=desc.find_first_not_of(' ',start);
+        if(start==std::string::npos) break;
+        if(lines.size()==4) {lines.back()="more in items";break;}
+        size_t end=desc.size();
+        if(desc.size()-start>30) {
+            end=desc.rfind(' ',start+30);
+            if(end==std::string::npos || end<=start) end=start+30;
+        }
+        lines.push_back(desc.substr(start,end-start));
+        start=end;
+    }
+    return lines;
+}
+void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pad) {
+    auto& d=pack.detail;
+    const bool opening=d.item<0;
+    const unsigned press=pad.pressed;
+    const int n=int(pack.totals.size());
+    pack.repeat={};
+    pack.hold=pack.axis=0;
+    if(!opening && (press==XINPUT_GAMEPAD_LEFT_SHOULDER || press==XINPUT_GAMEPAD_RIGHT_SHOULDER))
+        pack.selected=(pack.selected+n+(press==XINPUT_GAMEPAD_LEFT_SHOULDER?-1:1))%n;
+    auto it=std::next(pack.totals.begin(),pack.selected);
+    const int item=it->first,total=it->second,second=Amount(home::Data().items,item);
+    const bool split=home::Config().bags!=0;
+    const bool browsing=d.item!=item;
+    if(browsing) {
+        d={};
+        d.item=item;
+        static const auto data=LocalText();
+        d.lines=ItemLines(data,item);
+    }
+    if(d.flash) --d.flash;
+    MealEffect effect;
+    const bool food=Food(first,item,&effect);
+    if(!browsing && pad.connected && press==couch_input::kLT && pad.down==couch_input::kLT) {
+        // Inspecting a mineral must never bypass the two-step Supplies
+        // confirmation. A changed share also invalidates an old preview.
+        const auto mine=[owner](int count,int guest){return owner==1?count-guest:guest;};
+        const bool partnerAte=d.total-total==1 && (!split ||
+            (mine(total,second)>0 && mine(total,second)==mine(d.total,d.second)));
+        d.flash=75;
+        if(d.split!=split || (!partnerAte && (d.total!=total || d.second!=second)) ||
+           food!=d.food || effect.energy!=d.effect.energy || effect.hearts!=d.effect.hearts ||
+           effect.xp!=d.effect.xp || effect.mineral!=d.effect.mineral) d.message="stock changed";
+        else if(!food) d.message="not a meal";
+        else if(effect.mineral) d.message="use supplies for minerals";
+        else if(effect.rare) d.message="use supplies for rare food";
+        else {
+            d.message=SupplyAction(first,owner,item,total,second,couch_input::kLT);
+            if(d.message=="ate food" || d.message=="healed") {
+                const int guest=Amount(home::Data().items,item);
+                const bool showP2=(owner==2)==(pack.filter==1);
+                if(total==1 || (pack.filter && !(showP2?guest:total-1-guest))) {
+                    pack.totals.erase(it);
+                    pack.selected=(std::min)(pack.selected,(std::max)(0,n-2));
+                    home::Notify(d.message,owner);
+                    d={};
+                    return;
+                }
+                --it->second;
+            }
+        }
+    }
+    d.total=it->second;
+    d.second=Amount(home::Data().items,item);
+    d.split=split;
+    d.effect=effect;
+    d.food=food;
+}
+}
 bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int owner) {
-    auto& [open,selected,bagAxis,bagHold,totals,tips,filter,repeat]=PackFor(owner);
+    auto& [open,selected,bagAxis,bagHold,totals,tips,filter,repeat,detail]=PackFor(owner);
     const auto pressed = pad.pressed;
     constexpr unsigned horizontal=XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT;
     if(pressed || (pad.down&horizontal)!=repeat.direction || tips) repeat={};
@@ -477,6 +577,10 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
         return false;
     }
     auto& tools=panels[owner-1];
+    if(detail.item>=0 && (pressed & (XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_START))) {
+        detail={};bagAxis=bagHold=0;repeat={};
+        return true;
+    }
     const bool child=tools.quests.open || tools.supplies.open || tools.skills.open;
     if(tools.open && !child && (pressed & (XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_LEFT_THUMB))) {
         tools={};
@@ -498,7 +602,7 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
     }
     // Reconcile against the entire inventory before hiding any rows.
     Clamp(totals);
-    const bool showTools=!opening && (tools.open || (pressed & XINPUT_GAMEPAD_LEFT_THUMB));
+    const bool showTools=!opening && detail.item<0 && (tools.open || (pressed & XINPUT_GAMEPAD_LEFT_THUMB));
     if(showTools) {
         tips=false;
         auto input=pad;
@@ -512,7 +616,8 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
         } else bagAxis=bagHold=0;
         couch_loadout::Update(tools,first,owner,input,totals);
     }
-    const bool changeFilter=!opening && !tips && !showTools && home::Config().bags &&
+    const bool changeFilter=!opening && !tips && !showTools && detail.item<0 &&
+        !(pressed & XINPUT_GAMEPAD_START) && home::Config().bags &&
         (pressed & couch_input::kLT);
     if (!home::Config().bags) filter=0;
     if (changeFilter) filter=(filter+1)%3;
@@ -537,19 +642,24 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
         Log("couch: P%d bag opened, %zu stacks",owner,totals.size());
         return true;
     }
-    const bool toggleTips=!showTools && (pressed & XINPUT_GAMEPAD_RIGHT_THUMB)!=0;
+    const bool toggleTips=!showTools && detail.item<0 && (pressed & XINPUT_GAMEPAD_RIGHT_THUMB)!=0;
     if (toggleTips) { tips=tips?0:1;bagAxis=bagHold=0; }
     else if(tips && (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER)) tips=tips%4+1;
     else if(tips && (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER)) tips=(tips+2)%4+1;
     const int n = int(totals.size());
-    if (!n) { selected=0; repeat={}; return true; }
+    if (!n) { selected=0; repeat={}; detail={}; return true; }
     if (focused>=0) {
         const auto old=totals.find(focused);
-        if (old==totals.end()) { selected=(std::min)(selected,n-1); repeat={}; return true; }
+        if (old==totals.end()) { selected=(std::min)(selected,n-1); repeat={}; detail={}; return true; }
         selected=int(std::distance(totals.begin(),old));
     }
     // Never transfer a newly appearing first row on an empty-panel press.
     if (showTools || tips || toggleTips || focused<0) return true;
+    if(detail.item>=0 || pressed==XINPUT_GAMEPAD_START) {
+        DetailStep(first,owner,PackFor(owner),pad);
+        return true;
+    }
+    if(pressed & XINPUT_GAMEPAD_START) return true;
     // Left stick navigates the actual grid. The D-pad keeps the
     // one-button transfer shortcuts and sequential list traversal.
     int axis=0;
@@ -759,7 +869,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     if (couch_place::Active(owner)) { couch_place::Draw(owner,bottom); return; }
     if (couch_build::Active(owner)) { couch_build::Draw(world,owner,bottom); return; }
     if (couch_craft::Active(owner)) { couch_craft::Draw(world,bottom,owner); return; }
-    const auto& [open,selected,axis,hold,totals,tips,filter,repeat]=PackFor(owner);
+    const auto& [open,selected,axis,hold,totals,tips,filter,repeat,detail]=PackFor(owner);
     if (!open) return;
     const bool bags = home::Config().bags!=0;
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
@@ -776,6 +886,44 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     gui::Box9(1266,5,{x,y,x+428*s,y+414*s},8,1.5*s);
     if(panels[owner-1].open) {
         couch_loadout::Draw(panels[owner-1],world,owner,x,y,s,aqua,bar,text);
+        return;
+    }
+    if(detail.item>=0) {
+        const auto& d=detail;
+        const int slate=gui::Rgb(46,66,92);
+        text(18,27,owner==1?"p1 details":"p2 details",.95,aqua);
+        text(408,27,"b pack",.76,white,gui::kAlignRight);
+        bar(49,2,slate);
+        DrawIcon(world,d.item,x+56*s,y+99*s,64*s);
+        const auto name=Label(world,d.item);
+        text(106,85,name,(std::min)(1.,18./(std::max)(size_t(1),name.size())),white);
+        text(106,117,"total "+std::to_string(d.total),.77,gold);
+        if(d.lines.empty()) text(18,174,"y for full items menu",.74,white);
+        for(size_t i=0;i<d.lines.size();++i)
+            text(18,158+25*i,d.lines[i],.74,white);
+        bar(255,2,slate);
+        if(d.split) {
+            text(18,277,"p1 "+std::to_string(d.total-d.second),.8,home::Color(home::Config().color1));
+            text(408,277,"p2 "+std::to_string(d.second),.8,home::Color(home::Config().color2),gui::kAlignRight);
+        } else text(18,277,"one shared bag",.79,white);
+        if(d.food) {
+            auto number=[](double n) {
+                int t=int(n*10+.5);
+                return std::to_string(t/10)+(t%10?"."+std::to_string(t%10):"");
+            };
+            std::string info;
+            if(d.effect.hearts>0) info="hp +"+number(d.effect.hearts)+"  ";
+            if(d.effect.energy>0) info+="energy +"+number(d.effect.energy);
+            if(d.effect.xp>0) info+="  xp";
+            text(18,310,info,.74,white);
+        }
+        bar(333,2,slate);
+        const bool mine=!d.split || (owner==1?d.total>d.second:d.second>0);
+        text(18,352,d.flash?d.message:!d.food?"y items   pauses both":d.effect.mineral?
+            "use supplies for minerals":d.effect.rare?"use supplies for rare food":
+            mine?(d.item==88?"lt drink one":"lt eat one"):"in partner pack",.74,aqua);
+        text(18,388,"lb rb   browse",.76,gold);
+        text(408,388,std::to_string(1+selected)+" / "+std::to_string(totals.size()),.75,white,gui::kAlignRight);
         return;
     }
     text(18,27,tips?(owner==1?"p1 help":"p2 help"):(owner==1?"p1 backpack":"p2 backpack"),.95,aqua);
@@ -852,7 +1000,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     }
     if (!n) text(214,290,filter?"no items   lt to switch":"your pack is empty",.77,white,gui::kAlignCenter);
     box(18,306,410,308,rust);
-    text(18,328,n>kPage?"lb rb   page":"item",.74,white);
+    text(18,328,n>kPage?"lb rb page   start info":n?"start info":"item",.72,white);
     if(n) {
         const int current=n>kPage?selected/kPage+1:selected+1;
         const int total=n>kPage?(n+kPage-1)/kPage:n;

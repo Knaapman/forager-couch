@@ -6,6 +6,14 @@ The synthetic world contains one resource, six enemy slots, water, a bridge and 
 
 The combat fixture supplies a synthetic item table and checks that every attack requests the weapon selected by P2. It exercises fractional damage, permanent bonuses from spirit orbs, shared attack speed, glove and boot tiers, the Quiver, Ballistics, piercing Cosmic arrows, Renewal and Vampyr Wings. A separate stub checks that all five shovels route to one ground action in the overworld and suppress melee damage. The synthetic numbers let the tests distinguish individual tools. Actual damage comes from the installed game at runtime.
 
+## P2 elemental rods
+
+The actor fixture covers all six supported rods using synthetic targets, a chest, doors and electrical puzzle pieces. It checks unlocks, upgrades, a missing status field, Magic Scepter recovery, held-trigger timing, right-stick aim, energy use, walls, menus and the three-ray spread. These tests do not confirm a live puzzle solution or the behavior of an entire dungeon.
+
+Use **LB / RB** to select a rod, aim with the **right stick** and hold **X** or **RT**. Rods use P2's own energy in the overworld and dungeons. Thunder and Storm consume 0.5 energy with a minimum 24-step wait. Ice, Blizzard, Fire and Meteor consume 0.75 energy with a minimum 36-step wait. The equipped Magic Scepter removes that extra delay. An upgraded rod casts three rays. Ballistics and arrows only apply to bows.
+
+P2 casts follow the mod's line trace and use the game's damage event. Elemental effects depend on existing timers in the target. Thunder can energize supported receptors, Fire targets frozen objects and Ice can freeze a small chest. The game decides when to solve a puzzle or grant loot. These casts differ from native projectiles. P1 still handles summoning, fishing and other special tools.
+
 ## Live checks still needed
 
 Use only a disposable Classic world. In the overworld use **LT + X** on P2 to dodge. Hold the left stick for direction or use the aim direction when standing still. Verify the four-energy cost, the brief protection, cooldown and collisions near a bridge and dungeon doorway. Releasing LT while still holding X should never fire the bow.

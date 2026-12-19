@@ -15,6 +15,10 @@ template<> ScriptFn At<ScriptFn>(uint32_t);
 #include "couch.cpp"
 namespace sim {
 yyc::CInstance one{1,660,640,3},two{2,676,640,3},mob{3,692,640,20},rock{4,689,640,9};
+yyc::CInstance puzzle{10,0,0,0};
+int puzzleKind=0;
+double frozen=0,burning=0,charge=0,mobIce=0,mobFire=0;
+bool noStatus=false;
 yyc::CInstance extras[5]={{5,0,0,20},{6,0,0,20},{7,0,0,20},{8,0,0,20},{9,0,0,20}};
 int extraCount=0, removeOnHit=0;
 int combatState=0, skillCount=64, interruptHit=0;
@@ -59,6 +63,7 @@ RValue* GlobalVar(int key){
     v=Real(key==0x527?0:sim::slot);return &v;
 }
 CInstance* FindInstance(int id){
+    if(id==10 && puzzleKind) return &puzzle;
     if(id==one.id && replaced) return &replacement;
     if(id==one.id) return hostAlive?&one:nullptr;
     if(id>=5 && id<5+extraCount && extras[id-5].id==id)return &extras[id-5];
@@ -66,6 +71,7 @@ CInstance* FindInstance(int id){
 }
 bool IsDeactivated(const CInstance*) {return false;}
 double GetBuiltinReal(CInstance* p,uint32_t k){
+    if(k==va::YYVar_object_index && p==&puzzle)return puzzleKind;
     if(k==va::YYVar_id)return p->id;
     if(k==va::YYVar_object_index)return p==&mob || p->id>=5?23:p==&rock?80:22;
     if(k==va::YYVar_x || k==va::YYVar_bbox_left || k==va::YYVar_bbox_right)return p->x;
@@ -76,6 +82,13 @@ double GetBuiltinReal(CInstance* p,uint32_t k){
     return 0;
 }
 bool GetVar(int id,int k,RValue* r){
+    if(k==0x443 || k==0xD7 || k==0x565 || k==0x1D2){
+        if(noStatus)return false;
+        if(id==10)*r=Real(k==0x443?frozen:k==0xD7?burning:charge);
+        else if(id==3)*r=Real(k==0x443?mobIce:mobFire);
+        else return false;
+        return true;
+    }
     if(k==0x197){ CHECK(id==2 && live);*r=Real(damage);return true;}
     if(k==0x535){r->kind=kArray;return true;}
     if(k==0x897)return false;
@@ -91,6 +104,12 @@ bool GetVar(int id,int k,RValue* r){
     *r=Real(FindInstance(id)->hp);return true;
 }
 void SetVar(int id,int k,RValue* v){
+    if(k==0x443 || k==0xD7 || k==0x565 || k==0x1D2){
+        CHECK(!noStatus && (id==3 || id==10));
+        if(id==3)(k==0x443?mobIce:mobFire)=v->real;
+        else (k==0x443?frozen:k==0xD7?burning:charge)=v->real;
+        return;
+    }
     if(k==yyc::slot::hp) {CHECK(id==one.id);one.hp=v->real;}
     else if(k==0x5a7) {CHECK(id==one.id);timer=int(v->real);}
     else if(k==0x197) {CHECK(id==2 && live);damage=v->real;}
@@ -111,6 +130,9 @@ RValue ArrayElement(RValue* array,int i) {
 }
 double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     auto a=args.begin();std::string n(fn);
+    if(n=="collision_line" && puzzleKind && a[4]==puzzleKind) {
+        return a[0]<puzzle.x && a[2]>=puzzle.x && std::abs(a[3]-puzzle.y+5)<1 ? 10:kNoOne;
+    }
     if((n=="collision_line" || n=="collision_rectangle") && a[4]==276) {
         CHECK(coop::couch::IsInterior(room));
         return exitX>0 && (std::min)(a[0],a[2])<=exitX && (std::max)(a[0],a[2])>=exitX?92:kNoOne;
@@ -163,6 +185,7 @@ RValue* __cdecl Item(CInstance* first,CInstance*,RValue* r,int argc,RValue** arg
     case 284: *r=Real(9);break;
     case 304: *r=Real(10);break;
     case 287: *r=Real(8);break;
+    case 181:case 182:case 183:case 195:case 196:case 197:*r=Real(2);break;
     default: CHECK(false);
     }
     return r;
@@ -433,10 +456,10 @@ int main(){
     puts("PASS cosmic and nuclear swords cut resources, ordinary swords leave resources alone, walls block hits");
     place(mob,11,0);barrier=two.x+9;
     auto blocked=actor::Trace(&two,two.x,two.y,1,0);
-    CHECK(blocked.blocked && !blocked.enemy);
+    CHECK(blocked.blocked && !blocked.target);
     place(mob,12,0);barrier=two.x+10;
     blocked=actor::Trace(&two,two.x,two.y,1,0);
-    CHECK(blocked.blocked && !blocked.enemy);
+    CHECK(blocked.blocked && !blocked.target);
     home::Config().friendly=1;one.x=two.x+13;one.y=two.y;
     strike();CHECK(one.hp==3);
     barrier=0;
@@ -664,6 +687,51 @@ int main(){
     room=14;strike();actor::Aim(&two,31,34,1,0,true);
     CHECK(!actor::preview.updated && digs==5 && hits==lastHits && ammo==lastAmmo);
     puts("PASS five shovel tiers, wraparound, controller dig cell, one ground action per strike and no dungeon or combat fallthrough");
+    room=yyc::kRoomGame;
+    traceMode=true;barrier=0;p.energy=60;ballistics=2;ammo=0;hits=0;checks=0;
+    home::Config().friendly=0;
+    auto rod=[&](int id){gear[3]=p.tool=id;actor::Equip(&one,0);CHECK(p.tool==id);};
+    gear[0]=114;gear[1]=181;gear[2]=196;gear[3]=197;p.tool=181;actor::Equip(&one,0);
+    CHECK(p.tool==196);actor::Equip(&one,1);CHECK(p.tool==197);
+    actor::Equip(&one,1);CHECK(p.tool==114);
+    gear[1]=gear[2]=-4;rod(181);
+    gear[3]=-4;CHECK(!actor::AttackReady(&one) && p.tool==114);
+    rod(181);p.energy=.4f;CHECK(!actor::AttackReady(&one));
+    p.energy=58;room=24;CHECK(!actor::AttackReady(&one));
+    strike();CHECK(!hits);
+    room=16;menu=true;CHECK(!actor::AttackReady(&one));menu=false;
+    room=16;CHECK(actor::AttackReady(&one) && actor::AttackEnergy()==.5f && actor::Period()==24);
+    rod(182);CHECK(actor::AttackEnergy()==.75f && actor::Period()==36);
+    gear[1]=179;CHECK(actor::AttackReady(&one) && actor::Period()==14);gear[1]=-4;
+    puts("PASS rods cycle by element, revalidate ownership and honor energy, interior and Magic Scepter gates");
+    target=true;place(mob,52,0);extraCount=2;place(extras[0],52,-14);place(extras[1],52,14);
+    rod(182);actor::Aim(&two,float(two.x),float(two.y),1,0,true);
+    CHECK(actor::preview.target==3 && !mobIce && hits==0);
+    strike();CHECK(mob.hp==18 && mobIce==90 && !mobFire && hits==1);
+    rod(183);strike();CHECK(mob.hp==16 && mobFire==90 && hits==2);
+    mobIce=240;rod(182);strike();CHECK(mobIce==240 && hits==3);
+    noStatus=true;mobFire=0;rod(183);strike();CHECK(hits==4 && !mobFire);noStatus=false;
+    puts("PASS independent elemental aim, optional burn and freeze timers, longer effects preserved, no Ballistics doubling");
+    for(int id:{195,196,197}) {
+        rod(id);CHECK(actor::AttackReady(&one));hits=0;strike();actor::DrawShot();
+        CHECK(hits==3 && actor::flanks[1].frames==6 && !ammo && !checks);
+        barrier=two.x+12;strike();CHECK(hits==3);barrier=0;
+    }
+    place(mob,8,0);hits=0;strike();CHECK(hits==1);
+    puts("PASS Meteor Storm and Blizzard fire three rays, respect walls, spend no arrows and hit once per enemy");
+    extraCount=0;target=false;hits=0;place(puzzle,55,0);
+    rod(181);puzzleKind=175;strike();CHECK(charge==30 && !hits);
+    for(int kind:{193,194}) {puzzleKind=kind;charge=0;strike();CHECK(charge==1);}
+    rod(182);puzzleKind=151;strike();CHECK(frozen==90 && !hits);
+    rod(183);
+    for(int kind:{75,153,178,209}) {
+        puzzleKind=kind;burning=0;frozen=0;strike();CHECK(!burning);
+        frozen=30;barrier=two.x+45;strike();CHECK(!burning);barrier=0;
+        strike();CHECK(burning==90 && frozen==30);
+    }
+    burning=0;target=true;place(mob,24,0);strike();CHECK(!burning && hits==1);
+    puzzleKind=0;traceMode=false;ballistics=0;
+    puts("PASS rods reach the closest eligible puzzle timer without crossing walls or enemies or awarding loot");
     Reset();live=false;room=yyc::kRoomGame;slot=3;
     one={1,660,640,3};two={2,676,640,3};
     p={};home::Config()={};hearts=3;energyCap=72;
@@ -676,6 +744,10 @@ int main(){
     bag=true;step(400);CHECK(p.energy==42 && p.hp==2 && !canExchange);
     bag=false;step();CHECK(canExchange);
     puts("PASS equal base capacities, independent wounds, idle and backpack browsing cost no stamina");
+    rod(183);step(1,rt);CHECK(p.energy==41.25f && g.cooldown==36 && !checks);
+    step(35,rt);CHECK(p.energy==41.25f);step(1,rt);CHECK(p.energy==40.5f && !checks && one.hp==3);
+    gear[3]=-4;p.tool=114;p.energy=42;step(36);
+    puts("PASS held cast charges only P2 once per recovery period through the real player tick");
     hearts=5;energyCap=108;Stats(&one);
     CHECK(p.hp==4 && p.hpMax==5 && p.energy==78 && p.energyMax==108);
     hearts=HUGE_VAL;energyCap=-1;Stats(&one);CHECK(p.hp==4 && p.energy==78);

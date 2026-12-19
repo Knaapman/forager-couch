@@ -26,7 +26,7 @@ unsigned hint = 0;
 int focusId = kNoOne;
 std::string focusText;
 int interactionDelay = 0;
-enum class Interaction { Station, Talk, Treasure, Puzzle, Bell, Bookcase, Wardrobe, Museum };
+enum class Interaction { Station, Talk, Treasure, Puzzle, Bell, Bookcase, Wardrobe, Museum, Door };
 Interaction focusKind=Interaction::Station;
 struct Offer {
     int id=-1,object=-1,item=-1,amount=0,room=-1,bundle=-1;
@@ -313,7 +313,33 @@ bool DisplayBase(CInstance* actor,double hit,double x,double y,double tx,double 
     if(x==edgeX && y==edgeY) return true;
     return CallReal(actor,"collision_line",{x,y,edgeX,edgeY,271,1,1})<=0;
 }
-// No portals, frozen chests or scripted room changes here.
+// Only ordinary, two-way entrances in Steam 4.1.9. These objects and
+// objDoorBackToGame have their own Other_11 interaction, which owns the
+// fade, save and return position. Never substitute room_goto or use
+// dungeon gates, Void/space portals, boss doors or a transition object.
+const char* DoorName(int room,int object) {
+    if(room!=kRoomGame)
+        return object==kExit && (couch::IsInterior(room) || (room>=14 && room<=17))
+            ?"leave together":nullptr;
+    switch(object) {
+        case 165:return "druid tree";
+        case 171:return "museum";
+        case 185:return "wizard tower";
+        case 192:return "ancient tomb";
+        case 197:return "skull maze";
+        case 198:return "crystal cave";
+        case 203:return "fire temple";
+        default:return nullptr;
+    }
+}
+bool TravelReady(CInstance* first) {
+    // Let P1's simultaneous A and active panels take priority. Never start
+    // a second trip while objTransition or objZoneLoader is already active.
+    return !BagOpen(1) && !couch::P1Down() && home::Data().hp>0 && !dialogueWait &&
+        !(couch_input::Primary().down & XINPUT_GAMEPAD_A) &&
+        CallReal(first,"instance_exists",{287.})==0 &&
+        CallReal(first,"instance_exists",{324.})==0;
+}
 // P2 needs to be in reach and have a clear line. Aiming wins in crowded areas.
 CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
     const int room=int(GetBuiltinReal(actor,va::YYVar_room));
@@ -328,13 +354,17 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
     Interaction kind=Interaction::Station;
     std::string label;
     for(int parent : {obj::parStructure,47,150,151,152,164,180,181,182,190,191,193,200,205,207,
-                      kBookcase,kWardrobe,kBundle}) {
+                      kBookcase,kWardrobe,kBundle,165,171,185,192,197,198,203,kExit}) {
         const bool station=parent==obj::parStructure;
         const bool furnishing=parent==kBookcase || parent==kWardrobe || parent==kBundle;
-        if(inside) {
+        const char* door=DoorName(room,parent);
+        if(door) {
+            if(interactionDelay) continue;
+        } else if(parent==kExit || DoorName(kRoomGame,parent)) continue;
+        else if(inside) {
             if(!InteriorTarget(room,parent)) continue;
         } else if(furnishing || (!outside && (station || parent==47))) continue;
-        const double reach=parent==kBundle?kDisplayReach+kDisplayWave:station?38.:26.;
+        const double reach=door?(outside?46.:28.):parent==kBundle?kDisplayReach+kDisplayWave:station?38.:26.;
         auto* candidate=Nearby(actor,parent,reach,20*ax,20*ay);
         if(!candidate && mag>.25) candidate=Nearby(actor,parent,reach);
         if(!candidate) continue;
@@ -343,6 +373,20 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         if(id<=0 || object<0) continue;
         const double tx=GetBuiltinReal(candidate,va::YYVar_x);
         double ty=GetBuiltinReal(candidate,va::YYVar_y);
+        if(door) {
+            if(object!=parent || std::abs(tx-x)>20) continue;
+            if(outside) {
+                if(y<ty || !ReadFlag(candidate,0x8CA)) continue;
+                // Aim at the front step, not through the whole building.
+                ty=(std::min)(y,ty+16.);
+            } else {
+                // All seven return doors sit in the bottom parSolid wall.
+                // Trace to the walkable threshold just above its top edge.
+                // Their Create event sets 0x8CA to zero unlike entrances.
+                if(y>ty-8.) continue;
+                ty-=10.;
+            }
+        }
         if(parent==kBundle) {
             const double anchor=GetBuiltinReal(candidate,kYStart);
             if(!(std::abs(ty-anchor)<=kDisplayWave && std::hypot(tx-x,anchor-y)<=kDisplayReach)) continue;
@@ -353,7 +397,10 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         if(distance>=score) continue;
         std::string title;
         Interaction type=Interaction::Station;
-        if(station) {
+        if(door) {
+            title=door;
+            type=Interaction::Door;
+        } else if(station) {
             // A station can be replaced without moving the player.
             // Resolve its current class again before dispatching User 1.
             title=Station(candidate);
@@ -393,8 +440,8 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         const auto solid=CallReal(actor,"collision_line",{x,y-2,tx,ty,271,1,1});
         if(!std::isfinite(solid) || (solid>0 && solid!=id &&
            (type!=Interaction::Museum || !DisplayBase(actor,solid,x,y-2,tx,ty)))) continue;
-        if(!outside && CallReal(actor,"collision_line",{x,y-2,tx,ty,195,1,1})>0) continue;
-        if(inside && CallReal(actor,"collision_line",{x,y-2,tx,ty,kExit,1,1})>0) continue;
+        if(!outside && !(CallReal(actor,"collision_line",{x,y-2,tx,ty,195,1,1})<=0)) continue;
+        if(inside && !door && CallReal(actor,"collision_line",{x,y-2,tx,ty,kExit,1,1})>0) continue;
         label=title;
         kind=type;
         best=candidate;
@@ -420,7 +467,14 @@ bool ConfirmEvent(CInstance* first,CInstance* target) {
     now.x=GetBuiltinReal(target,va::YYVar_x);
     now.y=GetBuiltinReal(target,focusKind==Interaction::Museum?kYStart:va::YYVar_y);
     std::string message="a again to talk";
-    if(focusKind==Interaction::Museum) {
+    if(focusKind==Interaction::Door) {
+        if(!DoorName(now.room,now.object) || !TravelReady(first)) {
+            pendingUse={};
+            if(BagOpen(1)) home::Notify("close p1 panel to travel",2);
+            return false;
+        }
+        message=now.object==kExit?"a again   leave together":"a again   enter together";
+    } else if(focusKind==Interaction::Museum) {
         now.bundle=BundleNumber(target,false);
         if(now.room!=24 || now.bundle<0) {pendingUse={};return false;}
         message="a again   open bundle "+std::to_string(now.bundle+1);
@@ -782,7 +836,8 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
         }
         if (CInstance* structure = Focus(second,pad)) {
             const bool interior=couch::IsInterior(int(GetBuiltinReal(second,va::YYVar_room)));
-            const bool confirmation=interior || focusKind==Interaction::Treasure || focusKind==Interaction::Talk;
+            const bool confirmation=interior || focusKind==Interaction::Door ||
+                focusKind==Interaction::Treasure || focusKind==Interaction::Talk;
             if(confirmation && (pad.pressed!=XINPUT_GAMEPAD_A || (pad.down & ~unsigned(XINPUT_GAMEPAD_A)) ||
                GetBuiltinReal(first,va::YYVar_room)!=GetBuiltinReal(second,va::YYVar_room))) {
                 pendingUse={};
@@ -791,6 +846,19 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
             if(confirmation) {
                 if(!ConfirmEvent(first,structure)) return true;
             } else if (!Ready(structure)) return true;
+            if(focusKind==Interaction::Door) {
+                // Keep PlayerFind() on the saved character during SaveGame.
+                // The normal party arrival path will respawn P2 after the
+                // fade. The event may replace both actors, so return now.
+                Log("couch: P2 travel id=%d (%s)",Id(structure),focusText.c_str());
+                interrupted={};
+                focusId=kNoOne;
+                focusText.clear();
+                interactionDelay=75;
+                couch_input::GuardGuestExit();
+                PerformEvent(structure,first,kEvOther,kEvUser0+1);
+                return true;
+            }
             // P2's ordinary action stays private wherever a quick panel is
             // supported. Its Y action still opens the native recipe list.
             if(focusKind==Interaction::Station && GetBuiltinReal(first,va::YYVar_room)==kRoomGame &&

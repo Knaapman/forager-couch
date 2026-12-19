@@ -19,4 +19,3 @@ echo MSVC C++ x86 Build Tools and Windows SDK required.
 :failure
 popd
 exit /b 1
-

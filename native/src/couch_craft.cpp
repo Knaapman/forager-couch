@@ -157,7 +157,11 @@ Cost Ingredients(CInstance* first,int item,bool extended=false,bool requireField
                     const auto amount=ArrayElement(&recipe,i+1);
                     const int id=IsNumber(material)?Integer(ToReal(material)):-1;
                     const int qty=IsNumber(amount)?Integer(ToReal(amount)):-1;
-                    if (id<0 || id>=rows || id==item || qty<1 || qty>100 ||
+                    // Only three known sigil recipes exceed the normal
+                    // bound, and only on their matching bulk ingredient.
+                    const bool bulkSigil=(item==237 && id==10) || (item==238 && id==9) ||
+                                         (item==240 && id==56);
+                    if (id<0 || id>=rows || id==item || qty<1 || qty>(bulkSigil?500:100) ||
                         std::any_of(cost.begin(),cost.end(),[&](auto v){return v.first==id;})) {
                         cost.clear(); break;
                     }
@@ -202,6 +206,14 @@ const Supply supplies[]={
     {"mill",58,"cheese",{61}},
     {"mill",59,"mayo",{60}},
     {"mill",87,"animal feed",{6,10,8}},
+    {"mill",103,"tree sapling",{55}},
+    {"mill",104,"cotton seeds",{7}},
+    {"mill",105,"beet seeds",{56}},
+    {"mill",106,"wheat seeds",{36}},
+    {"mill",107,"pepper seeds",{65}},
+    {"mill",108,"pumpkin seeds",{66}},
+    {"mill",233,"berry seeds",{54}},
+    {"mill",218,"animal lure",{87,211}},
     {"cookpot",72,"sushi",{68,67}},
     {"cookpot",75,"fruit salad",{54,55,64}},
     {"cookpot",73,"soup",{61,56,66}},
@@ -213,6 +225,26 @@ const Supply supplies[]={
     {"inscription table",26,"paper",{0,6}},
     {"inscription table",44,"green pigment",{64,68,10}},
     {"inscription table",45,"purple pigment",{56,13,15}},
+    {"inscription table",97,"sage scroll",{26,44,63}},
+    {"inscription table",98,"builder scroll",{26,45,11}},
+    {"inscription table",99,"druid scroll",{26,44,18}},
+    {"inscription table",100,"wizard scroll",{26,45,17}},
+    {"inscription table",101,"miner scroll",{26,45,28}},
+    {"inscription table",102,"demon scroll",{26,45,19}},
+    {"cauldron",85,"bomb",{10,24,4}},
+    {"cauldron",88,"healing potion",{6,55,36,11}},
+    {"cauldron",89,"thunderstrike",{33,16,66,11}},
+    {"cauldron",90,"ana's delight",{32,57,6,14}},
+    {"cauldron",91,"liquid luck",{34,13,9,12}},
+    {"cauldron",92,"wisdom draught",{34,26,56,12}},
+    {"cauldron",93,"mandragora",{32,15,64,14}},
+    {"cauldron",94,"bloodfury cocktail",{31,85,65,17}},
+    {"cauldron",95,"dragon philtre",{31,18,28,17}},
+    {"cauldron",96,"greedy mixture",{33,27,13,11}},
+    {"flower press",186,"landfill",{22,8}},
+    {"sigil maker",237,"slime sigil",{42,10,211}},
+    {"sigil maker",238,"skull sigil",{214,9,211}},
+    {"sigil maker",240,"beet sigil",{215,56,211}},
     {"factory",38,"plastic",{40,35,4}},
     {"factory",41,"fiberglass",{30,38}},
     {"factory",42,"electronics",{39,210,16}},
@@ -482,10 +514,18 @@ bool Start(CInstance* first,CInstance* actor,const Candidate& target,const Recip
     RValue time=Real(Read(first,kItemGet,recipe.item,7));
     if (time.real<=0 || time.real>3600 || !InReach(first,actor,target) || !Idle(first,station) ||
         (recipe.expectedDuration && time.real!=recipe.expectedDuration)) return false;
+    // A brand new mill can have an idle crafting pair before the game
+    // creates its previous-item and duration fields. Only allow a first
+    // write for a built-in recipe. Observed recipes still require both.
+    auto metadataOk=[&](bool found,const RValue& value) {
+        if(!found || (value.kind&kKindMask)==kUndefined) return recipe.recognized;
+        return IsNumber(value) && std::isfinite(ToReal(value));
+    };
     if(recipe.expectedDuration) {
         for(int slot : {original,duration}) {
             RValue old{};
-            const bool valid=GetVar(station,slot,&old) && IsNumber(old) && std::isfinite(ToReal(old));
+            const bool found=GetVar(station,slot,&old);
+            const bool valid=metadataOk(found,old);
             Free(&old);
             if(!valid) return false;
         }
@@ -539,13 +579,15 @@ bool Start(CInstance* first,CInstance* actor,const Candidate& target,const Recip
     RValue item=Real(recipe.item), count=Real(quantity), none=Real(kNoOne), zero=Real(0), oldTime{},oldRecipe{};
     // The four original recipes already work on newly built furnaces
     // where some of these slots may be uninitialised until the first job.
-    GetVar(station,duration,&oldTime);
-    GetVar(station,original,&oldRecipe);
-    if(recipe.expectedDuration && (!IsNumber(oldTime) || !IsNumber(oldRecipe))) {
+    const bool hadTime=GetVar(station,duration,&oldTime);
+    const bool hadRecipe=GetVar(station,original,&oldRecipe);
+    if(recipe.expectedDuration && (!metadataOk(hadTime,oldTime) || !metadataOk(hadRecipe,oldRecipe))) {
         Free(&oldTime);
         Free(&oldRecipe);
         return rollback();
     }
+    if(!hadTime || (oldTime.kind&kKindMask)==kUndefined) {Free(&oldTime);oldTime=zero;}
+    if(!hadRecipe || (oldRecipe.kind&kKindMask)==kUndefined) {Free(&oldRecipe);oldRecipe=none;}
     SetVar(station,duration,&time);
     SetVar(station,original,&item);
     SetVarAt(station,kCrafting,1,&count);
@@ -773,14 +815,28 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
                 if(Tracking(ui,owner)) reminders[owner-1]={};
                 else reminders[owner-1]={ui.target,item,ui.job.label};
             } else if(taken) {
-                if(alone(XINPUT_GAMEPAD_A) || alone(XINPUT_GAMEPAD_Y))
+                if(alone(XINPUT_GAMEPAD_A) || alone(XINPUT_GAMEPAD_Y) || alone(couch_input::kRT))
                     home::Notify("partner queued a batch",owner);
             } else if(alone(XINPUT_GAMEPAD_Y)) {
                 Close(owner);
                 PerformEvent(station,first,kEvOther,kEvUser0+1);
                 return true;
-            } else if(alone(XINPUT_GAMEPAD_A)) {
+            } else if(alone(XINPUT_GAMEPAD_A) || alone(couch_input::kRT)) {
                 ListRecipes(first,ui);
+                if(alone(couch_input::kRT)) {
+                    // An active job by itself cannot teach a recipe. Jump
+                    // to the current item only if it is independently valid.
+                    // Always review one run, even for an infinite queue.
+                    auto match=std::find_if(ui.recipes.begin(),ui.recipes.end(),
+                        [item](const Recipe& r){return r.item==item;});
+                    if(match==ui.recipes.end()) {
+                        ui.recipes.clear();
+                        home::Notify("no quick repeat",owner);
+                        return false;
+                    }
+                    ui.row=int(match-ui.recipes.begin());
+                    Refresh(first,ui);
+                }
                 if(ui.recipes.empty()) home::Notify("no quick recipes",owner);
                 else ui.phase=Phase::Next;
             }
@@ -919,6 +975,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
             if(job.fraction>0) gui::Fill({x+10*s,y+273*s,x+(10+412*job.fraction)*s,y+285*s},accent);
         }
         text(18,309,taken?"partner queued a batch":"a next batch",.8,gold);
+        if(!taken) text(412,309,"rt repeat",.78,gold,gui::kAlignRight);
         text(18,344,Tracking(ui,owner)?"x stop reminder":"x alert when free",.8,accent);
         if(!taken) text(18,378,"y native action   may pause",.72,white);
         return;

@@ -7,7 +7,8 @@
 
 namespace coop::couch_tools {
 using namespace yyc;
-enum Kind { Pick, Sword, Bow, Shovel };
+enum Kind { Pick, Sword, Bow, Shovel, Thunder, Ice, Fire, KindCount };
+constexpr bool Rod(Kind kind) {return kind==Thunder || kind==Ice || kind==Fire;}
 struct Tool { int id; Kind kind; int tier; const char* name; };
 // Item numbers only classify gear actually equipped or in the vanilla toolbar.
 // https://steamcommunity.com/app/751780/discussions/0/2269195350122838652/
@@ -23,16 +24,19 @@ constexpr Tool tools[] = {
     {287, Bow, 7, "cosmic bow"}, {305, Bow, 8, "nuclear bow"},
     {120, Shovel, 1, "basic shovel"}, {187, Shovel, 2, "water shovel"},
     {188, Shovel, 3, "nomad's shovel"}, {189, Shovel, 4, "royal shovel"},
-    {190, Shovel, 5, "robotic shovel"}
+    {190, Shovel, 5, "robotic shovel"},
+    {181, Thunder, 1, "thunder rod"}, {196, Thunder, 2, "storm rod"},
+    {182, Ice, 1, "ice rod"}, {197, Ice, 2, "blizzard rod"},
+    {183, Fire, 1, "fire rod"}, {195, Fire, 2, "meteor rod"}
 };
 
 constexpr int kToolbar = 0x897, kSelected=0x89C;
 struct Owned {
-    std::array<Tool,4> best{};
+    std::array<Tool,KindCount> best{};
     std::vector<int> bar;
     int selected=-1;
     int gloves=0, boots=0;
-    bool fairy=false, quiver=false, wings=false, shield=false;
+    bool fairy=false, quiver=false, wings=false, shield=false, scepter=false;
     // Passives come from gearCurrent only. A quick-bar entry is not
     // evidence of an equipped artifact. Multiple tiers never stack.
     void Passive(double item) {
@@ -46,6 +50,7 @@ struct Owned {
         if(n==176) quiver=true;
         if(n==177) wings=true;
         if(n==178) shield=true;
+        if(n==179) scepter=true;
     }
 };
 inline int Number(int id,int slot,int fallback=-1) {

@@ -54,7 +54,7 @@ try {
     $null = [IO.Directory]::CreateDirectory($game)
     $bridge = Join-Path $sandbox 'catch_error.dll'
     $marker = Join-Path $mod 'installed.sha256'
-    $backup = Join-Path $mod 'Forager-Couch-0.8.0.rollback'
+    $backup = Join-Path $mod 'Forager-Couch-1.0.0.rollback'
     $installed = Join-Path $game 'version.dll'
     $manifest = Join-Path $other 'steamapps\appmanifest_751780.acf'
     $acf = '"appid" "751780" "installdir" "Forager" "buildid" "6160665"'
@@ -99,7 +99,7 @@ try {
     Assert-Refused Install 'checksum missing'
     Write-Fixture $dll $prior
     Write-Fixture "$dll.sha256" $legacy
-    Assert-Refused Install 'packaged DLL is still 0.8.0'
+    Assert-Refused Install 'packaged DLL is still 1.0.0'
     Assert-Fixture ((Get-CouchDigest $installed) -eq $legacy) 'incomplete package changed installed DLL'
     Assert-Fixture (!(Test-Path -LiteralPath $marker)) 'invalid package produced a receipt'
     Write-Fixture $dll $production
@@ -121,7 +121,7 @@ try {
     Assert-Installed $normal
     Write-Output 'PASS idempotent install, repaired receipt, verified rollback and repeat upgrade'
     Write-Fixture $backup 'unknown backup'
-    Assert-Refused Rollback 'verified 0.8.0 backup'
+    Assert-Refused Rollback 'verified 1.0.0 backup'
     Assert-Installed $normal
     Write-Fixture $installed $prior
     Assert-Refused Install 'unexpected backup'

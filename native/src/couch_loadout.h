@@ -159,7 +159,10 @@ void Draw(const Panel& ui,yyc::CInstance* world,int owner,double x,double y,doub
     }
     const auto white=gui::kWhite,gold=gui::Rgb(255,230,151);
     text(18,27,owner==1?"p1 tools":"p2 tools",.95,tint);
-    text(408,27,"b backpack",.76,white,gui::kAlignRight);
+    if(owner==2 && ui.rows.size()>6) {
+        const auto page=std::to_string(ui.pos/6+1)+" / "+std::to_string((ui.rows.size()+5)/6);
+        text(408,27,"lb rb  "+page+"    b backpack",.66,white,gui::kAlignRight);
+    } else text(408,27,"b backpack",.76,white,gui::kAlignRight);
     bar(48,2,gui::Rgb(46,66,92));
     text(18,69,"level "+std::to_string(ui.level),.73,white);
     if(ui.points>=0) text(408,69,"shared points "+std::to_string(ui.points),.72,gold,gui::kAlignRight);
@@ -175,7 +178,9 @@ void Draw(const Panel& ui,yyc::CInstance* world,int owner,double x,double y,doub
     }
     if(ui.rows.empty()) text(18,115,"no tools available",.8,white);
     bar(287,2,gui::Rgb(46,66,92));
-    text(18,311,ui.quiver?"quiver   unlimited":std::string(home::Config().bags?"arrow share ":"arrows ")+std::to_string(ui.arrows),.68,white);
+    if(owner==2 && !ui.rows.empty() && couch_tools::Rod(couch_tools::Kind(ui.rows[ui.pos].index)))
+        text(18,311,"aim rs   x or rt cast",.68,white);
+    else text(18,311,ui.quiver?"quiver   unlimited":std::string(home::Config().bags?"arrow share ":"arrows ")+std::to_string(ui.arrows),.68,white);
     if(owner==2) {
         auto& p=home::Data();
         text(408,311,"energy "+std::to_string(int(p.energy)),.75,tint,gui::kAlignRight);

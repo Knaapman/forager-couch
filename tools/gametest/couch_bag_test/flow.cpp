@@ -538,4 +538,93 @@ int main(){
     CHECK(!home::SettingsOpen() && home::savedPace==1 && home::Config().view==0 && home::Config().progression);
     CHECK(!SharedMenu() && !fake::menu);
     puts("PASS XP pace controller navigation, save, camera and level independence, 90 simulated TV layouts");
+
+    constexpr unsigned inspect=XINPUT_GAMEPAD_START,prevItem=XINPUT_GAMEPAD_LEFT_SHOULDER,
+        nextItem=XINPUT_GAMEPAD_RIGHT_SHOULDER;
+    Reset();home::Config()={};
+    fake::grid={};fake::grid[0]={54,5};fake::grid[1]={55,3};fake::grid[2]={31,2};
+    fake::tree[42]=2;fake::tree[45]=-1;
+    home::Data().items={{54,2},{55,1},{31,1}};
+    fake::hostHp=2;fake::hostEnergy=20;fake::debits=0;
+    home::Data().hp=1;home::Data().energy=10;
+    Frame();Frame(Up,Up);Frame();
+    CHECK(gui::Has("start info") && gui::Has("start info",true));
+    Frame(inspect,inspect);Frame();
+    CHECK(gui::Has("p1 details") && gui::Has("p2 details",true));
+    CHECK(gui::Has("use supplies for minerals") && gui::Has("use supplies for minerals",true));
+    Frame(kLT,kLT);Frame();Frame(kLT,kLT);Frame();
+    CHECK(!fake::menu && !fake::debits && fake::grid[2].amount==2);
+    Frame(nextItem,prevItem);Frame();
+    CHECK(BookmarkBag(1).item==54 && BookmarkBag(2).item==55);
+    CHECK(gui::Has("lt eat one") && gui::Has("lt eat one",true));
+    Frame(B,prevItem);Frame();
+    CHECK(gui::Has("p1 backpack") && gui::Has("p2 details",true) && BookmarkBag(2).item==54);
+    CHECK(!nativeState.Gamepad.wButtons && !fake::menu && !SharedMenu());
+    puts("PASS Start opens independent details, bumpers browse, B returns to grid and LT cannot eat gems");
+
+    Frame(inspect,0);Frame();
+    Frame(kLT,kLT);Frame(kLT,kLT);Frame();
+    CHECK(fake::debits==2 && fake::grid[0].amount==3 && home::Data().items[54]==1);
+    CHECK(fake::hostEnergy==50 && home::Data().energy==40 && !fake::menu);
+    Frame(kLT|A,kLT|nextItem);Frame();
+    CHECK(fake::debits==2 && home::Data().items[54]==1);
+    home::Data().items[54]=2;Frame(kLT,kLT);Frame();
+    CHECK(fake::debits==2 && gui::Has("stock changed") && gui::Has("stock changed",true));
+    fake::grid[0]={};Frame(kLT,kLT);Frame();
+    CHECK(fake::debits==2 && fake::grid[1].amount==3 && gui::Has("p1 backpack") && gui::Has("p2 backpack",true));
+    puts("PASS simultaneous detail meals charge one serving per player with no held repeats, stale uses or mixed actions");
+
+    const auto sample=ItemLines(R"({"itemDescription123":"room for a short note*and another line with more information"})",123);
+    CHECK(sample.size()>=2 && sample.size()<=4 && ItemLines("{}",123).empty());
+    for(auto& line:sample) CHECK(!line.empty() && line.size()<=30 && line.find('*')==std::string::npos);
+    Frame(inspect,inspect);Frame();
+    for(auto dim:{std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160}}) {
+        gui::width=dim.first;gui::height=dim.second;
+        for(int mode:{1,2,3}) {
+            Frame(0,0,0,0,mode);
+            CHECK(gui::Has("p1 details") && gui::Has("p2 details",true));
+        }
+    }
+    Frame(0,Y);for(int i=0;i<15;++i) Frame();
+    CHECK(fake::menu && SharedMenu() && !BagOpen(2) && !BagOpen(1));
+    Frame(0,B);for(int i=0;i<12;++i) Frame();
+    CHECK(!fake::menu && !SharedMenu() && BagOpen(1) && !BagOpen(2));
+    CHECK(BookmarkBag(1).item==55 && gui::Has("p1 backpack") && fake::debits==2);
+    puts("PASS detail text wrapping, 12 TV views, Y full menu and partner grid recovery without stale details");
+
+    Frame(B);Frame();
+    for(int count:{1,2}) {
+        Reset();home::Config().bags=0;
+        home::Data().items.clear();
+        fake::grid={};fake::grid[0]={54,count};fake::grid[1]={55,3};
+        fake::hostHp=2;fake::hostEnergy=20;fake::debits=0;
+        home::Data().hp=1;home::Data().energy=10;
+        gui::width=1024;gui::height=768;
+        Frame();Frame(Up,Up);Frame();Frame(inspect,inspect);Frame();
+        CHECK(gui::Has("p1 details") && gui::Has("p2 details",true));
+        for(int mode:{1,2,3}) {
+            Frame(0,0,0,0,mode);
+            for(int owner:{1,2}) {
+                bool card=false;
+                double line=-1,right=-1;
+                for(auto& row:gui::rows) {
+                    if(row.value==(owner==1?"p1 details":"p2 details")) card=true;
+                    if(!card) continue;
+                    const double width=16*row.value.size()*row.scale;
+                    const double x=row.x-(row.align==gui::kAlignRight?width:0.);
+                    CHECK(x>=(owner==1?0:512) && x+width<=(owner==1?512:1024));
+                    CHECK(line!=row.y || x>right);
+                    line=row.y;right=x+width;
+                    if(row.value=="1 / 2") break;
+                }
+                CHECK(card);
+            }
+        }
+        Frame(kLT,kLT);Frame(kLT,kLT);Frame();
+        CHECK(fake::debits==count && !fake::grid[0].amount && fake::grid[1].amount==3);
+        CHECK(fake::hostEnergy==50 && home::Data().energy==(count==1?10:40));
+        CHECK(gui::Has("p1 backpack") && gui::Has("p2 backpack",true));
+        Frame(B,B);Frame();
+    }
+    puts("PASS 4:3 detail bounds and shared servings protect the last berry and never spend the following row");
 }

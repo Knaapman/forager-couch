@@ -110,7 +110,7 @@ int main() {
     CHECK(debits==2 && natives==2 && p.energy==10 && grid[0].amount==2 && p.items.at(54)==2);
     std::puts("PASS invalid, full, stale, busy or refused meals never restore");
 
-    for(int id:{61,63,88}) {
+    for(int id:{61,63,89,96}) {
         grid[1]={id,1};p.items[id]=1;
         CHECK(!Select(id) && noticesFor==2 && !notice.empty());
         CHECK(p.items.at(id)==1 && grid[1].amount==1);
@@ -130,5 +130,9 @@ int main() {
     CHECK(Select(1) && debits==4 && p.energy==82 && mealXp==24);
     CHECK(natives==8 && hostHp==2 && hostEnergy==45);
     std::puts("PASS shared bag, Gluttony and mineral unlock reach P2");
+    grid[1]={88,2};mealHp=4;mealEnergy=230;p.hp=1;p.energy=10;
+    CHECK(Select(88) && debits==5 && grid[1].amount==1 && p.hp==3 && p.energy==100);
+    CHECK(!Select(88) && debits==5 && hostHp==2 && hostEnergy==45 && mealXp==24);
+    std::puts("PASS one healing potion restores only P2 without food XP and full health rejects a second dose");
     return 0;
 }

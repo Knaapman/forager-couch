@@ -17,11 +17,11 @@ namespace {
 using namespace yyc;
 using namespace couch_tools;
 Tool current{yyc::kNoOne, Pick, 1, "melee"};
-struct Shot { double x=0, y=0, tx=0, ty=0; int frames=0; };
+struct Shot { double x=0, y=0, tx=0, ty=0; int frames=0; Kind kind=Bow; };
 Shot shot;
 std::array<Shot,2> flanks{};
 int period=27;
-bool quiver=false, wings=false;
+bool quiver=false, wings=false, scepter=false;
 struct Arc { double x=0, y=0, ax=0, ay=0; int frames=0; };
 Arc arc;
 bool swinging = false;
@@ -190,11 +190,13 @@ bool Clear(CInstance* self,double x,double y,double tx,double ty,int except=0,bo
     const auto solid=CallReal(self,"collision_line",{x,y,tx,ty,271,1,1});
     if(solid>0 && solid!=except) return false;
     if(!barriers && GetBuiltinReal(self,va::YYVar_room)==kRoomGame) return true;
-    return CallReal(self,"collision_line",{x,y,tx,ty,195,1,1})<=0;
+    const auto wall=CallReal(self,"collision_line",{x,y,tx,ty,195,1,1});
+    return wall<=0 || wall==except;
 }
 struct SwingTarget {
     int id=0,object=0;
     double score=0, x=0, y=0;
+    bool puzzle=false;
 };
 struct SwingHits {
     std::array<SwingTarget,4> list{};
@@ -262,7 +264,7 @@ SwingHits MeleeTargets(CInstance* p2, float x, float y, float ax, float ay) {
 
 struct Impact {
     double x,y,distance;
-    int enemy;
+    int target;
     bool blocked;
 };
 struct Flight {
@@ -275,15 +277,75 @@ struct Flight {
         hits[count++]=t;
     }
 };
+// Rod casts use the same camera-independent aim vector as the bow. Only
+// touch existing, finite timers. The object's native step decides whether
+// to thaw or charge, and remains responsible for doors, loot and rewards.
+// See upstream puzzles.cpp (kKinds) and shots.cpp (kSlotFreeze).
+constexpr int kFreeze=0x443,kBurn=0xD7,kWatcher=0x565,kElectrified=0x1D2;
+bool Timer(int id,int key,double& result) {
+    RValue value{};
+    const bool ok=GetVar(id,key,&value) && IsNumber(value) &&
+        std::isfinite(ToReal(value)) && ToReal(value)>=0 && ToReal(value)<=1.e6;
+    if(ok) result=ToReal(value);
+    Free(&value);
+    return ok;
+}
+void Extend(int id,int key,double duration) {
+    double previous;
+    if(!Timer(id,key,previous) || previous>=duration) return;
+    auto value=Real(duration);
+    SetVar(id,key,&value);
+}
+void Element(const SwingTarget& hit) {
+    if(!hit.puzzle) {
+        if(current.kind==Ice) Extend(hit.id,kFreeze,90);
+        if(current.kind==Fire) Extend(hit.id,kBurn,90);
+        return;
+    }
+    if(current.kind==Thunder) {
+        if(hit.object==175) Extend(hit.id,kWatcher,30);
+        else if(hit.object==193 || hit.object==194) Extend(hit.id,kElectrified,1);
+    } else if(current.kind==Ice && hit.object==151) {
+        Extend(hit.id,kFreeze,90);
+    } else if(current.kind==Fire) {
+        double ice;
+        if(Timer(hit.id,kFreeze,ice) && ice>0) Extend(hit.id,kBurn,90);
+    }
+}
+SwingTarget PuzzleOnRay(CInstance* p2,double x,double y,double ax,double ay) {
+    SwingTarget closest;
+    closest.score=145;
+    auto consider=[&](int object) {
+        const auto raw=CallReal(p2,"collision_line",{x,y-5,x+ax*144,y+ay*144-5,double(object),0,1});
+        if(!(raw>0 && raw<2147483647 && raw==std::floor(raw))) return;
+        const int id=int(raw);
+        auto* t=FindInstance(id);
+        if(!t || IsDeactivated(t) || GetBuiltinReal(t,va::YYVar_object_index)!=object) return;
+        const double tx=GetBuiltinReal(t,va::YYVar_x),ty=GetBuiltinReal(t,va::YYVar_y);
+        const double d=(tx-x)*ax+(ty-y+5)*ay;
+        if(!(d>0 && d<closest.score && std::hypot(tx-x,ty-y)<=148)) return;
+        if(!Clear(p2,x,y-5,tx,ty-5,id,true)) return;
+        closest={id,object,d,tx,ty,true};
+    };
+    if(current.kind==Thunder) for(int object:{175,193,194}) consider(object);
+    if(current.kind==Fire) for(int object:{75,153,178,209}) consider(object);
+    if(current.kind==Ice) consider(151);
+    return closest;
+}
 // Aiming samples the same short segments as firing, without spending
 // ammunition. Never use a cached prediction to apply actual damage.
 Impact Trace(CInstance* p2,double x,double y,double ax,double ay,Flight* path=nullptr) {
+    const auto puzzle=PuzzleOnRay(p2,x,y,ax,ay);
     for(int d=4;d<=144;d+=4) {
         const double sx=x+ax*d, sy=y+ay*d-5;
         // Test the segment *before* accepting a radius hit. Otherwise a
         // thin obstacle between samples lets an arrow hit through a wall.
-        if(!Clear(p2,sx-ax*4,sy-ay*4,sx,sy,0,true))
+        if(!Clear(p2,sx-ax*4,sy-ay*4,sx,sy,puzzle.id,true))
             return {sx,sy,double(d),0,true};
+        if(puzzle.id && d>=puzzle.score) {
+            if(path) path->Add(puzzle);
+            return {puzzle.x,puzzle.y-5,puzzle.score,puzzle.id,false};
+        }
         const int id=int(CallReal(p2,"collision_circle",{sx,sy,4,obj::parEnemy,0,1}));
         auto* e=id>0?FindInstance(id):nullptr;
         if(e && !IsDeactivated(e) && Health(id)>0) {
@@ -330,7 +392,7 @@ void DrawAim() {
         }
         return;
     }
-    if (preview.target>0 || current.kind==Bow) {
+    if (preview.target>0 || current.kind==Bow || Rod(current.kind)) {
         mark(x-6,y,x-3,y); mark(x+3,y,x+6,y);
         mark(x,y-6,x,y-3); mark(x,y+3,x,y+6);
     }
@@ -343,7 +405,7 @@ void Reset() {
     shot = {};
     flanks={};
     period=27;
-    quiver=wings=false;
+    quiver=wings=scepter=false;
     arc = {};
     preview = {};
     host = 0;
@@ -358,6 +420,7 @@ void Equip(CInstance* p1, int direction) {
     period=ReadPeriod(host,owned.gloves);
     quiver=owned.quiver;
     wings=owned.wings;
+    scepter=owned.scepter;
     const auto& available=owned.best;
     int index = Pick, count = 0;
     for (auto& t : tools) if (t.id == p.tool) index = t.kind;
@@ -433,15 +496,15 @@ void Aim(CInstance* p2,float x,float y,float ax,float ay,bool aiming) {
         if(GetBuiltinReal(p2,va::YYVar_room)!=kRoomGame) return;
         preview.cx=std::floor(x/16.)*16.+8.;
         preview.cy=std::floor(y/16.)*16.+8.;
-    } else if (current.kind==Bow) {
+    } else if (current.kind==Bow || Rod(current.kind)) {
         if(refresh || std::abs(ax-preview.ax)+std::abs(ay-preview.ay)>.12f) {
             const auto hit=Trace(p2,x,y,ax,ay);
             preview.delay=6;
             preview.x=x;preview.y=y;preview.ax=ax;preview.ay=ay;
-            preview.target=hit.enemy;
+            preview.target=hit.target;
             preview.danger=hit.blocked;
-            preview.cx=hit.enemy || hit.blocked ? hit.x:x+42.*ax;
-            preview.cy=hit.enemy || hit.blocked ? hit.y:y+42.*ay-5;
+            preview.cx=hit.target || hit.blocked ? hit.x:x+42.*ax;
+            preview.cy=hit.target || hit.blocked ? hit.y:y+42.*ay-5;
             if(home::Config().friendly && host>0) {
                 if(auto* first=FindInstance(host)) {
                     const double dx=GetBuiltinReal(first,va::YYVar_x)-x,dy=GetBuiltinReal(first,va::YYVar_y)-y;
@@ -509,20 +572,58 @@ void DrawShot() {
         }
     }
     auto draw=[](const Shot& s){
-        if(s.frames>0)
+        if(s.frames<=0) return;
+        if(!Rod(s.kind)) {
             gui::Call("draw_line_width_color",{s.x,s.y,s.tx,s.ty,1,
                       gui::Rgb(255,244,170),gui::Rgb(245,165,85)});
+            return;
+        }
+        const int tint=s.kind==Thunder?gui::Rgb(255,221,69):
+                       s.kind==Ice?gui::Rgb(76,208,255):gui::Rgb(255,88,36);
+        const double dx=s.tx-s.x,dy=s.ty-s.y,length=(std::max)(1.,std::hypot(dx,dy));
+        double x=s.x,y=s.y;
+        for(int i=1;i<=6;++i) {
+            const double offset=s.kind==Thunder && i<6 ? ((i+s.frames)%2?2.:-2.) : 0.;
+            const double u=s.x+dx*i/6.-offset*dy/length,v=s.y+dy*i/6.+offset*dx/length;
+            gui::Call("draw_line_width_color",{x,y,u,v,s.frames>2?3.:1.,double(tint),double(tint)});
+            if(s.frames>2) gui::Call("draw_line_width_color",{x,y,u,v,1,gui::kWhite,gui::kWhite});
+            x=u;y=v;
+        }
     };
     draw(shot);
     for(const auto& arrow:flanks) draw(arrow);
 }
-int Period() { return current.kind==Shovel?(std::max)(20,period):period; }
+int Period() {
+    // P2 casts use a personal recovery period. The Magic Scepter removes
+    // the extra recharge time but keeps P2's normal swing cadence.
+    if(Rod(current.kind) && !scepter) return (std::max)(period,current.kind==Thunder?24:36);
+    return current.kind==Shovel?(std::max)(20,period):period;
+}
 float AttackEnergy() {
+    if(Rod(current.kind)) return current.kind==Thunder?.5f:.75f;
     // The digging action accounts for its own cost on success.
     return current.kind==Pick?.35f:current.kind==Sword?.25f:0.f;
 }
 
+static bool CastingRoom(CInstance* actor) {
+    if(!actor || IsDeactivated(actor)) return false;
+    const auto room=GetBuiltinReal(actor,va::YYVar_room);
+    return room==kRoomGame || (room>=14 && room<=21 && room==std::floor(room));
+}
 bool AttackReady(CInstance* p1) {
+    if(Rod(current.kind)) {
+        if(!CastingRoom(p1) || couch_items::NativeUI(p1) || !(home::Data().hp>0)) return false;
+        if(!std::isfinite(home::Data().energy) || !(home::Data().energy>=AttackEnergy())) {
+            if(!warning) {home::Notify("need energy to cast",2);warning=90;}
+            return false;
+        }
+        // The toolbar or equipment can change during another player's
+        // action. Recheck the unlocked tier before charging for a cast.
+        const auto owned=couch_tools::Read(p1,false);
+        if(owned.best[current.kind].id!=current.id) {Equip(p1,0);return false;}
+        scepter=owned.scepter;
+        return true;
+    }
     if(current.kind!=Bow || quiver) return true;
     if(retryAmmo) return false;
     if (!couch_items::ConsumeArrow(p1)) {
@@ -541,7 +642,11 @@ void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) 
         if(GetBuiltinReal(p2,va::YYVar_room)==kRoomGame) couch_dig::Use(p1,p2,current.id);
         return;
     }
-    const bool ranged=current.kind==Bow;
+    const bool rod=Rod(current.kind);
+    if(rod && (!CastingRoom(p1) || !CastingRoom(p2) || puppet::Instance(couch::kPeer)!=p2 ||
+              !couch::Active() || couch_items::NativeUI(p1) || home::Data().hp<=0 ||
+              current.id!=home::Data().tool)) return;
+    const bool ranged=current.kind==Bow || rod;
     const bool sword=current.kind==Sword;
     const auto perks=Skills(p1);
     const double damage=ToolDamage(p1)+perks.combat+Wrath(p1);
@@ -558,7 +663,8 @@ void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) 
         if(!target || IsDeactivated(target) || GetBuiltinReal(target,va::YYVar_object_index)!=t.object ||
             GetBuiltinReal(target,va::YYVar_x)!=t.x || GetBuiltinReal(target,va::YYVar_y)!=t.y ||
             !Clear(p2,x,y-(ranged?5:2),t.x,t.y-(ranged?5:2),t.id,ranged)) return;
-        Damage(p2,t.id,damage,perks.renewal);
+        if(rod) Element(t);
+        if(!t.puzzle) Damage(p2,t.id,damage,perks.renewal);
     };
     const bool friendly=home::Config().friendly && !couch::P1Down();
     const double dx=GetBuiltinReal(p1,va::YYVar_x)-x,dy=GetBuiltinReal(p1,va::YYVar_y)-y;
@@ -579,13 +685,13 @@ void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) 
         return;
     }
 
-    // Ballistics costs one shot. Trace the entire volley against the
-    // same world before applying any hits. A wide target can intercept
-    // multiple rays but is damaged only once per volley.
+    // Trace an entire cast or paid arrow volley against the same world
+    // before applying hits. Wide targets intercepting several rays are
+    // affected once. Ballistics upgrades bows only.
     flanks={};
     Flight lanes[3]{};
     bool teamHit=false;
-    const int count=perks.ballistics?3:1;
+    const int count=(rod ? current.tier>1 : perks.ballistics)?3:1;
     for(int i=0;i<count;++i) {
         const double angle=i==0?0:(i==1?-.2617993878:.2617993878);
         const double u=ax*std::cos(angle)-ay*std::sin(angle);
@@ -594,7 +700,7 @@ void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) 
         lane.pierce=current.id==287;
         const auto hit=Trace(p2,x,y,u,v,&lane);
         auto& arrow=i?flanks[i-1]:shot;
-        arrow={x,y-6.,hit.x,hit.y,6};
+        arrow={x,y-6.,hit.x,hit.y,6,current.kind};
         if(intercepted(u,v,hit.distance)) {
             const double along=u*dx+v*dy;
             while(lane.count && lane.hits[lane.count-1].score>=along) --lane.count;

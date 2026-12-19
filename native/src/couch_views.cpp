@@ -72,7 +72,10 @@ void Markers(double w,double h) {
                 if(std::abs((u-.5)*pw)>220*s || std::abs(t+v*ph-strip)>45*s) return;
             }
             if(pin && std::hypot(x-eye.actorX,y-eye.actorY)<19) return;
-            auto p=compass::Project(box,u,v,s);
+            auto p=compass::Project(box,u,v,s,mode==3?i+1:0);
+            if(mode!=1 && !eye.placing && p.edge)
+                compass::ClearPlayer(p,box,l+pw*(eye.actorX-eye.left)/eye.appliedWidth,
+                                     t+ph*(eye.actorY-eye.top)/eye.appliedHeight,s);
             if(eye.placing) {
                 // Clear the private "A place / B cancel" strip.
                 const double strip=h*(mode==3 ? (i?.9:.41) : .79);

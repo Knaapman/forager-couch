@@ -44,6 +44,8 @@ struct MealEffect {
     double hearts=0,energy=0;
     int xp=0;
     bool mineral=false;
+    bool rare=false;
+    bool ConfirmTwice() const { return mineral || rare; }
 };
 bool Food(yyc::CInstance* first,int item,MealEffect* effect=nullptr);
 bool TryFairy(yyc::CInstance* first);
