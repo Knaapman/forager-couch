@@ -1,10 +1,27 @@
-# Forager Couch 0.7.0
+<div align="center">
 
-**[Download the Windows playtest ZIP](https://github.com/Knaapman/forager-couch/releases/download/v0.7.0/Forager-Couch-0.7.0.zip)** · [Release notes](https://github.com/Knaapman/forager-couch/releases/tag/v0.7.0)
+# Forager Couch
+
+**One island · Two controllers · Shared progression**
+
+[**Download 0.7.0 for Windows**](https://github.com/Knaapman/forager-couch/releases/download/v0.7.0/Forager-Couch-0.7.0.zip)　·　[Photo guide](docs/PLAY.md)　·　[Controls](START.md)　·　[Release notes](https://github.com/Knaapman/forager-couch/releases/tag/v0.7.0)
+
+[![Two adventurers beside their new bridges with separate hearts and one team level](docs/screenshots/two-bridges.jpg)](docs/PLAY.md)
+
+</div>
+
+Play **Steam Forager 4.1.9** together on one Windows PC and one TV. When the first player can walk, press **Start on the second controller**. Your partner joins with your island’s skills and unlocks. Leave the second pad unjoined for solo play.
+
+| Open your own backpack | Plan two builds at once |
+| :--- | :--- |
+| [![Both inventory panels open, wood on the left and stone on the right](docs/screenshots/two-inventories.jpg)](docs/screenshots/two-inventories.jpg) | [![P1 choosing a bridge and P2 browsing the forge](docs/screenshots/building.jpg)](docs/screenshots/building.jpg) |
+| **D-pad Up** opens your side of the screen. Split a stack with **RT** or close your pack with **B**. | **D-pad Right** opens your build list. Press **A** to aim and **A** again to place. |
+
+[**See the first island in six screenshots →**](docs/PLAY.md)　·　[Check what has been tested](TESTS.md)
 
 The playtest ZIP contains Install.cmd, the compiled mod, source and checks. GitHub’s automatic source archives require a local build.
 
-A local two-player mod for **Steam Forager 4.1.9 on Windows, build 6160665**. One game instance, one screen and two XInput controllers. Launch Forager through Steam as usual. **Press Start on controller 2 once P1 can walk.** Leave the second pad unjoined for solo play.
+Requires **Steam build 6160665 on Windows** and two XInput controllers.
 
 - [TV guide to open from the extracted ZIP](Quick%20start.html) · [Full controls](START.md)
 - [Install, remove, build and package](COUCH.md) · [Test results and limits](TESTS.md)
