@@ -943,6 +943,11 @@ void Reward(int instance) {
     }
     reward={instance,guestPhysical,epoch,clear && !input && !hostA};
 }
+void GuardHostAction() {
+    // An A held over entry to a native screen must not choose the first option.
+    hostRelease|=first.down & XINPUT_GAMEPAD_A;
+    ++generation;
+}
 void GuardGuestExit() {guestInPanel=true;}
 void Personal(bool available, bool open) {
     const Pack target = !available ? Pack::Off : open ? Pack::Open : Pack::Available;
@@ -1268,6 +1273,17 @@ int main() {
         assert(native().wButtons==XINPUT_GAMEPAD_A);
         reports[0]={};Poll();
         puts("PASS rescue reads P1 A separately while native interactions and held attacks stay blocked until release");
+    }
+    {
+        reports[0].wButtons=XINPUT_GAMEPAD_A;
+        Poll();GuardHostAction();
+        assert(!native().wButtons && Primary().down==XINPUT_GAMEPAD_A);
+        Poll();assert(!native().wButtons);
+        reports[0]={};Poll();assert(Neutral(native()));
+        reports[0].wButtons=XINPUT_GAMEPAD_A;
+        Poll();assert(native().wButtons==XINPUT_GAMEPAD_A);
+        reports[0]={};Poll();
+        puts("PASS held P1 confirmation cannot select a native menu option until released and pressed again");
     }
     // Solo B and ordinary co-op attacks pass through. Both openers and the
     // quick-furnace chord must disappear before native Step consumes them.

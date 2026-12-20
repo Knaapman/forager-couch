@@ -27,6 +27,14 @@ void Dirty(); // mark partner state changed
 void SaveSettings();
 int Color(int index); // 0..5
 void Notify(const std::string& msg, int player=2);
+// A world glyph is painted before the GUI. Leave it clear of player IDs
+// for this draw only, including when Forager already drew the same target.
+struct WorldGlyph { double x=0,y=0; bool visible=false; };
+inline WorldGlyph actionGlyph;
+inline void RememberGlyph(double x,double y) { actionGlyph={x,y,true}; }
+// Draw GUI owns this flag. The following input step cannot transfer
+// inventory from a side panel which was covered by a native card.
+inline bool nativeOverlayHidden=false;
 // A shared spend is visible on the partner's half for every step of its
 // hold. The actor's own panel already shows their selection and progress.
 struct PendingDecision {

@@ -1,4 +1,4 @@
-# Forager Couch 1.3.2-dev
+# Forager Couch 1.3.3-dev
 
 **Private development build.** See [combat presets and current scope](BALANCE.md), [live checks and limits](TESTS.md) and [controls for the public 1.2.0 release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
 
@@ -12,7 +12,12 @@ The installer locates app 751780 in the configured Steam libraries. It checks bu
 
 Launch Forager normally through Steam. On the main menu, look for green **Couch Co-op Ready** in the top right. **0 mods** is normal because the counter tracks Workshop mods separately. **Couch Co-op Off** means you can turn co-op back on from the second controller’s View menu. Start a new Classic world without other mods or load your existing Classic co-op world. Once P1 can walk, press **Start** on the second pad. For solo play, leave P2 unjoined. This design uses a single game license and Steam session.
 
-## Changes to try in 1.3.2-dev
+## Changes to try in 1.3.3-dev
+
+- Open the Spirit Forge on either controller. The game calls this station `objSpiritCrystal`. Both personal menus now use the same verified object list.
+- At a shrine or slot machine, hold **A** for one second. The other player can see who initiated it. Let go of **A** to make a fresh choice on the native screen. P2 can start Giant Beet dialogue by pressing **A** twice with the prompt visible.
+- Navigation takes precedence over transferring a stack. Release the stick and check the new amounts after a simultaneous transfer.
+- Minimal HUD keeps essential prompts. Personal panels leave the other player’s land markers visible. Full-screen native dialogue and rewards hide the extra HUD and disable the side pack.
 
 - P2’s pick cursor uses Forager’s installed sprites. The game draws trees, rocks and herbs over their cursor. Other pick targets use the player draw pass. Ranged sights stay in the foreground.
 - P2 can use the native **A** action with ready chickens, sheep, magic deer and the shared pet. The game handles drops and cooldowns. Test reach and prompt positions on a real farm before relying on them.
@@ -110,7 +115,7 @@ P2 can try the tower bookcase, P1’s wardrobe, museum bundles, the archaeologis
 
 Forager owns world objects, shared stock, currency, active crafting jobs and the P1 save. The mod stores `controls.txt` and the partner record under `%LOCALAPPDATA%\ForagerCouch\Profiles`. Controls are shared on this Windows login. Changing Team XP pace creates `xp-pace.txt` in the same folder so the controls file stays readable after a rollback. The partner record stores stats, location, tool, cosmetic, personal level and item shares. It stays on this PC. Steam Cloud can sync the world separately. A rejoin tries the previous nearby walkable position or regroups by P1.
 
-**Upgrading from 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0** preserves the profile format. For releases older than 1.2.0, use their uninstaller before installing 1.3.2-dev. Among public releases, only the supported 1.2.0 DLL upgrades directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
+**Upgrading from 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0** preserves the profile format. For releases older than 1.2.0, use their uninstaller before installing 1.3.3-dev. Among public releases, only the supported 1.2.0 DLL upgrades directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
 
 The mod checks the active Steam account and the local Auto-Cloud marker when present. An unverified account suspends P2 saving. It matches records by account, slot, folder creation time and a stamp of `Data.cin`. Existing records can follow normal solo saves after a match. An old unstamped record, a different world in the same slot or changes made elsewhere can cause a new P2 profile to appear. The old copy is preserved. Identical world contents cannot be distinguished. Replacing files while Forager is running can look like a normal autosave.
 
@@ -128,7 +133,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.3.2-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.3.3-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 
@@ -139,5 +144,9 @@ Run the seventeen offline suites, recovery check and Python 3.9+ log reader test
     powershell.exe -NoProfile -File tools\gametest\offline.ps1
     powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -SelfTest
     python -B tools\balance_report\test_report.py
+    python -B tools\catalogue\test_audit.py
+    python -B tools\gametest\deploy_test\package_test.py
+
+For a read-only check of your installed game’s object IDs, event numbers and parent objects, follow the [object catalogue instructions](tools/catalogue/README.md). This separate check needs the supported Windows game files.
 
 To make a fresh ZIP after both builds, run `python tools\pack_couch.py path-to-new-package.zip`. The script checks the DLL and native source files against the build manifest, then verifies each archived file. If you change a native source file, rerun the native build before packaging. The ZIP includes the build sources, controller checker, scripts and tests. Existing archives are preserved. Lab binaries, installation receipts, screenshots and game data stay outside the package.

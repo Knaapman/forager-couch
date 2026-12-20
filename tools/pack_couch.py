@@ -6,7 +6,7 @@ import sys
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-version = 'couch-1.3.2-dev'
+version = 'couch-1.3.3-dev'
 names = set("""
 COUCH.md START.md TESTS.md Deploy.ps1 Install.cmd Uninstall.cmd Rollback.cmd LICENSE
 tools/gametest/deploy_test/run.ps1 tools/gametest/deploy_test/README.md tools/gametest/deploy_test/package_test.py
@@ -14,6 +14,7 @@ tools/gametest/couch_save_test/Recover.ps1
 native/build.ps1 native/build/version.dll native/build/version.dll.sha256 native/build/version.dll.manifest
 native/third_party/minhook/LICENSE.txt tools/pack_couch.py
 tools/gametest/offline.ps1
+tools/catalogue/README.md tools/catalogue/audit.py tools/catalogue/test_audit.py tools/catalogue/routes.csv
 BALANCE.md BUFFS.md MEASURE.md SPAWNING.md
 tools/balance_report/report.py tools/balance_report/test_report.py
 tools/GamepadCheck/ControllerCheck.cs tools/GamepadCheck/ControllerCheck.exe
@@ -125,4 +126,4 @@ def pack(output):
     print('ZIP SHA256',sha256(output.read_bytes()))
 
 if __name__ == '__main__':
-    pack(Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-1.3.2-dev.zip')
+    pack(Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-1.3.3-dev.zip')

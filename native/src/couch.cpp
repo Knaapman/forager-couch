@@ -217,12 +217,12 @@ void Move(CInstance* p2, const couch_input::Pad& pad, const Limits& view) {
     if (aim > 0.18f) {
         g.aimX = pad.rx / aim;
         g.aimY = pad.ry / aim;
-    } else if (len > 0.08f) {
+    } else if (len > couch_input::kMoveThreshold) {
         g.aimX = pad.x / len;
         g.aimY = pad.y / len;
     }
     if (std::abs(g.aimX) > 0.1f) g.facing = g.aimX < 0 ? -1.f : 1.f;
-    if (len <= 0.08f) {
+    if (len <= couch_input::kMoveThreshold) {
         g.stride = 0;
         return;
     }
@@ -1072,7 +1072,7 @@ void Tick(CInstance* p1) {
         if(const auto cost=actor::AttackEnergy();cost>0) Spend(cost);
     }
     Pose(p1,py);
-    actor::Aim(p2,g.x,g.y,g.aimX,g.aimY,p.hp>0 && !dodging && !g.rescue.progress && home::Config().hud,
+    actor::Aim(p2,g.x,g.y,g.aimX,g.aimY,p.hp>0 && !dodging && !g.rescue.progress,
                std::hypot(pad.rx,pad.ry)>.22f || action);
     if (attack) actor::Strike(p1,p2,g.x,g.y,g.aimX,g.aimY);
 #ifdef COUCH_INPUT_TEST

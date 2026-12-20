@@ -4,6 +4,7 @@
 #include "couch.h"
 #include "couch_party.h"
 #include "couch_items.h"
+#include "couch_place.h"
 #include "couch_build.h"
 #include "couch_craft.h"
 #include "gui.h"
@@ -175,7 +176,9 @@ void SettingsPanel(double w,double h,double left=0,double top=0) {
     text(640,37,ui.help?"y settings":"y controls    x test",colors[1],.84,gui::kAlignRight);
     if(ui.help){
         const char* keys[]={"start","sticks","x or rt","lb or rb","a","lt and a","b or lt and x","up or down","y","l3 or r3","lt and b","view and start"};
-        const char* docs[]={"join","move and aim","swing or shoot","change tool","use or hold to revive","quick crafting","run or dodge","pack or eat","pack then hold y for menu","take control or camera","regroup or hold for help","leave"};
+        const char* docs[]={"join","move and aim","swing or shoot","change tool",
+            Config().dutch?"actie of 1.5s voor hulp":"use or hold 1.5s to revive",
+            "quick crafting","run or dodge","pack or eat","pack then hold y for menu","take control or camera","regroup or hold for help","leave"};
         for(int i=0;i<12;i++){
             text(24,97+i*30,keys[i],white,.84);
             text(640,97+i*30,docs[i],colors[1],.84,gui::kAlignRight);
@@ -212,6 +215,26 @@ void Label(double x,double y,std::string msg,int color,double s,int a){
     const double l=x-(a==gui::kAlignLeft?0:a==gui::kAlignRight?width:width/2);
     gui::Fill({l,y-15*s,l+width,y+15*s},navy,.91);
     gui::Text(l+width/2,y,msg,.86*s,color,gui::kAlignCenter);
+}
+// Shared by play and the settings overlay. A personal panel may yield its
+// feedback lane to an active team decision, never to a passive pickup.
+void Feedback(int i,double w,double h,bool stacked,bool panel,bool placing,double s,ULONGLONG now) {
+    if(couch::P1Down() || Data().hp<=0) return;
+    const auto& c=Config();
+    const auto& warning=decisions[1-i];
+    if(warning.held && couch_items::BagOpen(2-i) && gui::ContextHintsAllowed()){
+        const auto lane=vitals::Feedback(w,h,stacked,i+1,panel,true);
+        vitals::DecisionMeter(lane,Translate(warning.action),2-i,warning.held,warning.limit,
+                              Color(i?c.color1:c.color2),s);
+        return;
+    }
+    const auto& note=ui.toast[i];
+    if(note.end<=now || note.text.empty() || !gui::ContextHintsAllowed()) return;
+    if((panel || placing) && note.text.front()=='+') return;
+    // The usual lower lane is occupied by A place / B cancel.
+    const auto lane=vitals::Feedback(w,h,stacked,i+1,panel,placing);
+    const double scale=(std::min)(s,lane.width/(Translate(note.text).size()*16+28));
+    Label(lane.x,lane.y,note.text,note.important?colors[4]:Color(i?c.color2:c.color1),scale,gui::kAlignCenter);
 }
 std::string Direction(double dx,double dy){
     if(std::hypot(dx,dy)<52) return "";
@@ -294,7 +317,11 @@ void Notify(const std::string& msg,int player){
 }
 bool SettingsOpen(){return ui.open;}
 bool Testing(){return ui.open && ui.testing;}
-void ResetPanel(){couch_input::Inspect(false);ui={};CancelDecision(1);CancelDecision(2);}
+void ResetPanel(){
+    couch_input::Inspect(false);
+    ui={};actionGlyph={};nativeOverlayHidden=false;
+    CancelDecision(1);CancelDecision(2);
+}
 bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
     // Both panel steps publish their live decisions after Handle. Renew
     // each warning from the actual hold, never a timer or pickup toast.
@@ -352,7 +379,7 @@ void Draw(yyc::CInstance* world,int view) {
     if(couch::NativeDeathActive()) return;
     if(!couch::Active() && !ui.connected && !ui.open && GetTickCount64()>=ui.toast[1].end) return;
     const double w=gui::GuiWidth(),h=gui::GuiHeight();
-    if(w<1 || h<1) return;
+    if(!(w>=1 && h>=1 && std::isfinite(w) && std::isfinite(h))) return;
     const auto& c=Config();
     // The skill room suspends objPlayer.Step. WorldControl still draws.
     // Release private backpack bindings here or B cannot exit the tree.
@@ -387,9 +414,21 @@ void Draw(yyc::CInstance* world,int view) {
             const auto& p=Data();
             vitals::Draw(w,h,view==3,p.hp,p.hpMax,p.energy,p.energyMax,
                          c.hud,Color(c.color1),Color(c.color2),false);
-            if(couch_items::BagOpen(1)) couch_items::DrawBag(world,view==3,1);
-            if(view==3) SettingsPanel(w,h/2,0,h/2);
-            else SettingsPanel(w/2,h,w/2);
+            const bool left=couch_items::BagOpen(1),placing=left && couch_place::Active(1);
+            if(left) couch_items::DrawBag(world,view==3,1);
+            Feedback(0,w,h,view==3,left && !placing,placing,s,now);
+            const double x=view==3?0:w/2, y=view==3?h/2:0;
+            const auto& warning=decisions[0];
+            // P1 can continue browsing, learning and spending while P2
+            // adjusts settings. Reserve the strip above P2's panel, clear
+            // of their hearts. Leave the settings rows stationary on hold.
+            const double strip=40*s;
+            SettingsPanel(w-x,h-y-strip,x,y+strip);
+            if(left && warning.held && gui::ContextHintsAllowed() && !couch::P1Down() && p.hp>0) {
+                const double available=w-x-12*s-190*(std::min)({1.,w/960.,h/540.});
+                const vitals::Lane lane{x+12*s+available/2,y+strip/2,available};
+                vitals::DecisionMeter(lane,Translate(warning.action),1,warning.held,warning.limit,Color(c.color1),s);
+            }
         }
         return;
     }
@@ -436,12 +475,14 @@ void Draw(yyc::CInstance* world,int view) {
         }
         return;
     }
-    vitals::Draw(w,h,view==3 && !couch_items::BagOpen(2),partner.hp,partner.hpMax,partner.energy,
-                 partner.energyMax,c.hud,Color(c.color1),Color(c.color2),couch::P1Down());
     const bool left=couch_items::BagOpen(1), right=couch_items::BagOpen(2);
+    const bool placing[]={left && couch_place::Active(1),right && couch_place::Active(2)};
+    const bool panel[]={left && !placing[0],right && !placing[1]};
+    vitals::Draw(w,h,view==3 && !panel[1],partner.hp,partner.hpMax,partner.energy,
+                 partner.energyMax,c.hud,Color(c.color1),Color(c.color2),couch::P1Down());
     // P1 can always see the toolbar. Mirror P2's own held item next to
     // their stamina meter using the installed item's sprite.
-    if(c.hud && partner.hp>0 && partner.tool>0 && !right && w>=640 && h>=360) {
+    if(c.hud && partner.hp>0 && partner.tool>0 && !panel[1] && w>=640 && h>=360) {
         const double unit=(std::min)({1.,w/960.,h/540.});
         const double top=view==3?std::floor(h/2):0.;
         const double center=w-107*unit;
@@ -449,7 +490,8 @@ void Draw(yyc::CInstance* world,int view) {
         gui::Fill({center-18*unit,top+78*unit,center+18*unit,top+81*unit},Color(c.color2));
         couch_items::DrawIcon(world,partner.tool,center,top+61*unit,30*unit);
     }
-    if(c.hud && !couch::P1Down() && partner.hp>0 && !(view==3 && left) &&
+    const int travel=couch_items::TravelProgress();
+    if(c.hud && !travel && !couch::P1Down() && partner.hp>0 && !(view==3 && panel[0]) &&
        yyc::GetBuiltinReal(world,yyc::va::YYVar_room)==yyc::kRoomGame) {
         yyc::RValue points{};
         const bool unspent=!host || !yyc::GetVar(ui.host,0x7BD,&points) ||
@@ -457,7 +499,7 @@ void Draw(yyc::CInstance* world,int view) {
         yyc::Free(&points);
         vitals::Progress(w,h,!c.progression,partner.level,partner.xp,Color(c.color1),Color(c.color2),unspent);
     }
-    if(c.hud && gui::ContextHintsAllowed() && !couch::P1Down() && Data().hp>0) for(int i=0;i<2;++i) {
+    if(c.hud && !travel && gui::ContextHintsAllowed() && !couch::P1Down() && Data().hp>0) for(int i=0;i<2;++i) {
         if((i?right:left) || decisions[1-i].held) continue;
         // Advance each list exactly once per visible turn. Independent
         // clocks can skip a deficit permanently when two goals rotate.
@@ -475,18 +517,21 @@ void Draw(yyc::CInstance* world,int view) {
     if(!couch_input::Primary().connected) Label(w/2,h*.24,"p1 disconnected",colors[2],s,gui::kAlignCenter);
     if(left) couch_items::DrawBag(world,view==3,1);
     if(right) couch_items::DrawBag(world,view==3,2);
-    if(c.hud && gui::ContextHintsAllowed() && !right && Data().hp>0 && !couch::P1Down()) {
+    if(c.hud && !travel && gui::ContextHintsAllowed() && !right && Data().hp>0 && !couch::P1Down()) {
         const auto hint=couch_items::Prompt();
         if(hint.find("thaw")!=std::string::npos && now>=ui.toast[1].end)
             Label(w-12*s,(view==3?h*.5:0)+172*s,hint,Color(c.color2),s*.72,gui::kAlignRight);
     }
-    if(gui::ContextHintsAllowed() && !right && Data().hp>0 && !couch::P1Down()) {
+    // Confirmation marks the offer seen. Only request it when a visible
+    // lane exists. Team holds can originate on either controller.
+    if(gui::ContextHintsAllowed() && (!right || (travel && !left)) &&
+       Data().hp>0 && !couch::P1Down()) {
         auto confirm=couch_items::Confirmation();
         if(!confirm.empty()) {
             const double scale=(std::min)(s*.88,w*.43/(Translate(confirm).size()*16+28));
-            const int travel=couch_items::TravelProgress();
-            const double x=travel?w*.5:view==2?w*.75:w*.5;
-            const double y=travel?h*.19:h*(view==3?.82:.65);
+            // Even a shared camera can have a panel on either side.
+            const double x=view==3?w*.5:right?w*.25:(left || (!travel && view==2))?w*.75:w*.5;
+            const double y=travel?h*(view==3?(left?.68:.18):.26):h*(view==3?.82:.65);
             Label(x,y,confirm,colors[4],scale,gui::kAlignCenter);
             if(travel) {
                 gui::Fill({x-94*scale,y+17*scale,x+94*scale,y+21*scale},navy);
@@ -496,23 +541,7 @@ void Draw(yyc::CInstance* world,int view) {
     }
     // An active shared decision gets the partner's feedback lane, independent
     // of ordinary toasts and pickup messages. Never cover native menus.
-    for(int i=0;i<2;++i) {
-        if(couch::P1Down() || Data().hp<=0) continue;
-        const bool panel=i?right:left;
-        const auto& warning=decisions[1-i];
-        if(warning.held && (i?left:right) && gui::ContextHintsAllowed()){
-            const auto lane=vitals::Feedback(w,h,view==3,i+1,panel,true);
-            vitals::DecisionMeter(lane,Translate(warning.action),2-i,warning.held,warning.limit,
-                                  Color(i?c.color1:c.color2),s);
-            continue;
-        }
-        const auto& note=ui.toast[i];
-        if(note.end<=now || note.text.empty() || (!note.important && !gui::ContextHintsAllowed())) continue;
-        if(panel && note.text.front()=='+') continue;
-        const auto lane=vitals::Feedback(w,h,view==3,i+1,panel,false);
-        const double scale=(std::min)(s,lane.width/(Translate(note.text).size()*16+28));
-        Label(lane.x,lane.y,note.text,note.important?colors[4]:Color(i?c.color2:c.color1),scale,gui::kAlignCenter);
-    }
+    for(int i=0;i<2;++i) Feedback(i,w,h,view==3,panel[i],placing[i],s,now);
     if(couch::P1Down() || Data().hp<=0) {
         const bool firstDown=couch::P1Down();
         const double x=w*(view==2?(firstDown?.75:.25):.5);

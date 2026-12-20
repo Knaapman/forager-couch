@@ -29,7 +29,7 @@ struct Table {
     int capacity=6,height=9;
     std::vector<std::vector<double>> rows=std::vector<std::vector<double>>(9,{-4,0,0});
 };
-CInstance p1{1,22,0},p2{2,22,18},vault{10,114,10},market{11,555,20},bank{12,567,2};
+CInstance p1{1,22,0},p2{2,22,18},vault{10,114,10},market{11,128,20},bank{12,125,2};
 Table chest,shop;
 std::map<int,CInstance> remote;
 std::map<int,Table> contents;
@@ -73,7 +73,7 @@ RValue Tag(int id,uint32_t kind=kArray) { RValue v{};v.kind=kind;v.i32=id;return
 void Free(RValue* v) { v->kind=kUndefined; }
 std::string ToString(const RValue& x) {
     CHECK(x.kind==kString);
-    return x.i32==114?"objVault":x.i32==555?"objMarket":"objBank";
+    return x.i32==114?"objVault":x.i32==128?"objMarket":"objBank";
 }
 sim::Table& TableFor(int id) {
     if(id>=20) return sim::contents.at(id);
@@ -180,7 +180,7 @@ constexpr unsigned a=XINPUT_GAMEPAD_A,b=XINPUT_GAMEPAD_B,y=XINPUT_GAMEPAD_Y;
 void Reset() {
     coop::couch_trade::Reset();
     remote.clear();contents.clear();active={10};
-    p1={1,22,0};p2={2,22,18};vault={10,114,10};market={11,555,20};
+    p1={1,22,0};p2={2,22,18};vault={10,114,10};market={11,128,20};
     native=borrowed=brokenBag=badType=false;
     room=kRoomGame;wallet=450;opens=last=reads=0;
     shop={};chest={};shop.height=6;
@@ -245,7 +245,7 @@ int main() {
     std::puts("PASS malformed item, stock, price, pack and wallet data never become fabricated values");
     for(int reason=0;reason<8;++reason) {
         Reset();CHECK(Inspect(&p1,&market,2));
-        if(reason==0) market.kind=567;
+        if(reason==0) market.kind=125;
         if(reason==1) market.asleep=true;
         if(reason==2) market.id=81;
         if(reason==3) market.x+=1;
@@ -309,7 +309,7 @@ int main() {
         if(error==0) remote[20].asleep=true;
         if(error==1) active.push_back(10);
         if(error==2) contents[20].rows[3].resize(1);
-        if(error==3) remote[20].kind=555;
+        if(error==3) remote[20].kind=128;
         if(error==4) active.resize(100);
         if(error==5) contents[20].rows[0][1]=9007199254740991.;
         if(error==6) active={20};

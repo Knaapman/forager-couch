@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <string>
 bool ReadyForCollection(yyc::CInstance*);
+void AgeOffer();
 bool CurrentAnimal(yyc::CInstance*,yyc::CInstance*,int);
 
 #define CHECK(expr) do { if (!(expr)) { \
@@ -75,6 +76,9 @@ int chestKind=0,opened=0,conversations=0,blocker=-4;
 int chestSprite=1001;
 bool usable=true,grounded=true,unloaded=false;
 int animalCalls=0,animalDelay=0;
+int charge=11, wallet=100, cooldown=0, specials=0;
+int glyphs=0;
+bool nativeGlyph=false;
 bool animalDroid=false,missingDelay=false,rangeMissing=false;
 double animalGap=16,animalAlpha=1;
 int reqLength=2;
@@ -113,6 +117,7 @@ CInstance display;
 CInstance cursors[2];
 CInstance* FindInstance(int id) {
     if(id==43) return fake::guest;
+    if(id==917) return &collection;
     if(id==8888) return &display;
     if(id==888) return &npc;
     if(id==778 && fake::piece) return &puzzle;
@@ -123,6 +128,20 @@ CInstance* FindInstance(int id) {
 bool IsDeactivated(const CInstance* p) { return fake::unloaded && (p==&npc || p==&chest); }
 void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
     if(instance==&puzzle) {
+        if(fake::piece==131 || fake::piece==132 || fake::piece==167) {
+            CHECK(fake::usable && !fake::menu && player==fake::host && !fake::acting);
+            CHECK(type==kEvOther && which==kEvUser0+1);
+            ++fake::specials;
+            if(fake::piece==132) {
+                CHECK(fake::wallet>=fake::charge);
+                fake::wallet-=fake::charge;
+            } else if(fake::piece==131) {
+                CHECK(!fake::cooldown);
+                fake::cooldown=60;
+            }
+            fake::menu=true;
+            return;
+        }
         if(fake::piece==71 || fake::piece==72 || fake::piece==73 || fake::piece==79) {
             CHECK(fake::acting && player==fake::guest && type==kEvOther && which==kEvUser0+1);
             CHECK(fake::usable && !fake::animalDelay && !fake::animalDroid);
@@ -190,8 +209,13 @@ double GetBuiltinReal(CInstance* actor,uint32_t key) {
     if(actor==fake::guest && key==va::YYVar_y) return fake::guestY;
     if(actor==&puzzle && key==0x01AD8BA8) { CHECK(fake::piece==172);return fake::displayY; }
     if(actor==&puzzle && key==va::YYVar_y && fake::piece==172) return fake::displayY+fake::wave;
-    if(actor==&collection) return key==va::YYVar_object_index ? fake::payoutType : 917;
+    if(actor==&collection) {
+        if(key==va::YYVar_object_index) return fake::payoutType;
+        if(key==va::YYVar_id) return 917;
+        return key==va::YYVar_x ? fake::guest->x : 0;
+    }
     if (key==va::YYVar_room) return fake::area;
+    if(actor==&puzzle && key==va::YYVar_bbox_top) return -12;
     if(actor==&puzzle && key==0x01AD8790)return fake::animalAlpha;
     if(actor==&puzzle && key==va::YYVar_id) return 778;
     if(actor==&puzzle && key==va::YYVar_object_index) return fake::piece;
@@ -224,6 +248,11 @@ bool GetVar(int id,int slot,RValue* out) {
     }
     if(id==42 && (slot==0x573 || slot==0x576)) { *out=Real(slot==0x573?fake::hostHp:fake::hostMax); return true; }
     if(id==917 && slot==(fake::payoutType==125?0x146:0xf8)) {out->kind=kArray;out->i32=73;return true;}
+    if(id==42 && slot==0x10c) {*out=Real(fake::wallet);return true;}
+    if((id==778 || id==917) && slot==0x8D0) {out->kind=kArray;out->i32=75;return true;}
+    if(id==778 && slot==0x8CF) {*out=Real(7);return true;}
+    if(id==778 && slot==0x133) {*out=Real(fake::cooldown);return true;}
+    if(id==778 && slot==0x139) {*out=Real(fake::charge);return true;}
     if(id==778 && slot==0x6df) {*out=Real(fake::animalDelay);return !fake::missingDelay;}
     if(id==778 && slot==0x856) {*out=Real(fake::animalDroid);return true;}
     if(id==778 && fake::piece==210 && (slot==0x68c || slot==0x68d || slot==0x690)) {
@@ -294,7 +323,9 @@ bool GetVarAt(int id,int slot,int i,RValue* v) {
 double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) {
     const std::string name(fn);
     const auto a=args.begin();
-    if(name=="sprite_get_width" || name=="sprite_get_height") return 32;
+    if(name=="sprite_exists" && a[0]==891) return 1;
+    if(name=="sprite_get_number" && a[0]==891) return 5;
+    if(name=="sprite_get_width" || name=="sprite_get_height") return a[0]==891?100:32;
     if(name=="instance_number" && a[0]==47) return fake::requestCount;
     if(name=="instance_number" && a[0]==282)
         return int(fake::placing)+int(fake::previews[0].id!=0)+int(fake::previews[1].id!=0);
@@ -336,6 +367,8 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
         if((a[2]>=70 && a[2]<=73) || a[2]==79 || a[2]==75 || (a[2]>=164 && a[2]<=207) || a[2]==210 || a[2]==211 || a[2]==276)
             return fake::piece==a[2]?778:kNoOne;
         if (a[2]==109 || a[2]==obj::parStructure) {
+            if(fake::piece==112 || fake::piece==125) return 917;
+            if(fake::piece==131 || fake::piece==132) return 778;
             if(fake::crowded && a[0]<fake::stationX-4) return kNoOne;
             return 100;
         }
@@ -365,6 +398,7 @@ RValue* GlobalVar(int key) {
     return key==slot::skillUnlocked && !fake::missingSkills?&skills:nullptr;
 }
 int lengthOf(int id) {
+    if(id==75) return 10;
     if(id==74) return fake::skillCount;
     if(id==73) return fake::payoutLength;
     if(id==72) return fake::reqLength;
@@ -379,6 +413,7 @@ int lengthOf(int id) {
 }
 RValue ArrayElement(RValue* array,int index) {
     CHECK(array->kind==kArray && index>=0 && index<lengthOf(array->i32));
+    if(array->i32==75) {CHECK(index==9);return Real(fake::nativeGlyph);}
     if(array->i32==74) return Real(fake::tree.at(index));
     if(array->i32==73) {CHECK(index==(fake::payoutType==125?1:0));return Real(fake::payout);}
     if (array->i32==72) return Real(index?fake::requested:0);
@@ -425,6 +460,11 @@ RValue String(const char* text) {
 std::string ToString(const RValue& r) {
     if (r.kind!=kString) return {};
     if (r.i32>=600 && r.i32<=605) return fake::buildings[r.i32-600];
+    if (r.i32==112) return "objFishTrap";
+    if (r.i32==125) return "objBank";
+    if (r.i32==131) return "objShrine";
+    if (r.i32==132) return "objSlotMachine";
+    if (r.i32==167) return "objGiantBeet";
     if (r.i32==606) return "Forager";
     if (r.i32==700) return "wood";
     if (r.i32==701) return "stone";
@@ -437,7 +477,7 @@ BuiltinFn BuiltinAddress(const char* name) {
 }
 bool CallBuiltin(const char* name,CInstance* self,int argc,RValue* arg,RValue* result) {
     if(std::string(name)=="distance_to_object") {
-        CHECK(self==&puzzle && argc==1 && arg[0].real==43);
+        CHECK(self==&puzzle && argc==1 && (arg[0].real==43 || arg[0].real==42));
         *result=Real(fake::animalGap);return !fake::rangeMissing;
     }
     if(argc>0 && arg[0].kind==kArray && arg[0].i32==902) {
@@ -460,6 +500,9 @@ bool CallBuiltin(const char* name,CInstance* self,int argc,RValue* arg,RValue* r
         CHECK(argc==1 && ToString(*arg)=="objNewBuilding"); *result=Real(282); return true;
     }
     if (std::string(name)=="object_get_name") {
+        if(ToReal(*arg)==112 || ToReal(*arg)==125 || ToReal(*arg)==131 || ToReal(*arg)==132 || ToReal(*arg)==167) {
+            result->kind=kString;result->i32=int(ToReal(*arg));return true;
+        }
         CHECK(argc==1 && ToReal(*arg)==109); *result=String("objFurnace"); return true;
     }
     CHECK(arg->kind==kArray);
@@ -549,7 +592,12 @@ RValue* __cdecl GalaxyCheck(CInstance* first,CInstance* other,RValue* result,int
     }
     return result;
 }
+RValue* __cdecl Glyph(CInstance* actor,CInstance*,RValue* result,int argc,RValue** args) {
+    CHECK(actor==fake::guest && (!argc || (argc==1 && ToReal(*args[0])==18)));
+    *result=Real(argc?2:891);return result;
+}
 template<> ScriptFn At<ScriptFn>(uint32_t address) {
+    if(address==0x004E3F60 || address==0x00789850) return Glyph;
     if(address==0x006CA490 || address==0x004D04A0) return GalaxyCheck;
     if(address==0x006B9160 && fake::summon) return fake::summon;
     if (address==0x00730600) return MealAward;
@@ -659,7 +707,13 @@ void Dirty() { ++fake::dirty; }
 }
 namespace coop::gui {
 void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
-void SpritePart(int,int,double,double,double,double,double,double,double,double,int) {}
+void SpritePart(int sprite,int index,double,double,double w,double h,double,double,double sx,double sy,int) {
+    if(sprite==891) {
+        CHECK(index==2 && w==100 && h==100 && sx==sy);
+        CHECK(sx==(fake::piece==71?1./6.:.14));
+        ++fake::glyphs;
+    }
+}
 #ifndef COUCH_MENU_INTEGRATION
 double GuiWidth() { return 1280; }
 double GuiHeight() { return 720; }
@@ -687,6 +741,7 @@ namespace couch_input {
 const Pad& Primary() { return fake::primary; }
 unsigned FocusEpoch() {return fake::epoch;}
 void GuardGuestExit() {}
+void GuardHostAction() {}
 void Personal(bool available,bool open) {
     CHECK(available || !open);
     fake::personal=available; fake::hostBlocked=open;
@@ -818,7 +873,7 @@ int main() {
     auto& share=coop::home::Data().items;
     auto press=[&](unsigned button) {
         couch_input::Pad pad{};
-        pad.pressed=button;
+        pad.connected=true;pad.down=pad.pressed=button;
         return BagStep(&first,pad,1);
     };
     grid[0]={0,7};
@@ -1036,15 +1091,19 @@ int main() {
     CHECK(fake::callbacks==events);
     std::puts("PASS concurrent player packs, independent focus, transfer directions and close");
 
-    // Interleaved same-stack requests must clamp to a single authoritative balance.
+    // Two pads act on the same displayed split. The first update wins and
+    // the second must wait for a fresh edge on the updated allocation.
     for (int i=0;i<18;++i) {
         inventory(1,left); inventory(2,right);
-        CHECK(share.at(0)==(std::min)(12,2*(i+1)) && grid[0].amount==12);
+        CHECK(share.at(0)==(std::min)(12,i+1) && grid[0].amount==12);
     }
     grid[0].amount=5;
     inventory(2,0); inventory(1,0);
     CHECK(share.at(0)==5);
-    for (int i=0;i<5;++i) { inventory(2,left); inventory(1,right); }
+    for (int i=0;i<5;++i) {
+        inventory(2,left); inventory(1,right);
+        CHECK(Amount(share,0)==4-i);
+    }
     CHECK(share.empty() && grid[0].amount==5 && !fake::debits);
     coop::home::Config().bags=0;
     inventory(1,give); inventory(2,confirm);
@@ -1077,7 +1136,9 @@ int main() {
     for (int n : {1,2,3,7,1000000000}) {
         grid[0].amount=n;
         for(int owner : {1,2}) {
+            inventory(owner,0); // present the new stack before taking it
             inventory(owner,confirm);
+            inventory(3-owner,0);
             inventory(3-owner,couch_input::kRT);
             inventory(owner,couch_input::kRT);
             CHECK(share[0]==n/2+(owner==2?n%2:0) && grid[0].amount==n);
@@ -1259,6 +1320,7 @@ int main() {
 
     reset();
     inventory(1,up); inventory(2,up);
+    inventory(2,down);
     inventory(1,left); inventory(2,right);
     auto holdTransfer=[&](int owner,unsigned direction,int ticks) {
         couch_input::Pad held{};
@@ -1266,19 +1328,80 @@ int main() {
         for(int i=0;i<ticks;++i) CHECK(BagStep(&first,held,i,owner));
     };
     holdTransfer(1,left,21); holdTransfer(2,right,21);
-    CHECK(share.at(0)==2);
+    CHECK(share.at(0)==1 && share.at(1)==1);
     holdTransfer(1,left,6); holdTransfer(2,right,1);
-    CHECK(share.at(0)==5);
-    grid[0]={};
+    CHECK(share.at(0)==3 && share.at(1)==2);
+    grid[0]={};grid[1]={};
     holdTransfer(1,left,60); holdTransfer(2,right,60);
     CHECK(share.empty());
     inventory(2,right);
     holdTransfer(2,right,90);
-    CHECK(share.at(1)==10);
-    grid[1].amount=18;
+    CHECK(share.at(4)==6);
+    grid[2].amount=18;
     holdTransfer(2,right,60);
-    CHECK(share.at(1)==10 && !fake::debits);
+    CHECK(share.at(4)==6 && !fake::debits);
     std::puts("PASS held transfers repeat separately and stop at stack removal or exhaustion");
+
+    for(int owner : {1,2}) {
+        reset();
+        for(int i=0;i<12;++i) {grid[i]={i,10};share[i]=3;}
+        inventory(owner,up);
+        const auto initial=share;
+        inventory(owner,down|give);
+        CHECK(BookmarkBag(owner).item==1 && share==initial);
+        inventory(owner,XINPUT_GAMEPAD_RIGHT_SHOULDER|confirm);
+        CHECK(BookmarkBag(owner).item==9 && share==initial);
+        inventory(owner,XINPUT_GAMEPAD_LEFT_SHOULDER|couch_input::kRT);
+        CHECK(BookmarkBag(owner).item==1 && share==initial);
+        inventory(owner,down|right);
+        holdTransfer(owner,right,45);
+        CHECK(BookmarkBag(owner).item==2 && share==initial);
+        inventory(owner,confirm|give);inventory(owner,left|couch_input::kRT);
+        CHECK(share==initial && !fake::debits);
+        couch_input::Pad stickPad{};
+        stickPad.connected=true;stickPad.x=.9f;
+        for(int frameNo=1;frameNo<=21;++frameNo) {
+            stickPad.down=stickPad.pressed=frameNo==1?give:frameNo==21?couch_input::kRT:0;
+            BagStep(&first,stickPad,frameNo,owner);
+        }
+        CHECK(BookmarkBag(owner).item==4 && share==initial);
+        inventory(owner,0);inventory(owner,confirm);
+        CHECK(Amount(share,4)==(owner==1?0:10));
+        CHECK(grid[4].amount==10 && !fake::debits);
+    }
+    std::puts("PASS navigation wins over transfers on D-pad, page, diagonal, stick start and stick repeat for both players");
+
+    for(int owner : {1,2}) {
+        reset();share[0]=4;
+        inventory(owner,up);inventory(3-owner,up);
+        grid[0].amount=14;
+        inventory(owner,give);
+        CHECK(share.at(0)==4);
+        inventory(3-owner,0);inventory(3-owner,confirm);
+        inventory(owner,confirm);
+        CHECK(Amount(share,0)==(owner==1?14:0));
+        inventory(owner,right);
+        CHECK(Amount(share,0)==(owner==1?13:1));
+        ++grid[0].amount;
+        holdTransfer(owner,right,45);
+        CHECK(Amount(share,0)==(owner==1?13:1) && !fake::debits);
+        inventory(owner,0);inventory(owner,couch_input::kRT);
+        CHECK(Amount(share,0)==(owner==1?8:7) && grid[0].amount==15);
+    }
+    std::puts("PASS changed totals or shares reject stale bulk actions, disarm repeats and allow a fresh split");
+
+    for(int owner : {1,2}) {
+        reset();share[0]=4;
+        inventory(owner,up);inventory(owner,right);
+        const auto after=share;
+        holdTransfer(owner,right,21);++fake::epoch;
+        holdTransfer(owner,right,45);
+        couch_input::Pad offline{};
+        offline.down=offline.pressed=confirm;
+        BagStep(&first,offline,1,owner);
+        CHECK(share==after && !fake::debits);
+    }
+    std::puts("PASS held transfers stop at controller focus changes and disconnected pads cannot transfer stacks");
 
     reset();
     inventory(1,up); inventory(2,up);
@@ -2286,6 +2409,112 @@ int main() {
     }
     std::puts("PASS P2 confirms one landed blue reward through its native owner and re-confirms any change in key cost");
     fake::area=8;fake::chestKind=0;
+    begin();
+    fake::guestY=0; fake::animalGap=10; fake::animalAlpha=1;
+    fake::blocker=-4; fake::usable=true;
+    for(int object:{71,112,125,131,132}) {
+        fake::piece=fake::payoutType=object;
+        fake::payoutLength=2;fake::payout=1;fake::animalDelay=0;
+        fake::animalDroid=false;fake::rangeMissing=fake::missingDelay=false;
+        fake::wallet=100;fake::cooldown=0;
+        yyc::puzzle.x=second.x+9;
+        begin();fake::stationX=149;
+        for(int i=0;i<5;++i) frame(0,0);
+        fake::glyphs=0;coop::home::Config().hud=0;
+        coop::couch_items::Draw(&second);CHECK(fake::glyphs==1);
+        fake::nativeGlyph=true;
+        coop::couch_items::Draw(&second);CHECK(fake::glyphs==1);
+        fake::nativeGlyph=false;
+        fake::animalDelay=50;fake::payout=-4;fake::cooldown=100;fake::wallet=0;
+        coop::couch_items::Draw(&second);CHECK(fake::glyphs==1);
+        coop::home::Config().hud=1;fake::piece=0;
+    }
+    fake::wallet=100;fake::cooldown=0;fake::animalDelay=0;
+    std::puts("PASS P2 action glyph survives minimal HUD, defers to the native glyph and disappears immediately on stale stock, cooldown or price");
+    for(int object:{112,125}) {
+        begin();
+        fake::piece=fake::payoutType=object;
+        fake::payoutLength=2;
+        fake::payout=object==112?-4:0;
+        frame(0,confirm);
+        CHECK(fake::notice==(object==112?"no catch yet":"bank is empty"));
+        CHECK(HostStation(&yyc::collection));
+        fake::payout=1;
+        CHECK(!HostStation(&yyc::collection));
+        fake::piece=0;
+    }
+    std::puts("PASS both owners reject empty banks and traps before native dispatch and permit a fresh payout");
+    for(int owner:{1,2}) for(int object:{131,132}) {
+        begin();
+        fake::piece=object; fake::wallet=100;fake::charge=11;fake::cooldown=0;
+        yyc::puzzle.x=owner==1?first.x:second.x;
+        const int previousUses=fake::specials;
+        auto start=[&]() {
+            frame(owner==1?confirm:0,owner==2?confirm:0);
+            if(owner==1) CHECK(HostStation(&yyc::puzzle));
+        };
+        auto hold=[&](int count) {
+            auto h=report(confirm);h.pressed=0;
+            while(count-->0) {
+                fake::primary=owner==1?h:report(0);
+                HostStep(&first);
+                Tick(&first,&second,owner==2?h:report(0));
+            }
+        };
+        start();hold(80);CHECK(fake::specials==previousUses);
+        frame(0,0);
+        start();CHECK(!Confirmation().empty());hold(30);
+        if(object==131) fake::cooldown=100;
+        else ++fake::charge;
+        hold(32);CHECK(!TravelProgress() && fake::specials==previousUses);
+        if(object==132) fake::wallet=1;
+        start();CHECK(!TravelProgress() && fake::specials==previousUses);
+        fake::wallet=100;fake::cooldown=0;
+        frame(0,0);start();CHECK(!Confirmation().empty());hold(20);
+        ++fake::epoch;hold(42);CHECK(!TravelProgress() && fake::specials==previousUses);
+        frame(0,0);start();CHECK(!Confirmation().empty());hold(20);
+        fake::blocker=333;hold(42);CHECK(!TravelProgress() && fake::specials==previousUses);
+        fake::blocker=-4;
+        frame(0,0);start();CHECK(!Confirmation().empty());hold(20);
+        frame(confirm,confirm);CHECK(!TravelProgress() && fake::specials==previousUses);
+        frame(0,0);start();
+        CHECK(Confirmation().find(object==131?"shrine":"12 coins")!=std::string::npos);
+        hold(58);CHECK(fake::specials==previousUses);
+        hold(1);CHECK(fake::specials==previousUses+1 && fake::menu && fake::shared==(owner==2));
+        CHECK(fake::wallet==(object==132?88:100) && fake::debits==0);
+        frame(confirm,confirm);
+        CHECK(fake::specials==previousUses+1);
+        fake::piece=0;
+    }
+    std::puts("PASS both owners recheck price, wallet, shrine cooldown, focus epoch and walls, with exactly one native event");
+    std::puts("PASS competing A, invisible warning and controller handoff cannot double-activate shared stations");
+    begin();fake::piece=167;fake::stationX=149;yyc::puzzle.x=second.x+9;
+    const int beetBefore=fake::specials;
+    frame(0,confirm);CHECK(Confirmation().find("giant beet")!=std::string::npos);
+    AgeOffer();frame(0,left);CHECK(BagOpen(2) && BookmarkBag(2).quickSkills);
+    frame(0,cancel);frame(0,0);
+    frame(0,confirm);CHECK(!Confirmation().empty());
+    grid[3]={54,2};share[54]=1;coop::home::Data().energy=10;
+    AgeOffer();frame(0,down);CHECK(fake::debits==1 && Confirmation().empty());
+    frame(0,confirm);CHECK(!Confirmation().empty());
+    fake::animalGap=19;frame(0,confirm);CHECK(Confirmation().empty() && fake::specials==beetBefore);
+    fake::animalGap=10;frame(0,confirm);CHECK(!Confirmation().empty());frame(0,confirm);
+    CHECK(fake::specials==beetBefore+1 && fake::shared);
+    fake::piece=0;
+    std::puts("PASS Giant Beet checks native reach and uses a visible two-tap handoff without a generic NPC row");
+    std::puts("PASS expired offers immediately release both skill and meal shortcuts");
+    begin();
+    frame(0,cancel);
+    auto creep=report(cancel);creep.pressed=0;creep.x=.12f;
+    Tick(&first,&second,creep);
+    auto releaseB=report(0);releaseB.released=cancel;
+    Tick(&first,&second,releaseB);CHECK(!BagOpen(2));
+    std::puts("PASS even light movement during a B tap cancels backpack opening");
+    fake::piece=165;fake::guestY=22;fake::stationX=149;yyc::puzzle.x=second.x;
+    frame(up,0);frame(0,confirm);
+    CHECK(BagOpen(1) && !TravelProgress() && fake::notice=="close panels to travel");
+    fake::guestY=0;fake::piece=0;
+    std::puts("PASS P2 gets door feedback while P1 is browsing");
     begin();
     // Let both controllers page, filter and transfer while a synthetic player
     // spends or collects items. A controller operation never creates stock.

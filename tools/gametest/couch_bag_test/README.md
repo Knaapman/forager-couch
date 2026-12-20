@@ -41,3 +41,9 @@ The fixture models the normal boss key interaction in Ancient Tomb, Crystal Cave
 The blue reward chest uses the same object as a locked chest. The tests change its sprite during confirmation and check that P2 sees a new offer whenever the cost changes. Frozen Crystal Cave chests need a thawed, grounded and usable state. Four Galaxy tower routes require matching destination, gear and dungeon fields. Their return portals wait for the game's reward chest check. Both use the game's own interaction event.
 
 The fixture verifies event selection and expected arguments. Actual gate opening, reward delivery, portal destinations, room transitions and camera behavior need live checks.
+
+## Interaction regressions
+
+The menu fixture also checks the native controller sprite call for a chicken, traps, banks, shrines and slot machines. It substitutes a simulated sprite sheet and inventory. Test cases change the wallet, cooldown, wall, screen visibility and controller focus between selection and confirmation. A simulated native handler records the number of events and owns the test payment.
+
+The flow fixture checks hidden side panels, team warnings over settings, character vitals during placement and the available space for confirmations with either partner browsing. These checks cover button routing and draw coordinates. They cannot verify actual sprite placement on screen.

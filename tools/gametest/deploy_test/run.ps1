@@ -82,6 +82,9 @@ try {
     $polish = 'fixture polish couch hooks %s GetFileVersionInfoByHandle'
     Write-Fixture $dll $polish
     $script:fixtureHashes.Polish = Get-CouchDigest $dll
+    $parity = 'fixture parity couch hooks %s GetFileVersionInfoByHandle'
+    Write-Fixture $dll $parity
+    $script:fixtureHashes.Parity = Get-CouchDigest $dll
     $session = 'fixture session couch hooks %s GetFileVersionInfoByHandle'
     Write-Fixture $dll $session
     $script:fixtureHashes.Session = Get-CouchDigest $dll
@@ -119,10 +122,10 @@ try {
     Write-Output 'PASS missing binary or checksum and previous release in the new package rejected'
 
     # Distinct rollback files also cover builds that share a version.
-    foreach($version in 'session','polish','recipes','cues') {
-        $text = if($version -eq 'recipes') { $recipes } elseif($version -eq 'polish') { $polish } elseif($version -eq 'session') { $session } else { $cues }
+    foreach($version in 'parity','session','polish','recipes','cues') {
+        $text = if($version -eq 'parity') { $parity } elseif($version -eq 'recipes') { $recipes } elseif($version -eq 'polish') { $polish } elseif($version -eq 'session') { $session } else { $cues }
         $digest = $script:fixtureHashes[$version]
-        $backupName = if($version -eq 'session') { 'Forager-Couch-1.3.1-dev.rollback' } else { "Forager-Couch-1.3.0-dev-$version.rollback" }
+        $backupName = if($version -eq 'parity') { 'Forager-Couch-1.3.2-dev.rollback' } elseif($version -eq 'session') { 'Forager-Couch-1.3.1-dev.rollback' } else { "Forager-Couch-1.3.0-dev-$version.rollback" }
         $copy = Join-Path $mod $backupName
         Write-Fixture $installed $text
         Write-Fixture $dll $text

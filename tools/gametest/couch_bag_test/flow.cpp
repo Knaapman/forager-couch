@@ -6,6 +6,8 @@
 #include "test.cpp"
 #include "couch_input.cpp"
 #include <vector>
+void HudOffer(int owner);
+bool HudOfferSeen();
 
 namespace coop::home {
 int savedPace=-1;
@@ -108,20 +110,21 @@ int main(){
     CHECK(Frame(0,Y) && BagOpen(1) && BagOpen(2) && !fake::menu && !bTaps);
     CHECK(gui::Has("p1 backpack") && gui::Has("p2 backpack",true));
     Frame();
-    CHECK(Frame(R3,Down) && gui::Has("p1 help") && gui::Has("p2 backpack",true));
+    CHECK(Frame(R3,Down) && gui::Has("p1 help") && gui::Has("hold a 1.5s   revive p2") && gui::Has("p2 backpack",true));
     Frame();Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
     CHECK(gui::Has("l3   tools   a equip") && gui::Has("p2 backpack",true));
     Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
-    CHECK(gui::Has("r3   pin for both players"));
+    CHECK(gui::Has("r3   pin for both players") && gui::Has("hold a 1s   buy land"));
     Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
-    CHECK(gui::Has("x   max or one   a craft"));
+    CHECK(gui::Has("x   max or one   a craft") && gui::Has("up down   recipe") &&
+          gui::Has("lb rb   page") && gui::Has("in book   lb rb recipes"));
     Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
     CHECK(gui::Has("lb   1 / 4   rb"));
     std::puts("PASS private help pages wrap independently without navigating the other pack");
     CHECK(Frame(A,A) && home::Data().items[1]==8 && home::Data().items[0]==0);
     Frame();
     Frame(B,R3);
-    CHECK(!BagOpen(1) && gui::Has("p2 help",true));
+    CHECK(!BagOpen(1) && gui::Has("p2 help",true) && gui::Has("hold a 1.5s   revive p1",true));
     Frame();
     CHECK(Frame(0,0,32000,32000) && nativeState.Gamepad.sThumbLX==32000);
     Frame(0,B);Frame();
@@ -341,6 +344,16 @@ int main(){
         CHECK(couch_build::Active(3-owner) && !SharedMenu() && !fake::menu);
         Frame(owner==1?0:B,owner==2?0:B); Frame();
         CHECK(!BagOpen(3-owner) && fake::byOwner(owner) && !fake::menu);
+        if(owner==2) {
+            gui::rows.clear();home::Draw(fake::host,3);
+            bool lower=false;
+            for(const auto& row:gui::rows) if(row.value=="p2") {
+                CHECK(row.y>gui::height*.5 && row.x>gui::width*.8);
+                lower=true;
+            }
+            CHECK(lower);
+            puts("PASS horizontal split keeps the P2 vitals badge on the lower view during placement");
+        }
         CHECK(Frame(0,0,32000,32000)==(owner==2));
         CHECK(nativeState.Gamepad.sThumbLX==(owner==2?32000:0));
         Frame(owner==1?B:0,owner==2?B:0); Frame();
@@ -380,6 +393,13 @@ int main(){
         CHECK(gui::Has("return")==bool(owner==2));
         turn(0,Up);turn();
         CHECK(SideOpen(3-owner) && gui::Has(owner==1?"p2 pack":"p1 pack") && gui::Has("b back"));
+        const auto stock=home::Data().items;
+        home::nativeOverlayHidden=true;
+        turn(0,XINPUT_GAMEPAD_X);turn();
+        CHECK(!SideOpen(3-owner) && home::Data().items==stock);
+        turn(0,Up);turn();CHECK(!SideOpen(3-owner));
+        home::nativeOverlayHidden=false;
+        turn(0,Up);turn();CHECK(SideOpen(3-owner));
         for(auto dim:{std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160},{1024,768}}){
             gui::width=dim.first;gui::height=dim.second;
             turn();
@@ -395,6 +415,9 @@ int main(){
         home::Data().items[0]=1;
         turn(0,kRT);turn();
         CHECK(home::Data().items[0]==1);
+        home::Data().items[0]=2;
+        turn(0,XINPUT_GAMEPAD_X);turn();
+        CHECK(home::Data().items[0]==2);
         turn(0,kRT);turn();
         CHECK(home::Data().items[0]==22+owner);
         turn(0,4);turn();
@@ -414,6 +437,7 @@ int main(){
         CHECK(!BagOpen(3-owner));
     }
     std::puts("PASS either waiting controller can manage shares and close its side pack without affecting the native menu");
+    std::puts("PASS native dialogue and rewards block hidden side pack transfers and reopening for either controller");
     std::puts("PASS one-item transfers in either side pack, conflicting transfer edges ignored");
     std::puts("PASS both owners' status, pack hints and expanded packs stay left of the native settings panel at five sizes");
     Frame(Up);Frame();Frame(Y);
@@ -771,4 +795,65 @@ int main(){
     Frame(0,B);Frame();
     CHECK(!BagOpen(1) && !BagOpen(2) && !fake::menu);
     puts("PASS Left opens independent shared skill views without drifting or buying, B returns straight to play");
+
+    for(int actor:{0,1,2}) {
+        Frame(actor==1?0:Up,actor==1?Up:0);Frame();
+        CHECK(BagOpen(1)==(actor!=1) && BagOpen(2)==(actor==1));
+        for(auto size:{std::pair<int,int>{1024,768},{1280,720},{2560,1080}}) {
+            gui::width=size.first;gui::height=size.second;
+            for(int view:{1,2,3}) for(int hud:{0,1}) {
+                home::Config().hud=hud;
+                HudOffer(actor);
+                {
+                    gui::ContextHints hidden(false);
+                    gui::rows.clear();home::Draw(fake::host,view);
+                    CHECK(!HudOfferSeen());
+                }
+                gui::rows.clear();home::Draw(fake::host,view);
+                CHECK(HudOfferSeen());
+                int drawn=0;
+                for(const auto& row:gui::rows) if(row.value=="fixture confirmation") {
+                    const double radius=(8*row.value.size()+14)*row.scale;
+                    if(view==3) CHECK(actor==1?row.y<gui::height*.5:row.y>gui::height*.5);
+                    else CHECK(actor==1?row.x+radius<gui::width*.5:row.x-radius>gui::width*.5);
+                    ++drawn;
+                }
+                CHECK(drawn==1);
+                CancelOffer();
+            }
+        }
+        Frame(actor==1?0:B,actor==1?B:0);Frame();
+        CHECK(!BagOpen(1) && !BagOpen(2));
+    }
+    puts("PASS private and shared confirmations avoid either partner's panel, remain essential and cannot acknowledge hidden dialogue");
+    home::ResetPanel();
+    Frame();Frame(Left);Frame();CHECK(BagOpen(1));
+    Frame(0,XINPUT_GAMEPAD_BACK);Frame();
+    CHECK(home::SettingsOpen() && BagOpen(1));
+    for(auto size:{std::pair<int,int>{960,540},{1024,768},{1280,720},{2560,1080}}) {
+        gui::width=size.first;gui::height=size.second;
+        for(int view:{1,2,3}) for(int hud:{0,1}) {
+            home::Config().hud=hud;
+            home::Decision(1,"learn industry",15,60);
+            gui::rows.clear();home::Draw(fake::host,view);
+            CHECK(gui::Has("p1  learn industry",true) || gui::Has("p1  learn industry"));
+            double warning=-1,header=-1;
+            for(const auto& row:gui::rows) {
+                if(row.value=="couch co-op") header=row.y;
+                if(row.value!="p1  learn industry") continue;
+                warning=row.y;
+                const double r=(8*row.value.size()+14)*row.scale/.89;
+                CHECK(row.x-r>=(view==3?0:gui::width/2) && row.x+r<gui::width);
+                CHECK(warning>(view==3?gui::height/2:0));
+            }
+            CHECK(warning>0 && warning<header-20);
+            home::CancelDecision(1);
+            gui::rows.clear();home::Draw(fake::host,view);
+            for(const auto& row:gui::rows) {
+                CHECK(row.value!="p1  learn industry");
+                if(row.value=="couch co-op") CHECK(row.y==header);
+            }
+        }
+    }
+    puts("PASS P1 decision warning appears over P2 settings without moving rows across four resolutions and three camera layouts");
 }

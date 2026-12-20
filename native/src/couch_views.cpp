@@ -51,7 +51,7 @@ Layout layout;
 // Keep the world sprites untouched. Project a short name above each head
 // only while the pair is hard to distinguish. In forced split, label the
 // player who owns that view. No duplicate names across the divider.
-void ClosePlayers(double w,double h,double s) {
+void ClosePlayers(double w,double h,double s,const home::WorldGlyph& glyph) {
     if(!layout.closePlayers || P1Down() || home::Data().hp<=0 ||
        layout.lens[0].placing || layout.lens[1].placing ||
        couch_items::BagOpen(1) || couch_items::BagOpen(2)) return;
@@ -77,6 +77,24 @@ void ClosePlayers(double w,double h,double s) {
         pts[1-left].x=mid+24*s;
         pts[0].y=pts[1].y=(std::min)(pts[0].y,pts[1].y);
     }
+    // Both close-player labels belong together on a shared camera. Raise
+    // the pair as a unit if either would cover an action button. In split
+    // view P2's target is only painted in the second view.
+    if(glyph.visible) {
+        const auto& eye=layout.lens[mode==1?0:1];
+        const double gx=(mode==2?pw:0)+pw*(glyph.x-eye.left)/eye.appliedWidth;
+        const double gy=(mode==3?ph:0)+ph*(glyph.y-eye.top)/eye.appliedHeight;
+        const double rx=9*pw/eye.appliedWidth+24*s, ry=9*ph/eye.appliedHeight+20*s;
+        const int first=mode==1?0:1;
+        double lift=0;
+        for(int i=first;i<2;++i)
+            if(std::abs(pts[i].x-gx)<rx && std::abs(pts[i].y-gy)<ry)
+                lift=(std::max)(lift,pts[i].y-gy+ry);
+        for(int i=first;i<2;++i) {
+            pts[i].y-=lift;
+            if(pts[i].y<(mode==3?ph+28*s:106*s)) return;
+        }
+    }
     for(int i=0;i<2;++i) {
         const double x=std::round(pts[i].x),y=std::round(pts[i].y);
         const int tint=home::Color(i?c.color2:c.color1);
@@ -85,21 +103,32 @@ void ClosePlayers(double w,double h,double s) {
         gui::Fill({x-2*s,y+14*s,x+2*s,y+16*s},tint);
     }
 }
-void Markers(double w,double h) {
+void Markers(double w,double h,const home::WorldGlyph& glyph) {
     const auto& c=home::Config();
     if(!c.hud || !layout.active || !layout.initialized || layout.room!=kRoomGame || !Active() ||
-       home::SettingsOpen() || couch_input::SharedMenu() || w<120 || h<120) return;
+       couch_input::SharedMenu() || w<120 || h<120) return;
     const int mode=layout.mode;
     const double s=(std::min)({w/1120.,h/650.,1.45});
-    ClosePlayers(w,h,s);
+    const bool settings=home::SettingsOpen();
+    if(!settings) ClosePlayers(w,h,s,glyph);
     const int marks[]={couch_land::Marker(1),couch_land::Marker(2)};
+    const bool panel[]={!layout.lens[0].placing && couch_items::BagOpen(1),
+                        !layout.lens[1].placing && (couch_items::BagOpen(2) || settings)};
     for(int i=0;i<(mode==1?1:2);++i) {
         auto& eye=layout.lens[i];
-        if(!eye.placing && (couch_items::BagOpen(i+1) || (mode==1 && couch_items::BagOpen(2)))) continue;
+        if(mode==1?(panel[0] && panel[1]):panel[i]) continue;
         if(!(eye.appliedWidth>0 && eye.appliedHeight>0)) continue;
         const double pw=mode==2?w*.5:w,ph=mode==3?h*.5:h;
         const double l=mode==2?pw*i:0,t=mode==3?ph*i:0;
-        const gui::Rect box{l,t,l+pw,t+ph};
+        gui::Rect box{l,t,l+pw,t+ph};
+        // The shared camera sees both islands even under an open bag.
+        // Reproject only into the exposed strip so hidden pins become
+        // directional arrows and visible pins keep their world location.
+        if(mode==1) {
+            const double edge=456.*(std::min)({w/1000.,h/660.,1.4});
+            if(panel[0]) box.x1+=edge;
+            if(panel[1]) box.x2-=settings?w*.5:edge;
+        }
         compass::Projection drawn[3];
         int n=0;
         auto draw=[&](double x,double y,int index,bool pin,bool rescue) {
@@ -111,7 +140,7 @@ void Markers(double w,double h) {
                 if(std::abs((u-.5)*pw)>220*s || std::abs(t+v*ph-strip)>45*s) return;
             }
             if(pin && std::hypot(x-eye.actorX,y-eye.actorY)<19) return;
-            auto p=compass::Project(box,u,v,s,mode==3?i+1:0);
+            auto p=compass::Project(box,(l+u*pw-box.x1)/(box.x2-box.x1),v,s,mode==3?i+1:0);
             if(mode!=1 && !eye.placing && p.edge)
                 compass::ClearPlayer(p,box,l+pw*(eye.actorX-eye.left)/eye.appliedWidth,
                                      t+ph*(eye.actorY-eye.top)/eye.appliedHeight,s);
@@ -129,12 +158,12 @@ void Markers(double w,double h) {
             draw(eye.actorX,eye.actorY,i,false,i?home::Data().hp<=0:P1Down());
             continue;
         }
-        if(mode!=1) {
+        if(mode!=1 && !settings) {
             const auto& other=layout.lens[1-i];
             draw(other.actorX,other.actorY,1-i,false,i?P1Down():home::Data().hp<=0);
         }
         for(int j=0;j<2;++j) {
-            const int index=i?j:1-j;
+            const int index=(i || (mode==1 && panel[1]))?j:1-j;
             const int tile=marks[index];
             if(tile>=0 && tile<49) draw(96+(tile%7)*192,96+(tile/7)*192,index,true,false);
         }
@@ -173,25 +202,31 @@ Cover NativeCover(CInstance* world) {
     for(int id:cards)
         if(id>=0 && CallReal(world,"instance_exists",{double(id)})!=0) return Cover::Screen;
     if(!Active()) return Cover::Clear;
-    // Native menus (including NPC handoff) keep their owner badge and
-    // companion panel. Dialogue bubbles should only hide interaction cues.
-    if(couch_input::SharedMenu() || (host>0 && couch_items::FullScreenMenu(FindInstance(host))))
-        return Cover::Context;
+    // An actual conversation owns the display even after the controls
+    // change hands. Transient world text only suppresses nearby cues.
     static const int speech=CoverObject(world,"objText");
-    if(speech>=0 && CallReal(world,"instance_exists",{double(speech)})!=0) return Cover::Context;
+    const bool text=speech>=0 && CallReal(world,"instance_exists",{double(speech)})!=0;
+    const bool menu=host>0 && couch_items::FullScreenMenu(FindInstance(host));
+    if(text && (menu || couch_input::SharedMenu())) return Cover::Screen;
+    if(text || menu || couch_input::SharedMenu()) return Cover::Context;
     return Cover::Clear;
 }
 void __cdecl WorldGui(CInstance* self,CInstance* other) {
     originalGui(self,other);
+    const auto glyph=home::actionGlyph;
+    home::actionGlyph={};
     const auto cover=NativeCover(self);
-    if(cover==Cover::Screen) return;
+    home::nativeOverlayHidden=cover==Cover::Screen;
+    if(home::nativeOverlayHidden) return;
     const gui::ContextHints hints(cover==Cover::Clear);
     gui::Begin(self);
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
     const int ink=gui::Rgb(22,28,44);
-    if(layout.mode==2) gui::Fill({w/2-2,36,w/2+2,h-76},ink,layout.blend);
-    if(layout.mode==3) gui::Fill({0,h/2-2,w,h/2+2},ink,layout.blend);
-    if(gui::ContextHintsAllowed()) Markers(w,h);
+    if(gui::ContextHintsAllowed()) {
+        if(layout.mode==2) gui::Fill({w/2-2,36,w/2+2,h-76},ink,layout.blend);
+        if(layout.mode==3) gui::Fill({0,h/2-2,w,h/2+2},ink,layout.blend);
+        Markers(w,h,glyph);
+    }
     home::Draw(self,layout.mode);
     gui::End();
 }
@@ -588,6 +623,8 @@ bool ViewLimits(float& dx,float& dy) {
     return true;
 }
 void StopViews(CInstance* self) {
+    home::actionGlyph={};
+    home::nativeOverlayHidden=false;
     ready=unavailable=false;
     failures=retryIn=0;
     host=guest=-1;

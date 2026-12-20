@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 function Get-CouchHashes {
     @{
         Previous = '083DE21617764FEC2B8FAB2198AAFD804E6781482D325863B5A3124A11BF41A5'
+        Parity = '0801184C534CDB2D792C646CA10FCFCED47C1DBBFA3E6DBEC1E171388D749A98'
         Session = '2AEDFDC8C39237FB51D98650E49F4B09CB4ACD8B1C55C224FCF166A22A8FD0F2'
         Polish = '4AFC6E7C8B45AB57631845ED0350CB4B0AFEA6BF1100433B654FBEC9EAD34108'
         Recipes = '6827B5EAA1252F02516C61A4FD73FD097296727CB0807141AD21CFF526C0FA57'
@@ -139,6 +140,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     # releases can share a version string, so identify them only by digest.
     $builds = @(
         @{ Digest=$hashes.Previous; Label='1.2.0'; File='Forager-Couch-1.2.0.rollback' }
+        @{ Digest=$hashes.Parity; Label='1.3.2-dev'; File='Forager-Couch-1.3.2-dev.rollback' }
         @{ Digest=$hashes.Session; Label='1.3.1-dev'; File='Forager-Couch-1.3.1-dev.rollback' }
         @{ Digest=$hashes.Polish; Label='1.3.0-dev polish'; File='Forager-Couch-1.3.0-dev-polish.rollback' }
         @{ Digest=$hashes.Recipes; Label='1.3.0-dev recipes'; File='Forager-Couch-1.3.0-dev-recipes.rollback' }
@@ -164,7 +166,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     $recognised = @($release)
     foreach($build in $builds) {
         if($Action -eq 'Install' -and $release -eq $build.Digest) {
-            throw "The packaged DLL is still $($build.Label). Extract Forager-Couch-1.3.2-dev.zip into a fresh folder."
+            throw "The packaged DLL is still $($build.Label). Extract Forager-Couch-1.3.3-dev.zip into a fresh folder."
         }
         $recognised += $build.Digest
     }
@@ -243,7 +245,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     elseif($Action -eq 'Rollback') { Write-Host "Forager Couch $($previous.Label) restored. Start Forager in Steam." }
     elseif($old -eq $desired) { Write-Host 'This release is already installed.' }
     else {
-        Write-Host "Installed Forager Couch 1.3.2-dev in $game."
+        Write-Host "Installed Forager Couch 1.3.3-dev in $game."
         Write-Host 'Launch Forager in Steam and choose Controller. Press Start on pad 2 once P1 can walk in a Classic world.'
         if($old) { Write-Host "To return to $($previous.Label), keep this folder and use Rollback.cmd." }
     }

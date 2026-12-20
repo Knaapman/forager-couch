@@ -441,7 +441,7 @@ int main(){
             coverKind=kind;step(1,rt);CHECK(drawMarker()==0 && hits==0);
             coverKind=0;step();CHECK(drawMarker()==1);
         }
-        home::Config().hud=0;step();CHECK(drawMarker()==0);
+        home::Config().hud=0;step();CHECK(drawMarker()==1);
         home::Config().hud=1;
         step(1,0,0,0,true,0,-1);
         CHECK(aimY==two.y-23 && aimX==two.x && actor::preview.target==0);

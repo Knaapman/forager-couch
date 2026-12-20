@@ -37,7 +37,7 @@ bool menu=false,death=false,hints=true;
 int covering=-1,originalPasses=0,hudPasses=0,beginPasses=0,endPasses=0,assetQueries=0;
 std::string scriptText;
 std::vector<std::string> labels;
-double playerX[2]{};
+double playerX[2]{},playerY[2]{},pinX[2]{};
 std::map<int,yyc::RValue> edges;
 int writes=0;
 unsigned epoch=0;
@@ -289,6 +289,8 @@ void Text(double x,double y,const std::string& str,double scale,int,int) {
     CHECK(x>=0 && x<=sim::width && y>=0 && y<=sim::height && scale>0);
     sim::labels.push_back(str);
     if(str=="p1" || str=="p2") sim::playerX[str=="p1"?0:1]=x;
+    if(str=="p1" || str=="p2") sim::playerY[str=="p1"?0:1]=y;
+    if(str=="1" || str=="2") sim::pinX[str=="1"?0:1]=x;
 }
 void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
 void Fill(const Rect& r,int,double) {
@@ -383,7 +385,7 @@ int main() {
         for(int id:{289,289,412,413,265,287,324}) {
             covering=id;
             WorldGui(&one,&one);
-            CHECK(labels.empty() && frames==paint && hudPasses==draws);
+            CHECK(labels.empty() && frames==paint && hudPasses==draws && home::nativeOverlayHidden);
         }
         covering=-1;death=true;WorldGui(&one,&one);
         CHECK(originalPasses==before+8 && hudPasses==draws && frames==paint);
@@ -396,7 +398,11 @@ int main() {
         const int draws=hudPasses;
         covering=410;browsing[0]=true;frame();
         CHECK(!hints && labels.empty() && hudPasses==draws+1 && browsing[0] && gui::ContextHintsAllowed());
-        covering=411;frame();CHECK(hints && labels.size()==1 && browsing[0]);
+        const int painted=frames;
+        menu=true;frame();menu=false;
+        shared=true;frame();shared=false;
+        CHECK(labels.empty() && hudPasses==draws+1 && frames==painted && browsing[0] && home::nativeOverlayHidden);
+        covering=411;frame();CHECK(hints && labels.size()==1 && browsing[0] && !home::nativeOverlayHidden);
         covering=-1;menu=true;frame();CHECK(!hints && labels.empty());
         menu=false;shared=true;frame();CHECK(!hints && labels.empty());
         shared=false;browsing[0]=false;
@@ -406,7 +412,7 @@ int main() {
             CHECK(CoverObject(&one,invalid)==-1);
         room=yyc::kRoomGame;covering=-1;frame();CHECK(hints && labels.size()==2);
     }
-    puts("PASS dialogue and native menus mute contextual cues only, private panels stay drawn, unrelated assets and skill handoff remain untouched");
+    puts("PASS native dialogue hides HUD for both owners, ambient text preserves private panels, skill handoff still works");
     browsing[0]=true;frame();CHECK(labels.size()==1 && labels[0]=="p1");
     browsing[0]=false;shared=true;frame();CHECK(labels.empty());
     shared=false;settings=true;frame();CHECK(labels.empty());
@@ -422,6 +428,15 @@ int main() {
         two.x=one.x;two.y=one.y;home::Config().view=0;frame();
         CHECK(labels.size()==2 && labels[0]=="p1" && labels[1]=="p2");
         CHECK(std::abs(playerX[1]-playerX[0])>width*.02);
+        const double normal=playerY[1];
+        const double gx=cameras[1].x+cameras[1].w*playerX[1]/width;
+        const double gy=cameras[1].y+cameras[1].h*normal/height;
+        home::RememberGlyph(gx,gy);
+        frame();
+        CHECK(labels.size()==2 && playerY[0]==playerY[1] && playerY[1]<normal-20);
+        CHECK(!home::actionGlyph.visible);
+        frame();CHECK(labels.size()==2 && playerY[1]==normal);
+        puts("PASS close player badges clear an action glyph for its visible frame only");
         browsing[0]=true;frame();CHECK(labels.empty());
         browsing[0]=false;menu=true;frame();CHECK(labels.empty());
         menu=false;two.x=one.x+42;frame();CHECK(labels.empty());
@@ -441,6 +456,18 @@ int main() {
     CHECK(Marker(1)==23 && Marker(2)==25 && !writes);
     two.x=one.x+42;
     frame();CHECK(labels.size()==2);
+    for(auto bounds:{std::pair<int,int>{1024,768},{1280,720},{2560,1080}}) {
+        width=cameras[0].pw=bounds.first; height=cameras[0].ph=bounds.second;
+        for(int i:{0,1}) {
+            browsing[i]=true;
+            frame();
+            CHECK(mode==1 && labels.size()==2 && labels.front()==(i?"1":"2"));
+            const double cover=456.*(std::min)({width/1000.,height/660.,1.4});
+            for(double x:pinX) CHECK(i?x<width-cover-8:x>cover+8);
+            browsing[i]=false;
+        }
+    }
+    puts("PASS shared view reprojects both pins clear of either backpack and prioritizes the playing partner");
     two.x=686;
     couch_land::Draw(1,false);couch_land::Draw(2,true);
     CHECK(!press(1,128) && Marker(1)==-1 && Marker(2)==25);

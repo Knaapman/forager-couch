@@ -1,3 +1,4 @@
+#include "couch_stations.h"
 // Independent station panels. Only Y invokes the global native menu.
 #include "couch_craft.h"
 #include "couch_home.h"
@@ -139,18 +140,9 @@ std::string Kind(CInstance* station) {
     CallBuiltin("object_get_name",station,1,&arg,&name);
     auto key=ToString(name);
     Free(&name);
-    // Same object names as the supported interactions in couch_items.cpp.
-    // Never inspect banks, vaults, traps, power or special station storage.
-    static const std::map<std::string,std::string> supported={
-        {"objForge","forge"},{"objSewingStation","sewing station"},
-        {"objCookpot","cookpot"},{"objMill","mill"},{"objCauldron","cauldron"},
-        {"objInscriptionTable","inscription table"},{"objFlowerPress","flower press"},
-        {"objFactory","factory"},{"objCarpentryStation","carpentry"},
-        {"objMasonryTable","masonry"},{"objSigilMaker","sigil maker"},
-        {"objSpiritForge","spirit forge"}
-    };
-    auto it=supported.find(key);
-    return it==supported.end()?std::string{}:it->second;
+    const auto* e=stations::Match(int(arg.real),key);
+    return e && e->route==stations::Route::Craft ? e->label : std::string{};
+
 }
 
 int Integer(double n) { return n>=0 && n<=1000000000 && n==std::floor(n) ? int(n) : -1; }

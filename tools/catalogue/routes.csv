@@ -1,0 +1,91 @@
+id,name,parent,status,route,check
+27,objSlimeKing,23,verify,Boss,Slime King uses parEnemy directly
+32,objSkeletonKing,24,verify,Boss,Check target switching
+34,objDemonBoss,24,verify,Boss,Check area damage
+36,objThunderSpiritBoss,24,verify,Boss,Check projectiles
+41,objWizrobBoss,24,verify,Boss,Check phase changes
+42,objDarkBeet,24,verify,Boss,Check shared completion
+44,objDummy,23,verify,Review,Check training dummy event purpose
+45,objToxicGuardian,23,verify,Boss,Toxic Guardian uses parEnemy directly
+47,parNPC,20,shared,NPC,Only known requests and dialogue
+48,objModNPC,47,verify,Review,Modded behaviour is unknown
+53,objArchaeologist,47,shared,NPC,Museum dialogue
+60,objHopFrog,47,verify,NPC,Custom event overrides base NPC
+63,objTrader,47,verify,NPC,Custom trade event overrides base NPC
+65,objFairy,64,verify,Review,Check healing recipient and bottle actions
+70,objCow,64,verify,Review,Check item-specific milking
+71,objChicken,64,independent,Animal,Product cooldown
+72,objSheep,64,independent,Animal,Product cooldown
+73,objMagicDeer,64,independent,Animal,Product cooldown
+75,objBossKey,74,shared,Key,Check follower and frozen state
+79,objPet,21,shared,Animal,Single pet toggle
+108,parStructure,80,verify,Root,Resolve only allowlisted stations
+109,objFurnace,108,independent,Craft,Private crafting
+110,objForge,108,independent,Craft,Private crafting
+111,objSewingStation,108,independent,Craft,Private crafting
+112,objFishTrap,108,independent,Collect,Requires catch
+113,objCookpot,108,independent,Craft,Private crafting
+114,objVault,108,independent,Trade,Private preview then shared transfer
+119,objMiningRod,108,shared,Native,Native station event
+120,objBallista,108,shared,Native,Native station event
+121,objMill,108,independent,Craft,Private crafting
+122,objCauldron,108,independent,Craft,Private crafting
+123,objInscriptionTable,108,independent,Craft,Private crafting
+124,objFlowerPress,108,independent,Craft,Private crafting
+125,objBank,108,independent,Collect,Requires payout
+126,objPowerPlant,108,shared,Native,Native station event
+127,objFactory,108,independent,Craft,Private crafting
+128,objMarket,108,independent,Trade,Private preview then shared purchase
+130,objOffshoreDrill,108,shared,Native,Native station event
+131,objShrine,108,shared,Hold,Check cooldown and boon selection
+132,objSlotMachine,108,shared,Hold,Check price and single transaction
+134,objSpiritCrystal,108,independent,Craft,Spirit Forge is a display name
+135,objSigilMaker,108,independent,Craft,Private crafting
+136,objCarpentryStation,108,independent,Craft,Private crafting
+137,objMasonryTable,108,independent,Craft,Private crafting
+139,objGate,138,shared,Native,Gate inherits from fence
+140,objBed,108,missing,Review,No P2 station mapping
+145,objDisplayCase,108,shared,Native,Native station event
+148,objVoidPortal,108,missing,Review,Leave Void travel with P1
+150,objTreasureChest,149,shared,Chest,Check key price or dungeon reward
+151,objTreasureChestSmall,149,shared,Chest,Check room restrictions
+152,objTreasureChestVoid,149,shared,Chest,Check room restrictions
+153,objTreasureChestSmallFrozen,149,shared,Chest,Requires thaw
+154,objSignpost,108,missing,Review,Check text input requirements
+155,objObelisk,149,missing,Review,Check shared buff lifecycle
+158,objLocomotive,149,missing,Review,Check movement and fuel
+159,objBobber,-100,verify,Review,Check fishing ownership
+164,objPushDownPillar,149,independent,Puzzle,Free action
+165,objDruidTree,149,shared,Door,Travel
+166,objWardrobe,149,shared,Interior,P1 wardrobe
+167,objGiantBeet,80,shared,Talk,Dialogue outside NPC hierarchy
+171,objMuseum,149,shared,Door,Travel
+172,objMuseumBundle,149,shared,Interior,Check donation and reward
+177,objSleepingStatue,149,missing,Review,Check item cost
+180,objComputerTerminal,149,independent,Puzzle,Requires usable
+181,objRunicPillar,149,independent,Puzzle,Requires usable
+182,objVolcanoPushDownPillar,149,independent,Puzzle,Requires usable
+183,objBloodAltar,149,missing,Review,Check health cost and boon ownership
+185,objWizardTower,149,shared,Door,Travel
+186,objBookcase,149,shared,Interior,Read in tower
+187,objSlimePortal,149,missing,Review,Check boss challenge entry
+188,objGemSocketPillar,149,missing,Review,Check offering cost
+190,objSkullBrazier,149,independent,Puzzle,Unlit only
+191,objBell,149,shared,Puzzle,Check native bell sequence
+192,objAncientTombEntrance,149,shared,Door,Travel
+193,objElectricCube,149,independent,Puzzle,Free action
+197,objSkullMazeEntrance,149,shared,Door,Travel
+198,objCrystalCaveEntrance,149,shared,Door,Travel
+200,objMirror,149,independent,Puzzle,Free action
+201,objMinecart,149,missing,Review,Check ride ownership
+203,objFireTempleEntrance,149,shared,Door,Travel
+205,objFireTempleBrazier,149,independent,Puzzle,Unlit only
+207,objDungeonLantern,149,independent,Puzzle,Free action
+209,objDungeonDoor,271,verify,Automatic,Native gate follows P1 and key
+210,objSpaceTower,149,shared,Door,Check destination and gear
+211,objSpacePortal,149,shared,Door,Check reward before return
+259,objChooseBoon,238,shared,Menu,Check owner after opening shrine
+260,objSlots,238,shared,Menu,Check owner after paid spin
+276,objDoorBackToGame,-100,shared,Door,Return trip
+281,parResource,-100,independent,Pickup,Resource pickup uses Other 10
+326,objModStructure,108,verify,Review,Modded behaviour is unknown

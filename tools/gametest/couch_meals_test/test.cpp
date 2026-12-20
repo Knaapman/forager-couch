@@ -20,6 +20,7 @@ namespace couch_input {
 const Pad& Primary() { return fake::primary; }
 unsigned FocusEpoch() {return fake::epoch;}
 void GuardGuestExit() {}
+void GuardHostAction() {}
 void Personal(bool,bool) {}
 void FullMenu() {}
 void SetSharedMenu(bool active,bool) { fake::shared=active; }

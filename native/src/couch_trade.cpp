@@ -1,3 +1,4 @@
+#include "couch_stations.h"
 // Vault and market inventory Step handlers own both sides of their transfers.
 // Read the live stock here. A full transaction goes through the original UI,
 // never a sequence of synthetic RemoveItem, GainItem or currency writes.
@@ -66,8 +67,9 @@ Kind Identify(CInstance* target) {
     if(!Id(arg.real)) return Kind::None;
     const auto name=CallBuiltin("object_get_name",target,1,&arg,&out)?ToString(out):"";
     Free(&out);
-    if(arg.real==kVault && name=="objVault") return Kind::Vault;
-    return name=="objMarket"?Kind::Market:Kind::None;
+    const auto* entry=stations::Match(int(arg.real),name);
+    if(!entry || entry->route!=stations::Route::Trade) return Kind::None;
+    return entry->object==kVault?Kind::Vault:Kind::Market;
 }
 bool Host(CInstance* first,int id) {
     return id>0 && first && FindInstance(id)==first && !IsDeactivated(first) &&

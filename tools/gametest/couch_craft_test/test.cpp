@@ -22,7 +22,7 @@ struct CInstance {
 }
 namespace sim {
 using namespace yyc;
-CInstance p1{1,22,0},p2{2,22,100},station{100,501,0},other{101,501,100};
+CInstance p1{1,22,0},p2{2,22,100},station{100,110,0},other{101,110,100};
 std::map<int,int> bag;
 std::map<int,int> stockQueries;
 std::map<int,int> spent;
@@ -78,21 +78,21 @@ std::string ToString(const RValue& x){
     CHECK(x.kind==kString);
     if(x.i32==1903) return "Forager";
     if(x.i32==1904) return "furnace";
-    if(x.i32==504) return "objCookpot";
-    if(x.i32==505) return "objMill";
-    if(x.i32==506) return "objInscriptionTable";
-    if(x.i32==507) return "objFactory";
-    if(x.i32==508) return "objSpiritForge";
-    if(x.i32==509) return "objSigilMaker";
-    if(x.i32==510) return "objCauldron";
-    if(x.i32==511) return "objFlowerPress";
-    return x.i32==501?"objForge":x.i32==502?"objSewingStation":"objBank";
+    if(x.i32==113) return "objCookpot";
+    if(x.i32==121) return "objMill";
+    if(x.i32==123) return "objInscriptionTable";
+    if(x.i32==127) return "objFactory";
+    if(x.i32==134) return "objSpiritCrystal";
+    if(x.i32==135) return "objSigilMaker";
+    if(x.i32==122) return "objCauldron";
+    if(x.i32==124) return "objFlowerPress";
+    return x.i32==110?"objForge":x.i32==111?"objSewingStation":"objBank";
 }
 bool GetVar(int id,int key,RValue* out) {
     if(id==200 && key==0x83E){ *out=Tag(1900); return true; }
     if(id==200 && key==0x5cc){ *out=Tag(1000); return true; }
     auto* a=FindInstance(id);
-    CHECK(a && a->kind!=503 && !a->asleep);
+    CHECK(a && a->kind!=125 && !a->asleep);
     if(key==0x149 && sim::missingSlot) return false;
     if(sim::fresh && ((key==0x149 && a->original==-4) || (key==0x14c && !a->duration))) {
         if(sim::fresh==1) return false;
@@ -198,7 +198,7 @@ RValue* __cdecl Remove(CInstance*,CInstance*,RValue* out,int argc,RValue** args)
     if(sim::debits==4) {
         switch(sim::fault) {
         case 1: sim::station.x+=1; break;
-        case 2: sim::station.kind=503; break;
+        case 2: sim::station.kind=125; break;
         case 3: sim::station.asleep=true; break;
         case 4: sim::station.item=72;sim::station.runs=3; break;
         case 5: sim::p1.x=70; break;
@@ -298,7 +298,7 @@ void Text(double x,double y,const std::string& s,double scale,int,int align){
 namespace sim {
 using namespace coop::couch_craft;
 void Ready() {
-    p1={1,22,0};p2={2,22,100};station={100,501,0};other={101,501,100};
+    p1={1,22,0};p2={2,22,100};station={100,110,0};other={101,110,100};
     bag={{0,24},{1,20},{3,8},{4,10}}; cost={0,3,1,1,3,1,4,2};
     missingSlot=menu=locked=failedWrite=brokenBag=replaced=false;
     fresh=0;
@@ -326,7 +326,7 @@ void VerifyEmpty() {
 }
 void Teach() {
     Reset();Ready(); StartWatch(); Buy(station); EndWatch(); Ready();
-    CHECK(learned.size()==1 && learned.at(501).size()==1);
+    CHECK(learned.size()==1 && learned.at(110).size()==1);
 }
 void Busy(CInstance& target,int owner) {
     target.item=target.original=54;target.duration=90;target.runs=2;target.timer=45;
@@ -384,7 +384,7 @@ void RecipeBooks() {
     };
     auto thread=[] {
         Reset();Ready();
-        station.kind=other.kind=502;rowSize=13;
+        station.kind=other.kind=111;rowSize=13;
         cost.clear();prices={{20,{7,3}}};
         labels={{7,"fiber"},{20,"thread"}};
         bag={{7,1}};
@@ -686,7 +686,7 @@ void IngredientBooks() {
     Reset();CHECK(!combined[0] && !combined[1] && Progress(2).empty());
     std::puts("PASS opt-in team lists add both requested quantities before one shared stock read and preserve each pad's display preference");
 
-    Ready();rowSize=13;cost.clear();station.kind=kFurnace;other.kind=510;
+    Ready();rowSize=13;cost.clear();station.kind=kFurnace;other.kind=122;
     prices={{39,{28,1,31,2,32,3,33,4,34,5,4,6}},{85,{10,4,24,2,4,1}}};
     labels={{39,"royal steel"},{85,"bomb"},{10,"ore"},{24,"iron"},{4,"coal"}};
     screenW=640;screenH=480;bag.clear();
@@ -880,9 +880,9 @@ int main() {
     Ready();
     for(int k=0;k<200;++k) Observe(&p1,&p2,false);
     CHECK(reads==0);
-    station.kind=503;
+    station.kind=125;
     CHECK(!Supports(&station) && !Open(&p1,&station,1));
-    station.kind=501;
+    station.kind=110;
     CHECK(Supports(&station) && Open(&p1,&station,1));
     Draw(&p1,true,1);
     CHECK(text.count("repeat a recipe"));
@@ -891,11 +891,11 @@ int main() {
     StartWatch(); StartWatch();
     CHECK(reads==1);
     Buy(station); EndWatch();
-    CHECK(reads==2 && learned.at(501).size()==1 && !debits);
+    CHECK(reads==2 && learned.at(110).size()==1 && !debits);
     CHECK(!Open(&p1,&station,1) && note=="item 40 x2 left");
     std::puts("PASS unsupported station denied, no gameplay scans, native handoff, batch and busy status");
 
-    Ready();other.kind=502;
+    Ready();other.kind=111;
     CHECK(Open(&p1,&station,1) && Open(&p1,&other,2));
     CHECK(hostPanel.recipes.size()==1 && panel.recipes.empty());
     Press(2,A);CHECK(!debits);Press(2,B);
@@ -921,7 +921,7 @@ int main() {
         if(i==7) station.duration=99;
         if(i==8) station.asleep=true;
         if(i==9) station.x=10;
-        if(i==10) station.kind=502;
+        if(i==10) station.kind=111;
         if(i==11) cost[0]=1;
         if(i==12) cost[1]=1.5;
         if(i==13) cost[0]=40;
@@ -936,7 +936,7 @@ int main() {
     Reset();Ready();
     Observe(&p1,&p2,true);
     StartWatch();Buy(station);EndWatch();
-    CHECK(learned.at(501).size()==1);
+    CHECK(learned.at(110).size()==1);
     std::puts("PASS late crafting UI can teach a verified recipe");
     for(int i=0;i<10;i++) {
         Teach();
@@ -945,7 +945,7 @@ int main() {
         if(i==1) cost[1]=2;
         if(i==2) sim::time=99;
         if(i==3) limit=0;
-        if(i==4) other.kind=502;
+        if(i==4) other.kind=111;
         if(i==5) other.asleep=true;
         if(i==6) other.x=200;
         if(i==7) bag.erase(4);
@@ -993,7 +993,7 @@ int main() {
     // Independent hand-written examples. A native row can use a different
     // material order or a different amount than a public recipe guide.
     Reset();Ready();
-    station.kind=502;rowSize=13;cost={7,3};labels[20]="Thread";bag={{7,14}};
+    station.kind=111;rowSize=13;cost={7,3};labels[20]="Thread";bag={{7,14}};
     CHECK(Inspect(&p1,&station,1) && hostPanel.recipes.size()==1);
     CHECK(hostPanel.recipes[0].item==20 && hostPanel.recipes[0].available==4);
     Press(1,XINPUT_GAMEPAD_X);Draw(&p1,true,1);
@@ -1007,8 +1007,8 @@ int main() {
 
     for(int i=0;i<9;++i) {
         Reset();Ready();
-        station.kind=502;rowSize=13;cost={7,2};labels[20]="thread";bag={{7,4}};
-        if(i==0) station.kind=501;
+        station.kind=111;rowSize=13;cost={7,2};labels[20]="thread";bag={{7,4}};
+        if(i==0) station.kind=110;
         if(i==1) labels[20]="unknown item";
         if(i==2) cost[0]=6;
         if(i==3) rowSize=12;
@@ -1023,9 +1023,9 @@ int main() {
     }
     std::puts("PASS unknown label, wrong station, ingredient mismatch, missing fields, lock, duration and stale row excluded");
 
-    const std::map<std::string,int> kinds={{"furnace",109},{"forge",501},{"sewing station",502},
-        {"cookpot",504},{"mill",505},{"inscription table",506},{"factory",507},{"spirit forge",508},
-        {"sigil maker",509},{"cauldron",510},{"flower press",511}};
+    const std::map<std::string,int> kinds={{"furnace",109},{"forge",110},{"sewing station",111},
+        {"cookpot",113},{"mill",121},{"inscription table",123},{"factory",127},{"spirit forge",134},
+        {"sigil maker",135},{"cauldron",122},{"flower press",124}};
     std::set<int> unique;
     for(const auto& spec:supplies) {
         Reset();Ready();
@@ -1042,12 +1042,28 @@ int main() {
         CHECK(station.item==spec.item && station.runs==2 && bag.empty() && debits==int(spec.materials.size()));
     }
     CHECK(unique.size()==64);
+    int spirits=0;
+    for(const auto& spec:supplies) if(std::string(spec.station)=="spirit forge") {
+        Reset();Ready();other.kind=134;rowSize=13;labels[spec.item]=spec.name;
+        CHECK(spec.item==191 || spec.item==214 || spec.item==215);
+        cost.clear();bag.clear();
+        for(int id:spec.materials) {
+            cost.push_back(id);cost.push_back(3);bag[id]=6;
+        }
+        CHECK(Inspect(&p1,&other,2) && panel.recipes.size()==1);
+        Press(2,A);
+        CHECK(other.item==spec.item && other.runs==1 && debits==int(spec.materials.size()));
+        for(int id:spec.materials) CHECK(bag.at(id)==3);
+        ++spirits;
+    }
+    CHECK(spirits==3 && !coop::stations::Match(134,"objForge") && !coop::stations::Match(110,"objSpiritCrystal"));
+    std::puts("PASS P2 Spirit Forge queues all three recipes once with matching name and object ID");
     std::puts("PASS 64 candidate shapes across eleven station types, including six-material charges and panel bounds");
 
     for(int i=1;i<=4;++i) {
         Reset();Ready();
         fresh=i==4?1:i;failedWrite=i==4;
-        other.kind=505;rowSize=13;cost={54,6};labels[233]="Berry Seeds";bag={{54,24}};
+        other.kind=121;rowSize=13;cost={54,6};labels[233]="Berry Seeds";bag={{54,24}};
         CHECK(Inspect(&p1,&other,2) && panel.recipes.size()==1);
         Press(2,A);
         if(i<=2) CHECK(other.item==233 && other.original==233 && other.duration==90 &&
@@ -1059,7 +1075,7 @@ int main() {
 
     for(int i=0;i<6;++i) {
         Reset();Ready();
-        other.kind=509;rowSize=13;cost={211,10,10,500,42,2};
+        other.kind=135;rowSize=13;cost={211,10,10,500,42,2};
         labels[237]="Slime Sigil";bag={{211,20},{10,1000},{42,4}};
         if(i==1) cost[3]=501;
         if(i==2) cost[1]=101;
@@ -1076,7 +1092,7 @@ int main() {
     std::puts("PASS sigil bulk input only accepts the matching material, rechecks payment and charges P2 correctly");
 
     Reset();Ready();
-    station.kind=510;other.kind=511;rowSize=13;cost={6,10,36,10,11,1,55,10};
+    station.kind=122;other.kind=124;rowSize=13;cost={6,10,36,10,11,1,55,10};
     labels[88]="Healing Potion";bag={{6,10},{55,10},{36,10},{11,1}};
     CHECK(Inspect(&p1,&station,1) && Inspect(&p1,&other,2));
     CHECK(hostPanel.recipes.size()==1 && panel.recipes.empty());
@@ -1113,8 +1129,8 @@ int main() {
     std::puts("PASS a running job never authorizes an unknown quick recipe or auto-selects an unrelated item on RT");
 
     Reset();Ready();
-    station.kind=502;rowSize=13;cost={7,2};labels[20]="thread";bag={{7,120}};
-    StartWatch();Buy(station,20,20);EndWatch();CHECK(learned.at(502).size()==1);
+    station.kind=111;rowSize=13;cost={7,2};labels[20]="thread";bag={{7,120}};
+    StartWatch();Buy(station,20,20);EndWatch();CHECK(learned.at(111).size()==1);
     station.item=-4;station.runs=0;
     CHECK(Inspect(&p1,&station,1) && hostPanel.recipes.size()==1);
     Press(1,XINPUT_GAMEPAD_X);CHECK(hostPanel.quantity==10);
@@ -1218,7 +1234,7 @@ int main() {
     Press(1,RB);Press(1,Right);
     CHECK(hostPanel.row==4 && hostPanel.quantity==2 && Bookmark(1)==100);
     Close(1);
-    learned.at(501).erase(learned.at(501).begin());
+    learned.at(110).erase(learned.at(110).begin());
     CHECK(Resume(&p1,&p1,1,100) && hostPanel.quantity==1 && hostPanel.row==3);
     CHECK(hostPanel.recipes[3].item==44 && !debits);
     Draw(&p1,true,1);CHECK(text.count("item 44"));
@@ -1230,7 +1246,7 @@ int main() {
     CHECK(observation.requested==101 && observation.owner==2);
     StartWatch();CHECK(observation.stations.size()==1 && observation.stations[0].id==101);
     Buy(other);EndWatch();
-    CHECK(learned.at(501).size()==1 && recipient==2);
+    CHECK(learned.at(110).size()==1 && recipient==2);
     Ready();CHECK(Inspect(&p1,&other,2));Press(2,Y);
     for(int i=0;i<15;++i) EndWatch();
     CHECK(observation.requested==kNoOne);
@@ -1257,7 +1273,7 @@ int main() {
         if(i==0) Press(2,B);
         if(i==1) p2.x+=39;
         if(i==2) other.x+=1;
-        if(i==3) other.kind=502;
+        if(i==3) other.kind=111;
         if(i==4) other.asleep=true;
         if(i==5) locked=true;
         if(i==6) cost[1]+=1;
@@ -1338,13 +1354,13 @@ int main() {
     CHECK(learned.empty() && singles.size()==1);
     bag[40]=1;
     FullCraft(other,2);
-    CHECK(learned.at(501).size()==1 && singles.empty() && recipient==2);
+    CHECK(learned.at(110).size()==1 && singles.empty() && recipient==2);
     CHECK(Inspect(&p1,&station,1) && hostPanel.recipes.size()==1 && hostPanel.recipes[0].available==1);
     Press(1,XINPUT_GAMEPAD_X);Press(1,Right);
     Draw(&p1,true,1);CHECK(text.count("one at a time") && hostPanel.quantity==1);
     Press(1,A);CHECK(station.item==40 && station.runs==1 && debits==4);
     Ready();FullCraft(station,1,2);
-    CHECK(learned.at(501).size()==1 && learned.at(501).front().batchLimit==10);
+    CHECK(learned.at(110).size()==1 && learned.at(110).front().batchLimit==10);
     CHECK(Inspect(&p1,&other,2) && panel.recipes[0].available==3);
     std::puts("PASS two exact single purchases plus backpack output teach a single-run recipe, then a proven batch raises its limit");
 
@@ -1353,7 +1369,7 @@ int main() {
         if(i) bag[40]=1;
         if(i==1) cost[1]+=1;
         if(i==2) station.x=7;
-        if(i==3) station.kind=502;
+        if(i==3) station.kind=111;
         if(i==4) Reset();
         if(i==5) locked=true;
         if(i==6) {StartWatch();Buy(station,40,1);EndWatch();}

@@ -7,6 +7,7 @@ namespace couch_input {
 
 // Coordinates in room orientation (+y down). Button bits are XINPUT_GAMEPAD_*
 // plus the two unused bits below, for analog triggers over threshold.
+constexpr float kMoveThreshold = .08f;
 constexpr unsigned kLT = 0x400, kRT = 0x800;
 struct Pad {
     bool connected = false;
@@ -33,6 +34,7 @@ unsigned FocusEpoch();
 // P2 can acknowledge a reward without taking over P1's controller.
 void Reward(int instance);
 void GuardGuestExit();
+void GuardHostAction();
 void Personal(bool available, bool open); // joined gameplay only; false,false on menus/leave
 void PanelButtons(Pad& guest,bool left,bool right); // require a fresh hold for the shared screen
 void FullMenu(); // P1 Y in personal pack: request vanilla Items while available

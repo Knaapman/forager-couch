@@ -1,10 +1,10 @@
-# Forager Couch 1.3.2-dev • Quick start
+# Forager Couch 1.3.3-dev • Quick start
 
-**Private test build.** The new pick cursor and animal interactions still need live testing. For the public 1.2.0 release, use [that version’s controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md). For this build, see [combat presets and mining XP](BALANCE.md) and [test results](TESTS.md). Tap **View** on P2, then use **LB / RB** to reach settings page 3. Use the D-pad to adjust combat settings. Save with **A** or **B**.
+**Private test build.** This build has only been tested offline. For the public 1.2.0 release, use [that version’s controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md). For this build, see [combat presets and mining XP](BALANCE.md) and [test results](TESTS.md). Tap **View** on P2, then use **LB / RB** to reach settings page 3. Use the D-pad to adjust combat settings. Save with **A** or **B**.
 
-**Install or upgrade from 1.2.0 or the packaged 1.3.1-dev.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore your previous mod. These scripts leave your saves in place.
+**Install or upgrade from 1.2.0 or the packaged 1.3.1-dev or 1.3.2-dev.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore your previous mod. These scripts leave your saves in place.
 
-**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.2-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
+**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.3-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
 
 ## Play with two controllers
 
@@ -16,6 +16,16 @@
 **On one TV/monitor**, use Forager’s Fullscreen option on the flag tab. In a world, aim at a tree and hold **X** to harvest. P2 can also hold **RT**.
 
 **Want a quick check before exploring?** Stand by a furnace. P1 opens it with **A** while P2 keeps gathering. Swap roles, then have both players open their own panels. Look for an **A** symbol near available interactions. The game keeps ordinary prompts small and clears them during dialogue, rewards and transitions.
+
+## Interactions to try together
+
+- **Spirit Forge** — Press **A** to browse Great Skull, Void Steel and Cosmic Steel when unlocked. Your partner can keep playing. The first valid order uses the materials and occupies that station.
+- **Shrine or slot machine** — Stand still and hold **A** alone for one second. Check the warning and coin price. Release to cancel. Let go of A before choosing anything in the game’s shared screen. The initiating player controls it.
+- **Giant Beet** — As P2, press **A**, read the prompt and press **A** again within 2.4 seconds. P1 uses the usual dialogue button.
+- **Transfers** — Release the stick or page buttons before changing a stack. If you both change the same stack, check the new amounts and press again.
+- **Travel** — Close both panels, approach the entrance and hold **A** for one second. Keep your partner’s A button released.
+
+Extra HUD can be off while you use the basic ground cursor, interaction buttons and confirmation warnings. For unsupported objects such as the Blood Altar, use P1. [See the remaining interaction list](TESTS.md#interaction-coverage).
 
 ## Four shortcuts for both players
 

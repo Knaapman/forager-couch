@@ -1,4 +1,4 @@
-> **Private 1.3.2-dev build.** The controls and balance notes below describe work in progress. The download and screenshots show **1.2.0**, the public release. [1.2.0 controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md) · [Development test results](TESTS.md)
+> **Private 1.3.3-dev build.** The controls and balance notes below describe work in progress. The download and screenshots show **1.2.0**, the public release. [1.2.0 controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md) · [Development test results](TESTS.md)
 
 <h1 align="center"><img src="docs/forager-couch.svg" width="960" alt="Forager Couch"></h1>
 
@@ -24,9 +24,9 @@
 **You’ll need** Windows, [Forager on Steam](https://store.steampowered.com/app/751780/Forager/) **4.1.9** (build **6160665**) and **two XInput controllers**. One copy runs both players. No second account, server or keyboard is needed to play.
 
 1. **Back up your island.** Close Forager. Copy `%LOCALAPPDATA%\Forager` and, if present, `%LOCALAPPDATA%\ForagerCouch\Profiles` somewhere safe.
-2. **Install once.** For the public release, extract [Forager-Couch-1.2.0.zip](https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip). For private testing, use the built 1.3.2-dev package. In a new writable folder, run **Install.cmd** and keep the folder for removal. The [installer](Deploy.ps1) places the unsigned mod file `version.dll` beside `Forager.exe`. [Upgrade instructions](COUCH.md#install-or-remove)
+2. **Install once.** For the public release, extract [Forager-Couch-1.2.0.zip](https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip). For private testing, use the built 1.3.3-dev package. In a new writable folder, run **Install.cmd** and keep the folder for removal. The [installer](Deploy.ps1) places the unsigned mod file `version.dll` beside `Forager.exe`. [Upgrade instructions](COUCH.md#install-or-remove)
 3. **Start in Steam.** Connect both pads and choose **Controller** if asked.
-4. **Check the main menu.** In 1.3.2-dev, look for a green **Couch Co-op Ready** at the top right. **0 mods** is normal here. That counter tracks Workshop mods separately.
+4. **Check the main menu.** In 1.3.3-dev, look for a green **Couch Co-op Ready** at the top right. **0 mods** is normal here. That counter tracks Workshop mods separately.
 5. **Join with Start.** Load a Classic island or choose **Play → + → Classic** for a fresh world. Try it without other mods first. Once P1 can walk, press <kbd>Start</kbd> on pad 2. Look for the second set of hearts on the right. Try opening your backpack with <kbd>↑</kbd> while your partner chops a tree.
 
 **Test status** · Steam testing used two virtual Xbox controllers. Physical pads and a full campaign still need playtesting. [Results and known limits →](TESTS.md)
@@ -46,11 +46,13 @@
 
 [Follow an island from the first bridge to the next land purchase](docs/PLAY.md) · [See the boss fights and rewards](docs/PLAY.md#boss-fights-and-rewards)
 
-## Private controller changes in 1.3.2-dev
+## Private controller changes in 1.3.3-dev
+
+Either player can open the private Spirit Forge panel. Hold **A** for one second at shrines and slot machines. P2 can confirm Giant Beet dialogue with a second tap. [Controller instructions](START.md#interactions-to-try-together) · [Interaction audit](tools/catalogue/README.md)
 
 P2’s pick cursor now uses the game’s ground markers. P2 can tap **A** near ready chickens, sheep, magic deer and the shared pet. These changes have only been tested offline. [Test coverage](TESTS.md)
 
-## Planning and automation in 1.3.2-dev
+## Planning and automation in 1.3.3-dev
 
 Preview a market bill with **Left / Right** or press **X** on a vault item to find more of it in active vaults. Your recipe and building pins stay with you if you reconnect before leaving the world. The native trade menu still handles actual purchases and transfers.
 
@@ -86,7 +88,7 @@ To adjust these settings, press **View on pad 2**. Use **LB / RB** to switch pag
 
 ## Keep this handy on the couch
 
-**1.3.2-dev controls.** Use the four D-pad shortcuts while walking. In a backpack, Up and Down browse items while Left and Right transfer them. If you downloaded **1.2.0**, use the [controls for that release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
+**1.3.3-dev controls.** Use the four D-pad shortcuts while walking. In a backpack, Up and Down browse items while Left and Right transfer them. If you downloaded **1.2.0**, use the [controls for that release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
 
 | Action | Controller |
 | --- | --- |

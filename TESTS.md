@@ -1,8 +1,8 @@
-# Forager Couch 1.3.2-dev
+# Forager Couch 1.3.3-dev
 
 **Offline-tested candidate.** This package has not been installed or run in Steam. The previous build is still installed on the development PC. Screenshots from 1.3.1-dev show the original cursor problem.
 
-The packaged DLL has SHA-256 `0801184C534CDB2D792C646CA10FCFCED47C1DBBFA3E6DBEC1E171388D749A98`. It targets Steam Forager 4.1.9, build 6160665. See [controller guide](START.md), [rebuild instructions](COUCH.md#rebuild) and [rollback](tools/gametest/deploy_test/README.md).
+The packaged DLL has SHA-256 `B4CF9C0ABA6D8E9F31143BDDBB369B3EECDDA620445A4971DF2E80ADB28EB31A`. It targets Steam Forager 4.1.9, build 6160665. See [controller guide](START.md), [rebuild instructions](COUCH.md#rebuild) and [rollback](tools/gametest/deploy_test/README.md).
 
 ## Changes since the last Steam playtest
 
@@ -11,9 +11,21 @@ The packaged DLL has SHA-256 `0801184C534CDB2D792C646CA10FCFCED47C1DBBFA3E6DBEC1
 | Pick cursor | The marker uses the installed cursor sprite and selection size. Tests verify the resource and herb drawing order, vertical offsets and absence of a duplicate at the end of the frame. Other pick targets use P2’s own draw pass. | Aim at the same rock, moving chicken and tree from both sides. Compare P1 and P2 when drawing behind each character and while switching camera layouts. Check an empty target, both players targeting the same object and native rewards. |
 | Animal interaction | A ready chicken, sheep or magic deer can receive a single native action as P2. Simulations reject expired targets, blocked or invisible animals, cooldowns, droid targeting and failed gap checks. Tests cover a 16-pixel collision gap and a moving target. | Check whether the installed A glyph follows the animal, disappears promptly after collection and returns after the cooldown. Press A simultaneously and check for a single set of drops and the expected pickup ownership. |
 | Shared pet | The simulated event runs as P2. Simultaneous A prioritizes P1. Cows have no free collection action. | Toggle sit and follow. Test a flock beside a furnace and check LT + A for station selection. Feed and milking require separate item actions. |
-| Upgrade | The installer accepts the exact packaged 1.3.1-dev DLL. A fixture verifies upgrade, rollback and repeated use. | Check the real Steam upgrade from 1.3.1-dev and launch with a separate Classic island. |
+| Spirit Forge | Both controllers queue Great Skull, Void Steel and Cosmic Steel using simulated material costs at object 134. Checks reject mismatched IDs and names. | Check recipe unlocks, exact materials and queue results on a real Spirit Forge. Try both pads on the same station. |
+| Shrine, slots and Giant Beet | Both owners recheck the shrine timer, price, funds, focus, visibility and obstruction before one simulated event. P2 can confirm Beet dialogue without a quest row. | Confirm each screen opens under the correct controller, release A and check the first choice, coin change, cooldown and interrupted partner panel. Check insufficient funds. |
+| Controls and inventory | Mixed navigation and transfer gestures, changed shares, disconnects, expired prompts, deadzones and held actions have regression tests. | Test two physical controllers. Try simultaneous stack transfers, light movement during a B tap, Down after a prompt expires and a door with a partner menu open. |
+| HUD | Simulated drawing checks cover the A glyph, empty collections, duplicate prompts, settings warnings, placement vitals, land pins and personal confirmation positions. | Compare shared and both split directions at 16∶9 and 4∶3. Capture a reward, adjacent players, moving animal, station, placement, pins, dialogue and a partner decision. |
+| Upgrade | The installer accepts the exact packaged 1.3.1-dev and 1.3.2-dev DLLs. A fixture verifies upgrade, rollback and repeated use. | Check the real Steam upgrade from 1.3.1-dev and launch with a separate Classic island. |
 
-**Offline results** — 488 groups across 17 suites. Input 18, bags 136, actors 81, view 21, craft 58, trade 12, placement 11, save 29, backup 6, skills 10, XP 16, dig 10, meals 15, combat 25, buffs 15, spawning 8 and installer 17. Separate checks passed for recovery, the controller checker, 16 log reader cases and three package integrity cases. The offline checks do not execute Forager’s animation, reward or save scripts.
+**Offline results** — 508 groups across 17 suites. Input 19, bags 151, actors 81, view 23, craft 59, trade 12, placement 11, save 29, backup 6, skills 10, XP 16, dig 10, meals 15, combat 25, buffs 15, spawning 8 and installer 18. Separate checks passed for recovery, the controller checker, seven catalogue cases, 16 log reader cases and three package integrity cases. The offline checks do not execute Forager’s animation, reward or save scripts.
+
+## Interaction coverage
+
+The [catalogue audit](tools/catalogue/README.md) read 327 local objects and checked 90 curated rules on build 6160665. Among 156 classified objects, 30 are marked independent, 45 shared, 10 missing and 71 for further verification. Some review entries are passive objects or tool targets.
+
+**Use P1 for now** for the bed, Void Portal, signpost, obelisk, locomotive, Sleeping Statue, Blood Altar, Slime Portal, Gem Socket Pillar and minecart. These have native handlers without a dedicated P2 route. Tool-based actions such as milking require separate checks. The audit never enables handlers automatically.
+
+**Next Steam session** — Back up both profile and save folders. Use an unused Classic test world. Check install, rollback and reinstall. Repeat the scenarios above on simulated controllers in the running game, then try physical pads. Save, reload, reconnect both seats, switch to solo and confirm normal controls. Keep the results separate from the offline checks.
 
 # Earlier 1.3.1-dev test results
 

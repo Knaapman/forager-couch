@@ -7,17 +7,18 @@ From the extracted package root, run
 
 This test imports the deployment functions without starting deployment. It creates a private fixture folder here and uses short text files for every simulated game, mod and receipt. It substitutes fixture hashes and a simulated game-running check. It never opens the registry, reads an actual Steam library, loads a DLL, launches a game or touches a save.
 
-The seventeen installer groups cover UTF-8 library names, missing and repeated paths, ambiguous installations, missing or stale packages, all five approved upgrade paths, receipt repair, rollback, altered or foreign files, mixed backup folders, lab and study build detection, compatibility, a simulated game start, concurrent changes, clean installation and removal, and cleanup of recognised receipts. The fixture removes only its own generated directory.
+The eighteen installer groups cover UTF-8 library names, missing and repeated paths, ambiguous installations, missing or stale packages, all six approved upgrade paths, receipt repair, rollback, altered or foreign files, mixed backup folders, lab and study build detection, compatibility, a simulated game start, concurrent changes, clean installation and removal, and cleanup of recognised receipts. The fixture removes only its own generated directory.
 
 The three Python checks build a temporary archive with inert placeholder binaries. They compare the PowerShell source inventory to the ZIP, check the offline guide and trade suite, and verify that changed sources, mismatched checksums and stale or missing manifests stop packaging. Neither test launches the mod or verifies a real Steam installation.
 
 ## Using the installer when Forager is closed
 
-Extract **Forager-Couch-1.3.2-dev.zip** into a new writable folder. The automatic source archives require a local build. **Install.cmd** recognises five exact prior binaries by their SHA-256 digests and keeps a verified copy in that folder.
+Extract **Forager-Couch-1.3.3-dev.zip** into a new writable folder. The automatic source archives require a local build. **Install.cmd** recognises six exact prior binaries by their SHA-256 digests and keeps a verified copy in that folder.
 
 | Prior build | Digest prefix | Rollback copy |
 |---|---|---|
 | 1.2.0 | 083DE216 | Forager-Couch-1.2.0.rollback |
+| 1.3.2-dev | 0801184C | Forager-Couch-1.3.2-dev.rollback |
 | 1.3.1-dev | 2AEDFDC8 | Forager-Couch-1.3.1-dev.rollback |
 | 1.3.0-dev polish | 4AFC6E7C | Forager-Couch-1.3.0-dev-polish.rollback |
 | 1.3.0-dev recipes | 6827B5EA | Forager-Couch-1.3.0-dev-recipes.rollback |

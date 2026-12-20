@@ -451,7 +451,7 @@ Impact Trace(CInstance* p2,double x,double y,double ax,double ay,Flight* path=nu
     return {x+144*ax,y+144*ay-5,145.,0,false};
 }
 bool ShowAim() {
-    return home::Config().hud && home::Data().hp>0 && !couch::P1Down() &&
+    return home::Data().hp>0 && !couch::P1Down() &&
            !home::SettingsOpen() && !couch_items::BagOpen() && !couch_input::SharedMenu();
 }
 

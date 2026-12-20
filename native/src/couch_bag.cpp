@@ -31,7 +31,13 @@ constexpr uint32_t kCount = 0x006AB090;  // ItemCount / RemoveItem calls as in c
 struct TransferHold {
     unsigned direction=0;
     int item=-1;
-    unsigned ticks=0;
+    unsigned ticks=0,epoch=0;
+};
+struct StackView {
+    int item=-1,total=0,second=0;
+    bool Matches(int id,int count,int guest) const {
+        return item==id && total==count && second==guest;
+    }
 };
 struct Detail {
     int item=-1,total=0,second=0,flash=0;
@@ -51,11 +57,13 @@ struct Pack {
     int filter=0; // 0 all, 1 mine, 2 partner
     TransferHold repeat;
     Detail detail;
+    StackView view;
 };
 Pack packs[2];
 struct SidePack {
     int player=0,item=-1;
     Counts rows;
+    StackView view;
 };
 SidePack side;
 couch_loadout::Panel panels[2];
@@ -647,11 +655,11 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
     d.food=food;
 }
 }
-bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int owner) {
-    auto& [open,selected,bagAxis,bagHold,totals,tips,filter,repeat,detail]=PackFor(owner);
+static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned frames,int owner) {
+    auto& [open,selected,bagAxis,bagHold,totals,tips,filter,repeat,detail,view]=PackFor(owner);
     const auto pressed = pad.pressed;
     constexpr unsigned horizontal=XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT;
-    if(pressed || (pad.down&horizontal)!=repeat.direction || tips) repeat={};
+    if(pressed || pad.down!=repeat.direction || tips || !pad.connected) repeat={};
     const bool opening = !open && (pressed & (XINPUT_GAMEPAD_DPAD_UP | (owner==1?XINPUT_GAMEPAD_B:0)));
     if (!opening && !open) {
         if (owner==2 && frames%30==1 && !home::Data().items.empty() && Snapshot(first,totals)) Clamp(totals);
@@ -701,9 +709,11 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
         // same left-stick movement as the rest of the private inventory.
         if(tools.supplies.open || tools.quests.open) {
             const int axis=pad.y<-.6f?-1:pad.y>.6f?1:0;
-            if(axis!=bagAxis || pressed) {bagAxis=axis;bagHold=0;}
-            if(axis && !pressed && (++bagHold==1 || (bagHold>=21 && (bagHold-21)%6==0)))
-                input.pressed=axis<0?XINPUT_GAMEPAD_DPAD_UP:XINPUT_GAMEPAD_DPAD_DOWN;
+            if(axis!=bagAxis) {bagAxis=axis;bagHold=0;}
+            if(axis && !(pressed & (XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_DPAD_RIGHT|XINPUT_GAMEPAD_DPAD_LEFT))) {
+                const bool move=++bagHold==1 || (bagHold>=21 && (bagHold-21)%6==0);
+                input.pressed=move?(axis<0?XINPUT_GAMEPAD_DPAD_UP:XINPUT_GAMEPAD_DPAD_DOWN):0;
+            }
         } else bagAxis=bagHold=0;
         couch_loadout::Update(tools,first,owner,input,totals);
     }
@@ -760,7 +770,6 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
         axis=(pad.y>0?1:-1)*(n>kColumns?kColumns:1);
     if (pad.down & XINPUT_GAMEPAD_DPAD_DOWN) axis=1;
     if (pad.down & XINPUT_GAMEPAD_DPAD_UP) axis=-1;
-    if (pad.down & horizontal) axis=0;
     if (axis!=bagAxis) {bagAxis=axis;bagHold=0;}
     int delta=0;
     if (axis && (++bagHold==1 || (bagHold>=21 && (bagHold-21)%6==0))) delta=axis;
@@ -771,24 +780,36 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
         const int row=(selected/kColumns+rows+(delta>0?1:-1))%rows;
         selected=(std::min)(n-1,row*kColumns+selected%kColumns);
     } else selected=(selected+n+delta)%n;
-    if (n>kPage && (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER))) {
+    const unsigned pagePress=pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER);
+    if (n>kPage && pagePress) {
         const int pages=(n+kPage-1)/kPage;
         const int page=(selected/kPage+pages+((pressed&XINPUT_GAMEPAD_RIGHT_SHOULDER)?1:-1))%pages;
         selected=(std::min)(n-1,page*kPage+selected%kPage);
     }
-    if (!home::Config().bags) { repeat={}; return true; }
+    // A report may move the cursor OR transfer stock. Reject mixed input
+    // even on a clipped row, a single-page pack or between stick repeats.
+    constexpr unsigned actions=horizontal|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_A|couch_input::kRT;
+    const unsigned action=pressed & actions;
+    if (!home::Config().bags || !pad.connected || axis || delta || pagePress ||
+        (action && ((action & (action-1)) || pressed!=action || (pad.down & ~action)))) {
+        repeat={}; return true;
+    }
     auto row = totals.begin();
     std::advance(row, selected);
     const int id = row->first, old = Amount(home::Data().items,id);
+    if(!view.Matches(id,row->second,old)) {
+        repeat={};
+        if(action) home::Notify("stock changed",owner);
+        return true;
+    }
     // Both panels see the same conservation rule, with A always taking
     // the stack for the controller that operated it. P2 is the stored share.
     int mine = owner==1 ? row->second-old : old;
     // Repeat only on the exact stack where the press began. Stop at
     // either boundary so newly gathered items aren't silently transferred.
     unsigned transfer=pressed & horizontal;
-    if(transfer==horizontal) return true;
-    if(transfer) repeat={transfer,id,0};
-    else if(repeat.item!=id) repeat={};
+    if(transfer) repeat={transfer,id,0,couch_input::FocusEpoch()};
+    else if(repeat.item!=id || repeat.epoch!=couch_input::FocusEpoch()) repeat={};
     else if(repeat.direction && ++repeat.ticks>=22 && (repeat.ticks-22)%5==0)
         transfer=repeat.direction;
     if (transfer & XINPUT_GAMEPAD_DPAD_LEFT) mine = (std::max)(0,mine-1);
@@ -807,6 +828,20 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
         Log("couch: bag item=%d shared=%d P2=%d",id,row->second-amount,amount);
     }
     return true;
+}
+
+// Cache the selected stack for the next report. Drawing refreshes the
+// displayed allocation if the other controller acted later in this frame.
+static void PreviewStack(Pack& pack) {
+    pack.view={};
+    if(!pack.open || pack.selected<0 || pack.selected>=int(pack.totals.size())) return;
+    const auto& row=*std::next(pack.totals.begin(),pack.selected);
+    pack.view={row.first,row.second,Amount(home::Data().items,row.first)};
+}
+bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int owner) {
+    const bool handled=UpdateBag(first,pad,frames,owner);
+    if(handled) PreviewStack(PackFor(owner));
+    return handled;
 }
 
 PackMark BookmarkBag(int owner) {
@@ -867,6 +902,7 @@ bool ResumeBag(CInstance* first,int owner,const PackMark& mark) {
     for(int i=0;i<int(ui.supplies.rows.size());++i)
         if(ui.supplies.rows[i].item==mark.supply) ui.supplies.pos=i;
     ui.flash=0;
+    PreviewStack(pack);
     return pack.open;
 }
 
@@ -874,7 +910,7 @@ bool ResumeBag(CInstance* first,int owner,const PackMark& mark) {
 // organise shares while the native owner shops or spends materials. No
 // vanilla inventory writes here. Use fresh totals for every share change.
 bool SideOpen(int owner) { return owner!=0 && side.player==owner; }
-void SideStep(CInstance* first,const couch_input::Pad& pad,int owner) {
+static void UpdateSide(CInstance* first,const couch_input::Pad& pad,int owner) {
     if(side.player!=owner || !first || !pad.connected || (pad.pressed & XINPUT_GAMEPAD_B))
         side={};
     if(!first || !owner || !pad.connected || (pad.pressed & XINPUT_GAMEPAD_B)) return;
@@ -882,7 +918,6 @@ void SideStep(CInstance* first,const couch_input::Pad& pad,int owner) {
     if(!side.player && !(press & XINPUT_GAMEPAD_DPAD_UP)) return;
     const bool opening=!side.player;
     side.player=owner;
-    const int previous=Amount(side.rows,side.item);
     if(!Snapshot(first,side.rows)) {side={};return;}
     Clamp(side.rows);
     if(side.rows.empty()) {side.item=-1;return;}
@@ -896,15 +931,20 @@ void SideStep(CInstance* first,const couch_input::Pad& pad,int owner) {
         side.item=it->first;
         return;
     }
-    if(!home::Config().bags || previous!=it->second) return;
     const unsigned action=press & (XINPUT_GAMEPAD_X|couch_input::kRT|XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT);
     const int old=Amount(home::Data().items,it->first);
+    if(!home::Config().bags || !side.view.Matches(it->first,it->second,old) ||
+       (pad.down & ~action)) return;
     if(action==XINPUT_GAMEPAD_X) SetShare(it->first,owner==1?it->second:0);
     else if(action==couch_input::kRT) SetShare(it->first,it->second/2+((it->second%2) && old>it->second/2));
     else if(action==XINPUT_GAMEPAD_DPAD_LEFT || action==XINPUT_GAMEPAD_DPAD_RIGHT) {
         const bool give=action==XINPUT_GAMEPAD_DPAD_LEFT;
         SetShare(it->first,std::clamp(old+(give==(owner==1)?1:-1),0,it->second));
     }
+}
+void SideStep(CInstance* first,const couch_input::Pad& pad,int owner) {
+    UpdateSide(first,pad,owner);
+    side.view={side.item,Amount(side.rows,side.item),Amount(home::Data().items,side.item)};
 }
 void DrawSide(CInstance* first,double s,int owner) {
     if(!first || owner<1 || owner>2) return;
@@ -946,6 +986,7 @@ void DrawSide(CInstance* first,double s,int owner) {
         label(148,name.substr(cut+1),font,gui::kWhite);
     } else label(138,name,font,gui::kWhite);
     const int guest=Amount(home::Data().items,it->first);
+    side.view={it->first,it->second,guest};
     if(c.bags) {
         label(169,"p1",.72,home::Color(c.color1));
         label(187,std::to_string(it->second-guest),.78,gui::kWhite);
@@ -966,7 +1007,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     if (couch_build::Active(owner)) { couch_build::Draw(world,owner,bottom); return; }
     if (couch_trade::Active(owner)) { couch_trade::Draw(world,bottom,owner); return; }
     if (couch_craft::Active(owner)) { couch_craft::Draw(world,bottom,owner); return; }
-    const auto& [open,selected,axis,hold,totals,tips,filter,repeat,detail]=PackFor(owner);
+    auto& [open,selected,axis,hold,totals,tips,filter,repeat,detail,view]=PackFor(owner);
     if (!open) return;
     const bool bags = home::Config().bags!=0;
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
@@ -1032,15 +1073,15 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     text(18,27,tips?(owner==1?"p1 help":"p2 help"):(owner==1?"p1 backpack":"p2 backpack"),.95,aqua);
     text(408,27,tips?"r3 pack    b close":"r3 help    b close",.66,white,gui::kAlignRight);
     if(tips) {
-        const char* quick1[]={"b or up   personal pack","x tool   a interact","down eat   right build","left skills   lt+a craft","hold a near p2   revive","hold y in pack   full menu","rb to flag   save and exit"};
-        const char* quick2[]={"b or up   personal pack","x or rt tool   left skills","a   use or revive p1","lt+x dodge   lt+b regroup","down eat   right build","a twice   talk or chest","view   co-op settings"};
+        const char* quick1[]={"b or up   personal pack","x tool   a interact","down eat   right build","left skills   lt+a craft","hold a 1.5s   revive p2","hold y in pack   full menu","rb to flag   save and exit"};
+        const char* quick2[]={"b or up   personal pack","x or rt tool   left skills","hold a 1.5s   revive p1","lt+x dodge   lt+b regroup","down eat   right build","a use   twice talk or chest","view   co-op settings"};
         const char* packHelp[]={"l3   tools   a equip","rt in tools   skills","right in tools   requests","left in tools   supplies",
             bags?"lt   filter stacks":"one shared bag",bags?"rt   split evenly":"x in tools   eat",
             bags?"x give all   a take all":"hold y   pauses both"};
         const char* buildHelp[]={"right   open build","lb rb   change category","a   aim   a to place","x in build   land map",
-            "r3   pin for both players","a   review current price","a again   buy land"};
-        const char* craftHelp[]={"lt+a   quick crafting","lb rb   recipes","left right   quantity","x   max or one   a craft",
-            "new recipe   hold y","craft two from your bag","try lt+a when finished"};
+            "r3   pin for both players","a   review current price","hold a 1s   buy land"};
+        const char* craftHelp[]={"lt+a   quick crafting","up down   recipe","lb rb   page","left right   quantity",
+            "x   max or one   a craft","start   recipe book","in book   lb rb recipes"};
         const char** rows=tips==4?craftHelp:tips==3?buildHelp:tips==2?packHelp:owner==1?quick1:quick2;
         bar(49,2,gui::Rgb(46,66,92));
         for(int i=0;i<7;++i) {
@@ -1079,6 +1120,8 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         DrawIcon(world,id,x+(l+42)*s,y+(t+41)*s,60*s);
         text(l+75,t+71,digits,(std::min)(.79,4.1/digits.size()),white,gui::kAlignRight);
         if(!focus) continue;
+        if(!view.Matches(id,total,guest)) repeat={};
+        view={id,total,guest};
         // Paint the four white corner ticks directly instead of importing
         // the cursor or slot graphics from another inventory.
         for(int dx:{-1,1}) for(int dy:{-1,1}) {
