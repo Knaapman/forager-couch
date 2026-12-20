@@ -43,6 +43,7 @@ struct Detail {
     int item=-1,total=0,second=0,flash=0;
     int summon=0,summonSlot=-1,summonActor=-1;
     bool summonShown=false;
+    const char* summonBlock=nullptr; // static reason refreshed on each input step
     ConfirmHold summonClock;
     unsigned summonEpoch=0;
     bool food=false,split=false;
@@ -578,6 +579,17 @@ const char* CanSummon(CInstance* first,int owner,int total,int second,bool split
         return "wait for travel";
     return nullptr;
 }
+// Both sigil cards compete for one encounter, even when they use
+// different stacks. The native boss may only be observable next frame.
+void CancelCompetingSummon(int owner) {
+    const int other=3-owner;
+    auto& d=PackFor(other).detail;
+    if(!d.summon || !BossSigil(d.item)) return;
+    d.summon=0;
+    home::CancelDecision(other);
+    d.message="summon interrupted";
+    d.flash=75;
+}
 void Summon(CInstance* first,int owner,int item,int total,int second,bool split) {
     // UseItem checks and debits the real inventory, fires the native
     // events and chooses the spawn relative to P1. Call exactly once.
@@ -588,9 +600,14 @@ void Summon(CInstance* first,int owner,int item,int total,int second,bool split)
     const bool used=IsNumber(out) && ToReal(out)==1.;
     Free(&out);
     Counts after;
-    if(FindInstance(id)!=first || !couch::Active() || !Snapshot(first,after)) return;
+    if(FindInstance(id)!=first || !couch::Active()) return;
+    if(!Snapshot(first,after)) {
+        CancelCompetingSummon(owner);
+        return;
+    }
     const int now=Amount(after,item);
     const bool spent=now==total-1;
+    if(used || spent) CancelCompetingSummon(owner);
     if(spent && split && owner==2 && Amount(home::Data().items,item)==second)
         SetShare(item,second-1);
     Clamp(after);
@@ -627,11 +644,15 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         const bool visible=d.summonShown && !home::nativeOverlayHidden;
         d.summonShown=false;
         const int actor=int(GetBuiltinReal(first,va::YYVar_id));
+        const bool valid=actor>0 && FindInstance(actor)==first && !IsDeactivated(first);
+        // Keep the idle card in sync too. A partner can start a fight while
+        // this player is reading the card, without touching this controller.
+        d.summonBlock=valid?CanSummon(first,owner,total,second,split):"wait for travel";
         const bool moving=(std::max)({std::abs(pad.x),std::abs(pad.y),
                                       std::abs(pad.rx),std::abs(pad.ry)})>.45f;
         if(browsing || !pad.connected || moving || pad.down!=XINPUT_GAMEPAD_A ||
            (press && !start) || (home::requireDecisionDraw && !visible) ||
-           actor<=0 || FindInstance(actor)!=first || IsDeactivated(first) ||
+           !valid ||
            (!start && (d.summonEpoch!=couch_input::FocusEpoch() ||
                        d.summonSlot!=pad.slot || d.summonActor!=actor))) {
             if(d.summon) home::CancelDecision(owner);
@@ -644,7 +665,7 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
             d.summonSlot=pad.slot;
             d.summonActor=actor;
         }
-        const char* stop=changed?"stock changed":CanSummon(first,owner,total,second,split);
+        const char* stop=changed?"stock changed":d.summonBlock;
         if(stop) {
             d.summon=0;d.message=stop;d.flash=75;
             return;
@@ -1115,7 +1136,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         }
         bar(333,2,slate);
         const bool mine=!d.split || (owner==1?d.total>d.second:d.second>0);
-        text(18,352,d.flash?d.message:BossSigil(d.item)?
+        text(18,352,d.flash?d.message:d.summonBlock?d.summonBlock:BossSigil(d.item)?
             (mine?(d.summon?"calling boss "+std::to_string(d.summon*100/kSummonSteps)+"%":
              "hold a to summon"):"in partner pack"):!d.food?"hold y   pauses both":d.effect.mineral?
             "use supplies for minerals":d.effect.rare?"use supplies for rare food":

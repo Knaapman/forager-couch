@@ -879,9 +879,19 @@ int main() {
             const double a=lane.x-lane.width*.5,b=lane.x+lane.width*.5;
             CHECK(0<=a && a<b && b<=width);
             if(stacked){
+                if(p==1) {
+                    const auto freeLane=home::vitals::Feedback(width,height,true,p,false,true);
+                    CHECK(lane.y-15*s>height*.30 && freeLane.y-15*s>height*.30);
+                }
                 const double ps=(std::min)({width/1000.,height/878.,1.4});
                 CHECK(p==1?a>(width>1.55*height?.109*width:24*ps)+432*ps:b<width-456*ps);
-            } else CHECK(lane.y+18*s<height*.5-207*(std::min)({width/1000.,height/660.,1.4}));
+            } else {
+                CHECK(lane.y+18*s<height*.5-207*(std::min)({width/1000.,height/660.,1.4}));
+                // The native feat banner occupies the centre above both
+                // bags. Check the full lane including long warnings.
+                CHECK(p==1?b<=width*.35+.001:a>=width*.65-.001);
+                CHECK(p==1?a>0:b<width);
+            }
             labels.clear();
             home::vitals::DecisionMeter(lane,"buy land",3-p,19,60,0,s);
             CHECK(labels.size()==1 && labels[0]==(p==1?"p2  buy land":"p1  buy land"));

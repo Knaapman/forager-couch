@@ -1,10 +1,10 @@
-# Forager Couch 1.3.5-dev • Quick start
+# Forager Couch 1.3.6-dev • Quick start
 
-**Development build.** Steam playtests used two virtual Xbox controllers. Physical controllers still need testing. For the public 1.2.0 release, use [that version’s controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md). For this build, see [combat presets and mining XP](BALANCE.md) and [test results](TESTS.md). Tap **View** on P2, then use **LB / RB** to reach settings page 3. Use the D-pad to adjust combat settings. Save with **A** or **B**.
+**Development build.** Steam playtests used two virtual Xbox controllers. Earlier builds received physical controller feedback. This update still needs a two-pad retest. For the public 1.2.0 release, use [that version’s controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md). For this build, see [combat presets and mining XP](BALANCE.md) and [test results](TESTS.md). Tap **View** on P2, then use **LB / RB** to reach settings page 3. Use the D-pad to adjust combat settings. Save with **A** or **B**.
 
-**Install or upgrade from 1.2.0 or the packaged 1.3.1-dev, 1.3.2-dev, 1.3.3-dev or 1.3.4-dev.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore your previous mod. These scripts leave your saves in place.
+**Install or upgrade from 1.2.0 or the packaged 1.3.1-dev, 1.3.2-dev, 1.3.3-dev, 1.3.4-dev or 1.3.5-dev.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore your previous mod. These scripts leave your saves in place.
 
-**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.5-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
+**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.6-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
 
 ## Play with two controllers
 
@@ -123,7 +123,7 @@ The book is for planning only. It never reserves materials, spends, queues a job
 
 1. On either controller, press **D-pad Up** and highlight a **Slime Sigil**, **Skull Sigil**, **Beet Sigil** or **Toxic Sigil**. With item shares on, the caller needs one in their share. In the grid, **D-pad Right** takes one from your partner.
 2. Tap **Start** to inspect the sigil. Check for **Summons a boss near P1**. Release the other controls, then hold **A alone** until the percentage fills (1¼ seconds). Release early to cancel.
-3. A successful summon spends one sigil. If stock changes during the hold, release A and check your share before trying again. If you see **Check sigil stock**, look for the boss and check the count before using another.
+3. A successful summon spends one sigil. If both players hold A, the first successful summon cancels the other hold. Your card stays open if your partner summons first. Wait until the fight ends, then release A and start a fresh hold. If stock changes during the hold, release A and check your share before trying again. If you see **Check sigil stock**, look for the boss and check the count before using another.
 
 **Fight as P2.** Cycle tools with **LB / RB**. Aim with the right stick and use **X** or **RT**. Swords can hit several enemies in one swing, including a large boss near its edge. Dodge hostile arrows, boomerangs, ice bolts and other shots with **LT + X**. Release X before attacking. Your personal menu keeps the battle running.
 

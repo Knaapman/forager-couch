@@ -1,4 +1,43 @@
-# Forager Couch 1.3.5-dev
+# Forager Couch 1.3.6-dev
+
+[Controls](START.md) · [Build and test](COUCH.md#rebuild) · [Rollback](COUCH.md#install-or-remove)
+
+Steam Forager 4.1.9, build 6160665. The local preview DLL has SHA-256 `9F86650D0E8C15099E9BD1F7183686F9249451E7DD1E20DB5DEB8497C2255852`. Rebuilding can change the hash.
+
+## Two players calling different bosses
+
+We used disposable Classic worlds. The diagnostic builds used simulated input and supplied two Slime Sigils and two Skull Sigils. The game handled the summons, inventory changes and boss spawns.
+
+| Steam check | Result |
+| --- | --- |
+| Release both buttons early | Both stacks stayed at two. Both cards stayed open. |
+| Both start together, P1 finishes first | One Slime King appeared. Slime went from two to one. Skull stayed at two and P2 kept the card open. |
+| P2 starts about 31 ms earlier | One Skeleton King appeared. Skull went from two to one. Slime stayed at two. P1 saw **Boss already here** after the interruption message. |
+| Both hold while the Summoner achievement appears | The first run showed overlapping warnings. After the layout change, both warnings cleared the title at 1280 × 720. |
+
+Both bosses were visible to the game's check immediately. The delayed detection problem was reproduced only in simulation. The first run used the cancellation change. The second also included the updated prompts and layout. The [screenshots](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/README.md#what-changed-in-136-dev) come from that second run.
+
+### Installed preview with two virtual Xbox 360 controllers
+
+The packaged 1.3.6-dev DLL ran in Steam using two virtual XInput devices. The diagnostic build had prepared the test island and saved it through the game's menu. The installed preview contains no input simulator or item grant.
+
+- P2 took one Toxic Sigil from the shared stock. Both players held A briefly on different sigils and released. Neither stack changed.
+- Both players then held A through confirmation. [P1 summoned Dark Beet](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/docs/screenshots/dev-sigil-beet.png). Beet went from two to one. Toxic stayed at two.
+- The party fell and the game showed four attempts left. On reload P2 rejoined with one heart. [Both cards still showed the correct counts and active boss](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/docs/screenshots/dev-sigil-reload.png). P1 revived P2 during the next fight.
+- In a fresh copy [P2 summoned Toxic Guardian](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/docs/screenshots/dev-sigil-toxic.png). Toxic went from two to one. P1 held A on the Beet Sigil during the fight. Both Beet Sigils remained.
+- The installed DLL matched the package. Its rollback file matched the previously installed 1.3.5-dev DLL. Existing worlds and partner records matched their pre-test backups.
+
+These checks cover summoning, interruption and rejoining. They do not measure boss difficulty or establish a full campaign clear.
+
+## Offline checks for 1.3.6-dev
+
+All **550 groups in 17 suites** passed, including 23 meal and sigil groups and 21 installer groups. All 46 additional simulated regressions passed. The sigil test covers 192 combinations of different sigils, processing order, stack size, bag mode and detection timing. Under delayed detection the old logic charged twice in 96 of 96 cases. The new logic charged once in all 192 cases. A rejected first use with no debit preserves the other hold.
+
+The controller checker, save recovery check, 16 balance-report tests, seven catalogue tests and three packaging tests passed. Earlier physical playtests exposed sprite overlap. This version still needs a physical retest.
+
+---
+
+# Previous 1.3.5-dev results
 
 [Changes, screenshots and known gaps](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/docs/AUDIT-1.3.5.md) · [Controller guide](START.md) · [Build and test](COUCH.md#rebuild) · [Rollback](COUCH.md#install-or-remove)
 

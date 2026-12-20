@@ -32,6 +32,9 @@ function Assert-Installed([string]$Expected) {
 }
 try {
     . (Join-Path $here '..\..\..\Deploy.ps1')
+    # Pin the previous development digest before substituting the fixtures.
+    $known = Get-CouchHashes
+    Assert-Fixture ($known.Continuity -eq '86B5797A004C4BEC27B1A7C21E9AF6C32EA7254FEFFF42FD24D203634050F97F') 'wrong 1.3.5-dev upgrade digest'
     # Replace machine-specific checks before calling the functions under test.
     function Get-CouchHashes { return $script:fixtureHashes }
     function Assert-CouchClosed {
@@ -73,27 +76,22 @@ try {
     Write-Fixture $installed $prior
     $script:fixtureHashes = @{ Previous = Get-CouchDigest $installed; Exe = Get-CouchDigest $exe; Data = Get-CouchDigest $data }
     $legacy = $script:fixtureHashes.Previous
-    $recipes = 'fixture recipes couch hooks %s GetFileVersionInfoByHandle'
-    $cues = 'fixture cues couch hooks %s GetFileVersionInfoByHandle'
-    Write-Fixture $dll $recipes
-    $script:fixtureHashes.Recipes = Get-CouchDigest $dll
-    Write-Fixture $dll $cues
-    $script:fixtureHashes.Cues = Get-CouchDigest $dll
-    $polish = 'fixture polish couch hooks %s GetFileVersionInfoByHandle'
-    Write-Fixture $dll $polish
-    $script:fixtureHashes.Polish = Get-CouchDigest $dll
-    $review = 'fixture review couch hooks %s GetFileVersionInfoByHandle'
-    Write-Fixture $dll $review
-    $script:fixtureHashes.Review = Get-CouchDigest $dll
-    $audit = 'fixture audit couch hooks %s GetFileVersionInfoByHandle'
-    Write-Fixture $dll $audit
-    $script:fixtureHashes.Audit = Get-CouchDigest $dll
-    $parity = 'fixture parity couch hooks %s GetFileVersionInfoByHandle'
-    Write-Fixture $dll $parity
-    $script:fixtureHashes.Parity = Get-CouchDigest $dll
-    $session = 'fixture session couch hooks %s GetFileVersionInfoByHandle'
-    Write-Fixture $dll $session
-    $script:fixtureHashes.Session = Get-CouchDigest $dll
+    $devBuilds = [ordered]@{
+        continuity = '1.3.5-dev'
+        review = '1.3.4-dev'
+        audit = '1.3.3-dev'
+        parity = '1.3.2-dev'
+        session = '1.3.1-dev'
+        polish = '1.3.0-dev-polish'
+        recipes = '1.3.0-dev-recipes'
+        cues = '1.3.0-dev-cues'
+    }
+    $priorText = @{}
+    foreach($version in $devBuilds.Keys) {
+        $priorText[$version] = "fixture $version couch hooks %s GetFileVersionInfoByHandle"
+        Write-Fixture $dll $priorText[$version]
+        $script:fixtureHashes[$version] = Get-CouchDigest $dll
+    }
     Write-Fixture $dll $production
     $normal = Get-CouchDigest $dll
     Write-Fixture "$dll.sha256" $normal
@@ -128,10 +126,10 @@ try {
     Write-Output 'PASS missing binary or checksum and previous release in the new package rejected'
 
     # Distinct rollback files also cover builds that share a version.
-    foreach($version in 'review','audit','parity','session','polish','recipes','cues') {
-        $text = if($version -eq 'review') { $review } elseif($version -eq 'audit') { $audit } elseif($version -eq 'parity') { $parity } elseif($version -eq 'recipes') { $recipes } elseif($version -eq 'polish') { $polish } elseif($version -eq 'session') { $session } else { $cues }
+    foreach($version in $devBuilds.Keys) {
+        $text = $priorText[$version]
         $digest = $script:fixtureHashes[$version]
-        $backupName = if($version -eq 'review') { 'Forager-Couch-1.3.4-dev.rollback' } elseif($version -eq 'audit') { 'Forager-Couch-1.3.3-dev.rollback' } elseif($version -eq 'parity') { 'Forager-Couch-1.3.2-dev.rollback' } elseif($version -eq 'session') { 'Forager-Couch-1.3.1-dev.rollback' } else { "Forager-Couch-1.3.0-dev-$version.rollback" }
+        $backupName = "Forager-Couch-$($devBuilds[$version]).rollback"
         $copy = Join-Path $mod $backupName
         Write-Fixture $installed $text
         Write-Fixture $dll $text
@@ -159,13 +157,13 @@ try {
         Assert-Installed ''
         Assert-Fixture ((Get-CouchDigest $copy) -eq $digest) 'development backup missing after removal'
         Remove-Item -LiteralPath $copy
-        Write-Output "PASS $version upgrade, verified rollback, repeated operations and preserved backup"
+        Write-Output "PASS $($devBuilds[$version]) upgrade, verified rollback, repeated operations and preserved backup"
     }
-    Write-Fixture $installed $recipes
+    Write-Fixture $installed $priorText.Recipes
     Write-Fixture $backup $prior
     Assert-Refused Install 'different rollback'
     Assert-Refused Rollback 'different build'
-    Write-Fixture $copy $cues
+    Write-Fixture $copy $priorText.Cues
     Assert-Refused Install 'Multiple rollback'
     Assert-Refused Rollback 'Multiple rollback'
     Assert-Fixture ((Get-CouchDigest $installed) -eq $script:fixtureHashes.Recipes) 'mixed rollback folder changed DLL'

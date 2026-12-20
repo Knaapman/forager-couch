@@ -23,11 +23,14 @@ inline Lane Feedback(double w,double h,bool stacked,int player,bool panel,bool w
         const double ps=(std::min)({w/1000.,h/878.,1.4});
         const double edge=second?w-456*ps:(w>1.55*h?.109*w:24*ps)+432*ps;
         const double lo=second?16*s:edge+16*s,hi=second?edge-16*s:w-16*s;
-        return {(lo+hi)*.5,h*(second?.58:.16),hi-lo};
+        return {(lo+hi)*.5,h*(second?.58:warning?.34:.16),hi-lo};
     }
-    if(stacked) return {w*.5,h*(warning?(second?.66:.16):(second?.88:.38)),w*.92};
+    if(stacked) return {w*.5,h*(warning?(second?.66:.34):(second?.88:.38)),w*.92};
     if(panel || warning) {
-        const double start=182*s,end=w*.49;
+        // Leave the native achievement banner between the two warnings.
+        // On wide screens the corner badges stop scaling at 1x.
+        const double start=warning?(std::min)(182*s,166.):182*s;
+        const double end=w*(warning?.35:.49);
         const double x=(start+end)*.5;
         const double ps=(std::min)({w/1000.,h/660.,1.4});
         return {second?w-x:x,(std::min)(h*.15,h*.5-207*ps-22*s),end-start};

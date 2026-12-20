@@ -13,7 +13,11 @@ void Notify(const std::string& msg,int who) { fake::notice=msg;fake::noticesFor=
 namespace coop::gui {
 double GuiWidth() { return 1280; }
 double GuiHeight() { return 720; }
-void Text(double,double,const std::string&,double,int,int) {}
+bool blockedPrompt=false, readyPrompt=false;
+void Text(double,double,const std::string& str,double,int,int) {
+    if(str=="boss already here") blockedPrompt=true;
+    if(str=="hold a to summon") readyPrompt=true;
+}
 void Fill(const Rect&,int,double) {}
 }
 namespace couch_input {
@@ -248,6 +252,86 @@ void Test() {
         CHECK(calls==1 && debits==1);
     }
     std::puts("PASS simultaneous matching sigils in either order commit once and leave the other player's panel open");
+
+    // A boss is shared even if the two summoners select different items.
+    // 12 ordered pairs x 2 processing orders x 2 stack sizes x 2 bag
+    // modes x 2 spawn timings. Feed both seats one update per frame.
+    {
+        namespace h=coop::home;
+        constexpr int ids[]={237,238,240,317};
+        int cases=0,duplicates=0;
+        for(int p1:ids) for(int p2:ids) if(p1!=p2)
+        for(int winner:{1,2}) for(int count:{1,2})
+        for(bool separate:{true,false}) for(bool immediate:{true,false}) {
+            const int low=(std::min)(p1,p2),high=(std::max)(p1,p2);
+            Prepare(low,count,0,separate);
+            grid[1]={high,count};
+            h::Data().items[p2]=count;
+            Inspect(1); Inspect(2);
+            Press(p1==high?1:2,next);
+            CHECK(PackFor(1).detail.item==p1 && PackFor(2).detail.item==p2);
+            h::CancelDecision(1); h::CancelDecision(2);
+            h::requireDecisionDraw=true;
+            auto draw=[&] {
+                for(int seat:{1,2}) {
+                    if(BagOpen(seat)) DrawBag(host,false,seat);
+                    auto& warning=h::decisions[seat-1];
+                    if(warning.held) warning.shownAt=GetTickCount64();
+                }
+                h::BeginDecisionFrame();
+            };
+            for(int frame=1;frame<=hold;++frame) {
+                draw();
+                for(int seat:{winner,3-winner}) {
+                    expected=seat==1?p1:p2;
+                    Step(seat,a,frame==1?a:0);
+                    if(frame<hold) CHECK(!calls && !debits && PackFor(seat).detail.summon==frame);
+                    if(immediate && calls) bossActive=true;
+                }
+            }
+            ++cases;
+            if(calls>1) { CHECK(!immediate && debits==2); ++duplicates; continue; }
+            const int other=3-winner,won=winner==1?p1:p2;
+            CHECK(calls==1 && debits==1 && !BagOpen(winner) && BagOpen(other));
+            CHECK(grid[0].amount==count-int(won==low) && grid[1].amount==count-int(won==high));
+            if(separate) CHECK(Amount(h::Data().items,p2)==count-int(winner==2));
+            // No second call on the held button, even after the boss is gone.
+            expected=other==1?p1:p2;
+            bossActive=true;draw();Step(other,a);bossActive=false;
+            for(int i=0;i<hold+1;++i) {draw();Step(other,a);}
+            CHECK(calls==1 && debits==1);
+            // After release a completely new request is allowed.
+            draw();Step(other);
+            for(int i=0;i<hold;++i) {draw();Step(other,a,i?0:a);}
+            CHECK(calls==2 && debits==2);
+        }
+        h::requireDecisionDraw=false;
+        std::printf("Distinct sigils: %d cases, %d duplicate summons\n",cases,duplicates);
+        CHECK(cases==192 && duplicates==0);
+        std::puts("PASS different sigils compete for one boss even when spawning takes another frame");
+    }
+    for(int owner:{1,2}) {
+        Prepare();Inspect(owner);
+        for(bool active:{false,true,true,false}) {
+            bossActive=active;
+            Step(owner);
+            coop::gui::readyPrompt=coop::gui::blockedPrompt=false;
+            DrawBag(host,false,owner);
+            CHECK(coop::gui::blockedPrompt==active && coop::gui::readyPrompt!=active);
+            CHECK(!calls && !debits);
+        }
+        // A genuine refusal with unchanged stock must leave the other
+        // request intact. Only a successful use consumes its confirmation.
+        Inspect(3-owner);
+        Hold(owner,hold-1); Hold(3-owner,hold-1);
+        accept=charge=false;
+        Step(owner,a);
+        CHECK(calls==1 && !debits && PackFor(3-owner).detail.summon==hold-1);
+        accept=charge=true;
+        Step(3-owner,a);
+        CHECK(calls==2 && debits==1 && BagOpen(owner) && !BagOpen(3-owner));
+    }
+    std::puts("PASS idle sigil prompts track boss availability and a rejected use preserves the other hold");
 
     for(int conflict=0;conflict<3;++conflict) {
         Prepare();Inspect(2);

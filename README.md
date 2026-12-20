@@ -1,4 +1,4 @@
-> **1.3.5-dev is a source preview.** The Windows download is still **1.2.0**. [Stable controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md) · [Build the preview](COUCH.md#rebuild) · [Steam tests](TESTS.md) · [Follow-up fixes](docs/AUDIT-1.3.5.md)
+> **1.3.6-dev is a source preview.** The Windows download is still **1.2.0**. [Stable controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md) · [Build the preview](COUCH.md#rebuild) · [Steam tests](TESTS.md) · [Previous audit](docs/AUDIT-1.3.5.md)
 
 <h1 align="center"><img src="docs/forager-couch.svg" width="960" alt="Forager Couch"></h1>
 
@@ -26,10 +26,10 @@
 1. **Back up your island.** Close Forager. Copy `%LOCALAPPDATA%\Forager` and, if present, `%LOCALAPPDATA%\ForagerCouch\Profiles` somewhere safe.
 2. **Install once.** For the public release, extract [Forager-Couch-1.2.0.zip](https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip). To test the preview, [build and package it first](COUCH.md#rebuild), then extract that ZIP to a separate folder. In a new writable folder, run **Install.cmd** and keep the folder for removal. The [installer](Deploy.ps1) places the unsigned mod file `version.dll` beside `Forager.exe`. [Upgrade instructions](COUCH.md#install-or-remove)
 3. **Start in Steam.** Connect both pads and choose **Controller** if asked.
-4. **Check the main menu.** In 1.3.5-dev, look for a green **Couch Co-op Ready** at the top right. **0 mods** is normal here. That counter tracks Workshop mods separately.
+4. **Check the main menu.** In 1.3.6-dev, look for a green **Couch Co-op Ready** at the top right. **0 mods** is normal here. That counter tracks Workshop mods separately.
 5. **Join with Start.** Load a Classic island or choose **Play → + → Classic** for a fresh world. Try it without other mods first. Once P1 can walk, press <kbd>Start</kbd> on pad 2. Look for the second set of hearts on the right. Try opening your backpack with <kbd>↑</kbd> while your partner chops a tree.
 
-**Test status** · Steam testing used two virtual Xbox controllers. Physical pads and a full campaign still need playtesting. [Results and known limits →](TESTS.md)
+**Test status** · Earlier physical playtests caught sprite overlap. The current update has Steam tests with simulated controllers. A fresh two-pad test and a full campaign are still pending. [Results and known limits →](TESTS.md)
 
 ## What it’s like to play together
 
@@ -45,6 +45,18 @@
 - **The camera** splits and reunites automatically. Both players travel through doors together. P1 still handles the original toolbar, some special tools and puzzles, the Void portal and approaching boss gates with the key.
 
 [Follow an island from the first bridge to the next land purchase](docs/PLAY.md) · [See the boss fights and rewards](docs/PLAY.md#boss-fights-and-rewards)
+
+## What changed in 1.3.6-dev
+
+Either player can call a boss. If you both hold **A** on different sigils, the first successful summon ends the other hold. Your partner keeps their item and their place in the backpack. **Boss already here** stays on the card during the fight.
+
+| Both players holding A | P2 calls Skeleton King |
+| :---: | :---: |
+| [![The two summoning warnings sit on either side of the Summoner achievement](docs/screenshots/dev-sigil-warnings.png)](docs/screenshots/dev-sigil-warnings.png) | [![P1 keeps both Slime Sigils while Skeleton King appears beside P2](docs/screenshots/dev-sigil-boss.png)](docs/screenshots/dev-sigil-boss.png) |
+
+The screenshots above are from the Steam diagnostic run. In the packaged preview, we also checked [Dark Beet](docs/screenshots/dev-sigil-beet.png), [Toxic Guardian](docs/screenshots/dev-sigil-toxic.png) and [both backpacks after rejoining](docs/screenshots/dev-sigil-reload.png) with two virtual Xbox controllers.
+
+[Steam checks and limitations](TESTS.md) · [Summoning controls](START.md#summon-a-boss-from-your-backpack) · [Co-op review checklist](docs/COOP-REVIEW.md)
 
 ## What changed in 1.3.5-dev
 
@@ -116,7 +128,7 @@ To adjust these settings, press **View on pad 2**. Use **LB / RB** to switch pag
 
 ## Keep this handy on the couch
 
-**1.3.5-dev controls.** Use the four D-pad shortcuts while walking. In a backpack, Up and Down browse items while Left and Right transfer them. If you downloaded **1.2.0**, use the [controls for that release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
+**1.3.6-dev controls.** Use the four D-pad shortcuts while walking. In a backpack, Up and Down browse items while Left and Right transfer them. If you downloaded **1.2.0**, use the [controls for that release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
 
 | Action | Controller |
 | --- | --- |
