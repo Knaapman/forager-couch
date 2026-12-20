@@ -1,3 +1,28 @@
+# Four-player alpha verification
+
+Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md).
+
+**Offline coverage.** The 22 runs cover both the older two-player behavior and the new four-seat paths, including simulated game objects, input reports, filesystem recovery and a mock Steam library. Other checks cover 46 numbered regression cases, balance reports, object catalogue validation and package integrity.
+
+- Join two guests on one frame. Disconnect P2 or P4 and keep the remaining seats stable. Rejoin, use different tools and take damage independently.
+- Split north and then east, cross for an extended period, merge and split again. Check panels, cursors and hints against different viewport sizes.
+- Spend the last ingredients on one controller while another is building. Check meal effects and limited supplies. Repeat with old inventory allocations present.
+- Block new panels during a recognized boss encounter. Keep movement, rescue and quick meals. Reject stale, cancelled or distant sigil votes. Exercise simultaneous knockdowns, expiry and the handoff to native defeat.
+- Simulate the input picker. Only a neutral first test pad gets Right. The runner must poll Right and a release before receiving one A. Check late connection, loss of focus, no release, manual input and capability queries.
+- Save and restore synthetic party records. Exercise direct upgrade, rollback and removal against temporary files.
+
+**In-game status.** An early diagnostic DLL reached startup on Steam. It was closed before choosing a world. The final startup shortcut, four-player gameplay and physical controller behavior have not been verified live. The results below are from earlier two-player builds.
+
+## Pending in-game checks
+
+1. On a disposable Classic island, record elapsed time to Controller and title in normal and diagnostic launches. Confirm startup never selects a save.
+2. Join P2, P3 and P4. Compare markers and A prompts near animals and workstations. Inspect split placement, readable menus, rewards and frame rate on a TV/monitor.
+3. Craft, build, use food, unplug and rejoin. Save, exit completely and reload. Check the party record against the same island.
+4. Trigger a sigil with everyone present. Test automatic dungeon entry separately. Check boss transitions, damage, quick food, simultaneous rescues and defeat.
+5. Repeat with physical pads, including changing controller order, then load a solo island.
+
+---
+
 # Forager Couch 1.3.6-dev
 
 [Controls](START.md) · [Build and test](COUCH.md#rebuild) · [Rollback](COUCH.md#install-or-remove)

@@ -1,9 +1,11 @@
 #pragma once
 
 #include "net.h"
+#include "party_seats.h"
 #include "yyc.h"
 
 namespace coop::couch {
+inline net::PeerId GuestPeer(){return net::PeerId(party::Seat()-1);}
 constexpr net::PeerId kPeer = 1; // Only while the network session is inactive.
 // Upstream dungeons.cpp and interiors.cpp use these room ids. The skill
 // tree (9) is a menu with a temporary avatar, never a playable party room.

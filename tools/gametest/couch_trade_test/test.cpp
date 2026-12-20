@@ -185,7 +185,7 @@ void Text(double x,double y,const std::string& str,double scale,int,int align) {
     const auto& r=sim::rect;
     // Conservative text advance, not a game font measurement.
     const double width=18.*str.size()*scale;
-    const double left=align==kAlignRight?x-width:x;
+    const double left=align==kAlignRight?x-width:align==kAlignCenter?x-width*.5:x;
     CHECK(left>=r.x1 && left+width<=r.x2 && y>=r.y1 && y<=r.y2);
     const int row=int(std::round((y-r.y1)*432./(r.x2-r.x1)));
     CHECK(left>=sim::ends[row]);
@@ -224,6 +224,22 @@ void Paint(int owner,bool bottom=false) {
 }
 int main() {
     using namespace sim;
+    Reset();wallet=6;
+    CHECK(Inspect(&p1,&vault,1) && Inspect(&p1,&market,2));
+    auto flick=[](int owner,float x){
+        couch_input::Pad p{};p.connected=true;p.rx=x;
+        CHECK(!Step(&p1,&p2,p,owner));
+    };
+    flick(2,1);Paint(2);CHECK(icons==2);flick(2,0);
+    flick(2,1);flick(2,1);Paint(2);CHECK(icons==1 && lines.count("5") && !lines.count("9"));
+    Paint(1);CHECK(icons==2);
+    flick(2,0);flick(2,1);Paint(2);CHECK(icons==1 && lines.count("9") && !lines.count("5"));
+    wallet=100;Key(2,a);Paint(2);CHECK(icons==0 && !opens);
+    flick(2,0);flick(2,1);Paint(2);CHECK(icons==2);
+    bag.erase(23);flick(1,0);flick(1,1);Paint(1);CHECK(icons==1 && lines.count("33"));
+    flick(1,0);flick(1,1);Paint(1);CHECK(icons==1 && lines.count("7"));
+    brokenBag=true;Key(1,a);Paint(1);CHECK(icons==0 && lines.count("stock unavailable"));
+    std::puts("PASS market affordability and vault pack filters, independent focus and live unknown stock");
     for(int owner:{1,2}) for(auto* target:{&vault,&market}) {
         Reset();
         auto& wall=hit[owner-1];
@@ -254,10 +270,10 @@ int main() {
     CHECK(Inspect(&p1,&vault,1) && Inspect(&p1,&market,2));
     Paint(1);
     CHECK(icons==2 && lines.count("coal") && lines.count("33") && lines.count("team pack 30") && !lines.count("80"));
-    CHECK(lines.count("hold y   transfers pause both"));
+    CHECK(lines.count("hold y   transfers pause all"));
     Paint(2);
     CHECK(icons==2 && lines.count("coins 450") && lines.count("9") && lines.count("40") && lines.count("team pack 14"));
-    CHECK(lines.count("hold y   trade menu pauses both"));
+    CHECK(lines.count("hold y   trade pauses all"));
     std::puts("PASS exact station types, concurrent stock, hidden upgrade rows and wallet");
     CHECK(!Key(2,XINPUT_GAMEPAD_DPAD_DOWN));Paint(2);CHECK(lines.count("team pack 30"));
     CHECK(!Key(1,0,1) && !Key(1,0,1));Paint(1);CHECK(lines.count("team pack 14"));

@@ -34,6 +34,7 @@ try {
     . (Join-Path $here '..\..\..\Deploy.ps1')
     # Pin the previous development digest before substituting the fixtures.
     $known = Get-CouchHashes
+    Assert-Fixture ($known.Sigils -eq '9F86650D0E8C15099E9BD1F7183686F9249451E7DD1E20DB5DEB8497C2255852') 'wrong 1.3.6-dev upgrade digest'
     Assert-Fixture ($known.Continuity -eq '86B5797A004C4BEC27B1A7C21E9AF6C32EA7254FEFFF42FD24D203634050F97F') 'wrong 1.3.5-dev upgrade digest'
     # Replace machine-specific checks before calling the functions under test.
     function Get-CouchHashes { return $script:fixtureHashes }
@@ -77,6 +78,7 @@ try {
     $script:fixtureHashes = @{ Previous = Get-CouchDigest $installed; Exe = Get-CouchDigest $exe; Data = Get-CouchDigest $data }
     $legacy = $script:fixtureHashes.Previous
     $devBuilds = [ordered]@{
+        sigils = '1.3.6-dev'
         continuity = '1.3.5-dev'
         review = '1.3.4-dev'
         audit = '1.3.3-dev'

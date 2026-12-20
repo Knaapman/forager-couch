@@ -60,6 +60,8 @@ cmd=(tests/'run.cmd').read_text(encoding='utf-8-sig')
 with tempfile.TemporaryDirectory(dir=base) as work:
     tmp=pathlib.Path(work)
     (tmp/'test.cpp').write_text(code,encoding="utf-8")
+    # The same runner also compiles its four-seat GUI fixture.
+    (tmp/'party.inc').write_bytes((tests/'party.inc').read_bytes())
     (tmp/'probe.cmd').write_text(cmd,encoding='ascii')
     p=subprocess.run([str(tmp/'probe.cmd')],cwd=tmp,capture_output=True,text=True,
                      creationflags=subprocess.IDLE_PRIORITY_CLASS|subprocess.CREATE_NO_WINDOW)

@@ -33,7 +33,14 @@ struct PreviewArea {
         return -1;
     }
 };
-inline PreviewArea previews[2];
+#ifdef COUCH_FOUR
+constexpr int cursorCount=4;
+// Total live co-op previews, independent of the currently selected guest.
+int Count();
+#else
+constexpr int cursorCount=2;
+#endif
+inline PreviewArea previews[cursorCount];
 void Draw(int owner,bool bottom);
 yyc::CInstance* Focus(int owner);
 }

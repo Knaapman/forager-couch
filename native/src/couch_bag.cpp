@@ -1,6 +1,10 @@
-// A partition of the vanilla backpack. Inventory is saved and mutated by Forager
-// only. The companion record holds counts attributed to P2, never additional items.
+// All seats read the same native inventory. Only Forager owns and saves
+// stacks. Companion records can hold old share counts, never extra items.
 #include "couch_items.h"
+#include "couch_shares.h"
+#ifdef COUCH_FOUR
+#include "party_rules.h"
+#endif
 #include "couch_buffs.h"
 #include "couch_hold.h"
 #include "couch.h"
@@ -35,17 +39,23 @@ struct TransferHold {
 };
 struct StackView {
     int item=-1,total=0,second=0;
-    bool Matches(int id,int count,int guest) const {
-        return item==id && total==count && second==guest;
+    int host=0,target=0;
+    unsigned roster=0;
+    bool Matches(int id,int count,shares::Pair pair) const {
+        return item==id && total==count && second==pair.guest && host==pair.host &&
+            target==pair.seat && roster==party::revision;
+    }
+    void Show(int id,int count,shares::Pair pair) {
+        *this={id,count,pair.guest,pair.host,pair.seat,party::revision};
     }
 };
 struct Detail {
     int item=-1,total=0,second=0,flash=0;
     int summon=0,summonSlot=-1,summonActor=-1;
-    bool summonShown=false;
+    bool summonShown=false,waitingVote=false;
     const char* summonBlock=nullptr; // static reason refreshed on each input step
     ConfirmHold summonClock;
-    unsigned summonEpoch=0;
+    unsigned summonEpoch=0,roster=0;
     bool food=false,split=false;
     MealEffect effect;
     std::string message;
@@ -69,6 +79,9 @@ struct SidePack {
 };
 SidePack side;
 couch_loadout::Panel panels[2];
+#ifdef COUCH_FOUR
+party::GuestBank guestPacks(packs[1],panels[1],side);
+#endif
 Pack& PackFor(int owner){return packs[owner==1 ? 0 : 1];}
 
 int Amount(const Counts& counts, int item) {
@@ -76,15 +89,7 @@ int Amount(const Counts& counts, int item) {
     return it == counts.end() ? 0 : it->second;
 }
 
-void SetShare(int id, int value) {
-    auto& share = home::Data().items;
-    if (value <= 0) {
-        if (share.erase(id)) home::Dirty();
-    } else if (Amount(share,id) != value) {
-        share[id] = value;
-        home::Dirty();
-    }
-}
+void SetShare(int id, int value) { shares::Set(party::Seat(),id,value); }
 
 // Read the backpack alone. Items already in vaults remain common crafting stock.
 bool Snapshot(CInstance* first, Counts& out) {
@@ -115,15 +120,22 @@ bool Snapshot(CInstance* first, Counts& out) {
 }
 
 void Clamp(const Counts& available) {
-    auto& share = home::Data().items;
-    for (auto it=share.begin(); it!=share.end();) {
-        const int cap = Amount(available,it->first);
-        if (it->second<=0 || cap<=0) {
-            it = share.erase(it);
-            home::Dirty();
-        } else {
-            if (it->second>cap) { it->second = cap; home::Dirty(); }
-            ++it;
+    if(!shares::track) return;
+    // Stock consumed by a known guest is already reconciled to that
+    // guest. For native or shared spending, cap remaining reservations
+    // in stable seat order regardless of who happens to be acting.
+    for(int seat=2;seat<=shares::last;++seat) {
+        auto& share=shares::Member(seat).items;
+        for(auto it=share.begin();it!=share.end();) {
+            int cap=Amount(available,it->first);
+            for(int prior=2;prior<seat;++prior) cap-=shares::Held(prior,it->first);
+            if(it->second<=0 || cap<=0) {
+                it=share.erase(it);
+                shares::Mark(seat);
+            } else {
+                if(it->second>cap){it->second=cap;shares::Mark(seat);}
+                ++it;
+            }
         }
     }
 }
@@ -151,8 +163,9 @@ bool Consume(CInstance* first, std::initializer_list<int> ids,int owner=2) {
     Clamp(bag);
     for (int id : ids) {
         if (Amount(bag,id)<=0) continue;
-        const int share = Amount(home::Data().items,id);
-        if (home::Config().bags && (owner==1 ? share>=Amount(bag,id) : share<=0)) continue;
+        const auto pair=shares::Read(owner,id,Amount(bag,id));
+        const int share=pair.guest;
+        if(shares::Split() && (owner==1?pair.host:share)<=0) continue;
         const double count = CallItem(first,kCount,id);
         if(!live()) return false;
         const int before=Amount(bag,id);
@@ -161,7 +174,7 @@ bool Consume(CInstance* first, std::initializer_list<int> ids,int owner=2) {
         if(!live()) return false;
         const double after = CallItem(first,kCount,id);
         if(!live()) return false;
-        Log("couch: P%d consume item=%d before=%.0f after=%.0f",owner,id,count,after);
+        Log("couch: P%d consume item=%d before=%.0f after=%.0f",party::Owner(owner),id,count,after);
         Counts remaining;
         if(!Snapshot(first,remaining)) return false;
         const int inPack=Amount(remaining,id);
@@ -235,13 +248,13 @@ std::string Label(CInstance* first, int item) { return Describe(first,item).name
 bool Backpack(yyc::CInstance* first,std::map<int,int>& counts) { return first && Snapshot(first,counts); }
 void ValidateShares(CInstance* first) {
     Counts live;
-    if(first && !IsDeactivated(first) && !home::Data().items.empty() && Snapshot(first,live)) Clamp(live);
+    if(first && !IsDeactivated(first) && shares::Any() && Snapshot(first,live)) Clamp(live);
 }
 // Shared materials stay available to both. Charge the initiating player's
 // share first, and only for a net decrease seen in the actual backpack.
 // A refunded job, vault payment or cancelled preview leaves shares intact.
 void ReconcileSpend(CInstance* first,const Counts& before) {
-    if(!first || !home::Config().bags || before.empty()) return;
+    if(!first || !shares::Split() || before.empty()) return;
     Counts after;
     if(!Snapshot(first,after)) return;
     Clamp(before);
@@ -329,7 +342,7 @@ bool TryFairy(CInstance* first) {
     const int actor=int(GetBuiltinReal(first,va::YYVar_id));
     if(actor<=0 || FindInstance(actor)!=first || IsDeactivated(first) ||
        GetBuiltinReal(first,va::YYVar_object_index)!=obj::player) return false;
-    if(home::Config().bags && Amount(p.items,63)<=0) return false;
+    if(shares::Split() && Amount(p.items,63)<=0) return false;
     struct Unlock { bool& flag; ~Unlock(){flag=false;} } unlock{busy};
     busy=true;
     MealEffect fairy;
@@ -351,8 +364,9 @@ bool PayForMeal(CInstance* first,int owner,int chosen,double missingHp,double mi
     if(!first || !Snapshot(first,stock)) return false;
     Clamp(stock);
     auto tryOne=[&](int item) {
-        const int count=Amount(stock,item),share=Amount(home::Data().items,item);
-        if(count<=0 || (home::Config().bags && (owner==1?share>=count:share<=0))) return false;
+        const int count=Amount(stock,item);
+        const auto pair=shares::Read(owner,item,count);
+        if(count<=0 || (shares::Split() && (owner==1?pair.host:pair.guest)<=0)) return false;
         if(!Food(first,item,&meal)) return false;
         return (meal.hearts>0 && missingHp>0) || (meal.energy>0 && missingEnergy>0);
     };
@@ -373,7 +387,7 @@ static const char* EatSelected(CInstance* first,int chosen) {
     MealEffect meal;
     if(!PayForMeal(first,2,chosen,p.hpMax-p.hp,p.energyMax-p.energy,meal)) {
         if(chosen<0 && p.energy>=p.energyMax) return "energy full   need healing food";
-        return chosen<0?"try food in supplies":"check share or vitals";
+        return chosen<0?"try food in supplies":shares::track?"check share or vitals":"check food or vitals";
     }
     // A native payment callback can knock out the guest. Only the
     // dedicated rescue path may restore a player who has fallen.
@@ -381,7 +395,7 @@ static const char* EatSelected(CInstance* first,int chosen) {
     p.energy=(std::min)(p.energyMax,p.energy+float(meal.energy));
     p.hp=(std::min)(p.hpMax,p.hp+float(meal.hearts));
     home::Dirty();
-    if(balance::meter.running) ++balance::meter.sample.meals;
+    balance::meter.Meal(party::Seat());
     MealXp(first,meal);
     return "ate food";
 }
@@ -450,7 +464,7 @@ const char* HostMeal(CInstance* first,int chosen) {
     MealEffect meal;
     if(!PayForMeal(first,1,chosen,s.maxHp-s.hp,s.hasEnergy?s.maxEnergy-s.energy:0.,meal)) {
         if(chosen<0 && s.hasEnergy && s.energy>=s.maxEnergy) return "energy full   need healing food";
-        return chosen<0?"try food in supplies":"check share or vitals";
+        return chosen<0?"try food in supplies":shares::track?"check share or vitals":"check food or vitals";
     }
     // Reread after the native item call. Never write into a replaced actor.
     HostStats now;
@@ -468,33 +482,38 @@ const char* HostMeal(CInstance* first,int chosen) {
             Free(&r);Free(&args[1]);
         }
     }
+    balance::meter.Meal(1);
     MealXp(first,meal);
     return now.hasEnergy?"ate food":"healed";
 }
 const char* SupplyAction(CInstance* first,int owner,int item,int total,int second,unsigned action) {
     Counts bag;
     if(!first || (owner!=1 && owner!=2) || total<1 || (item!=84 && !Food(first,item)) ||
-       !Snapshot(first,bag) || Amount(bag,item)!=total || second!=Amount(home::Data().items,item) ||
-       second<0 || second>total) return "stock changed";
+       !Snapshot(first,bag) || Amount(bag,item)!=total || !shares::Valid(item,total)) return "stock changed";
+    const auto pair=shares::Read(owner,item,total);
+    if constexpr(shares::track) {
+        if(pair.Second(owner,total)!=second) return "stock changed";
+    }
     if(action==couch_input::kLT || action==XINPUT_GAMEPAD_A)
         return item==84?"arrows for the bow":owner==1?HostMeal(first,item):EatSelected(first,item);
-    if(!home::Config().bags) return "one shared bag";
+    if(!shares::Split()) return "one shared bag";
     if(action==couch_input::kRT) {
-        SetShare(item,total/2+((total%2) && second>total/2));
+        const int pool=pair.Pool();
+        shares::Set(pair.seat,item,pool/2+((pool%2) && pair.guest>pool/2));
         return "split evenly";
     }
     if(action!=XINPUT_GAMEPAD_X) return "choose one action";
     if(owner==1?second==total:second==0) return "none to give";
-    SetShare(item,second+(owner==1?1:-1));
-    home::Notify((owner==1?"p1 sent ":"p2 sent ")+Label(first,item),3-owner);
-    return owner==1?"sent to p2":"sent to p1";
+    shares::Set(pair.seat,item,pair.guest+(owner==1?1:-1));
+    home::Notify("p"+std::to_string(party::Owner(owner))+" sent "+Label(first,item),owner==1?pair.seat:1);
+    return owner==2?"sent to p1":pair.seat==3?"sent to p3":pair.seat==4?"sent to p4":"sent to p2";
 }
 bool ConsumeArrow(CInstance* first) { return Consume(first,{84}); }
 
 void Pickup(CInstance* drop, CInstance* owner, EventFn collect) {
     Counts before,after;
     const int actor=owner?int(GetBuiltinReal(owner,va::YYVar_id)):-1;
-    const bool track = home::Config().bags && actor>0 && Snapshot(owner,before);
+    const bool track = shares::Split() && actor>0 && Snapshot(owner,before);
     collect(drop,owner);
     if (!track || FindInstance(actor)!=owner || IsDeactivated(owner) || !Snapshot(owner,after)) return;
     Clamp(before);
@@ -502,7 +521,7 @@ void Pickup(CInstance* drop, CInstance* owner, EventFn collect) {
         const int delta = entry.second - Amount(before,entry.first);
         if (delta<=0) continue;
         SetShare(entry.first,Amount(home::Data().items,entry.first)+delta);
-        Log("couch: bag P2 gained item=%d amount=%d",entry.first,delta);
+        Log("couch: bag P%d gained item=%d amount=%d",party::Seat(),entry.first,delta);
         home::Notify("+"+std::to_string(delta)+" "+Label(owner,entry.first));
     }
 }
@@ -568,7 +587,11 @@ std::vector<std::string> ItemLines(const std::string& data,int id) {
 }
 constexpr int kSummonSteps=75;
 const char* CanSummon(CInstance* first,int owner,int total,int second,bool split) {
-    if(!couch::Active() || couch::P1Down() || home::Data().hp<=0) return "revive your partner";
+    if(!couch::Active() || couch::P1Down()) return "revive your partner";
+    if(party::Extended()) {
+        for(int seat=2;seat<=shares::last;++seat)
+            if(party::Joined(seat) && shares::Member(seat).hp<=0) return "revive your partner";
+    } else if(home::Data().hp<=0) return "revive your partner";
     if(GetBuiltinReal(first,va::YYVar_room)!=kRoomGame) return "overworld only";
     if(total<1 || second<0 || second>total) return "stock changed";
     if(split && (owner==1?total-second:second)<1) return "in partner pack";
@@ -582,13 +605,18 @@ const char* CanSummon(CInstance* first,int owner,int total,int second,bool split
 // Both sigil cards compete for one encounter, even when they use
 // different stacks. The native boss may only be observable next frame.
 void CancelCompetingSummon(int owner) {
-    const int other=3-owner;
-    auto& d=PackFor(other).detail;
-    if(!d.summon || !BossSigil(d.item)) return;
-    d.summon=0;
-    home::CancelDecision(other);
-    d.message="summon interrupted";
-    d.flash=75;
+    const int initiator=party::Owner(owner);
+    for(int seat=1;seat<=shares::last;++seat) {
+        if(seat==initiator || (seat>2 && !party::Joined(seat))) continue;
+        party::Scope scope(seat);
+        const int other=party::Lane(seat);
+        auto& d=PackFor(other).detail;
+        if(!d.summon || !BossSigil(d.item)) continue;
+        d.summon=0;
+        home::CancelDecision(other);
+        d.message="summon interrupted";
+        d.flash=75;
+    }
 }
 void Summon(CInstance* first,int owner,int item,int total,int second,bool split) {
     // UseItem checks and debits the real inventory, fires the native
@@ -596,7 +624,13 @@ void Summon(CInstance* first,int owner,int item,int total,int second,bool split)
     const int id=int(GetBuiltinReal(first,va::YYVar_id));
     RValue arg=Real(item),out{};
     RValue* args[]={&arg};
+#ifdef COUCH_FOUR
+    shares::authorizedSigil=item;
+#endif
     At<ScriptFn>(0x006B9160)(first,first,&out,1,args);
+#ifdef COUCH_FOUR
+    shares::authorizedSigil=-1;
+#endif
     const bool used=IsNumber(out) && ToReal(out)==1.;
     Free(&out);
     Counts after;
@@ -611,7 +645,7 @@ void Summon(CInstance* first,int owner,int item,int total,int second,bool split)
     if(spent && split && owner==2 && Amount(home::Data().items,item)==second)
         SetShare(item,second-1);
     Clamp(after);
-    Log("couch: P%d sigil %d count %d -> %d native %d",owner,item,total,now,int(used));
+    Log("couch: P%d sigil %d count %d -> %d native %d",party::Owner(owner),item,total,now,int(used));
     if(used || spent) CloseBag(owner);
     home::Notify(used && spent?"boss summoned":used || spent?"check sigil stock":"cannot summon here",owner);
 }
@@ -625,8 +659,9 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
     if(!opening && (press==XINPUT_GAMEPAD_LEFT_SHOULDER || press==XINPUT_GAMEPAD_RIGHT_SHOULDER))
         pack.selected=(pack.selected+n+(press==XINPUT_GAMEPAD_LEFT_SHOULDER?-1:1))%n;
     auto it=std::next(pack.totals.begin(),pack.selected);
-    const int item=it->first,total=it->second,second=Amount(home::Data().items,item);
-    const bool split=home::Config().bags!=0;
+    const int item=it->first,total=it->second;
+    const int second=shares::Read(owner,item,total).Second(owner,total);
+    const bool split=shares::Split();
     const bool browsing=d.item!=item;
     if(browsing) {
         d={};
@@ -636,8 +671,8 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
     }
     if(d.flash) --d.flash;
     if(BossSigil(item)) {
-        const bool changed=d.total!=total || d.second!=second || d.split!=split;
-        d.total=total;d.second=second;d.split=split;
+        const bool changed=d.total!=total || d.second!=second || d.split!=split || d.roster!=party::revision;
+        d.total=total;d.second=second;d.split=split;d.roster=party::revision;
         const bool start=press==XINPUT_GAMEPAD_A;
         // The partner warning and the actor's current card are separate
         // draw receipts. Consume the actor's receipt once per input step.
@@ -661,6 +696,7 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         }
         if(!start && !d.summon) return;
         if(start) {
+            d.waitingVote=false;
             d.summonEpoch=couch_input::FocusEpoch();
             d.summonSlot=pad.slot;
             d.summonActor=actor;
@@ -674,6 +710,25 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         if(start) d.summon=0;
         const int before=d.summon;
         d.summon=d.summonClock.Step(before,kSummonSteps);
+#ifdef COUCH_FOUR
+        if(d.summon>=kSummonSteps && party::Extended()){
+            // A cancellation or expiry ends this hold. Another caller's
+            // vote cannot be adopted by a previously held button.
+            const int seat=party::Owner(owner);
+            if((d.waitingVote && !party::Voting()) ||
+               (party::Voting() && (party::Caller()!=seat || party::game.vote.item!=item))){
+                home::CancelDecision(owner);
+                d.summon=0;
+                d.message="summon interrupted";
+                d.flash=75;
+                return;
+            }
+            if(!party::Ready(owner,item)){
+                d.waitingVote=true;
+                d.summon=kSummonSteps-1;
+            }
+        }
+#endif
         if(!home::Decision(owner,"summoning boss",d.summon,kSummonSteps,before)) {
             d.summon=0;
             return;
@@ -690,7 +745,7 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         // Inspecting a mineral must never bypass the two-step Supplies
         // confirmation. A changed share also invalidates an old preview.
         const auto mine=[owner](int count,int guest){return owner==1?count-guest:guest;};
-        const bool partnerAte=d.total-total==1 && (!split ||
+        const bool partnerAte=shares::MealDelta(d.total,total) && (!split ||
             (mine(total,second)>0 && mine(total,second)==mine(d.total,d.second)));
         d.flash=75;
         if(d.split!=split || (!partnerAte && (d.total!=total || d.second!=second)) ||
@@ -710,9 +765,9 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
                 Counts after;
                 if(!Snapshot(first,after)) {CloseBag(owner);return;}
                 const int left=Amount(after,item);
-                const int guest=Amount(home::Data().items,item);
-                const bool showP2=(owner==2)==(pack.filter==1);
-                if(!left || (pack.filter && !(showP2?guest:left-guest))) {
+                const auto pair=shares::Read(owner,item,left);
+                const bool showGuest=(owner==2)==(pack.filter==1);
+                if(!left || (pack.filter && !(showGuest?pair.guest:pair.host))) {
                     pack.totals.erase(it);
                     pack.selected=(std::min)(pack.selected,(std::max)(0,n-2));
                     home::Notify(d.message,owner);
@@ -724,7 +779,7 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         }
     }
     d.total=it->second;
-    d.second=Amount(home::Data().items,item);
+    d.second=shares::Read(owner,item,d.total).Second(owner,d.total);
     d.split=split;
     d.effect=effect;
     d.food=food;
@@ -737,7 +792,7 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
     if(pressed || pad.down!=repeat.direction || tips || !pad.connected) repeat={};
     const bool opening = !open && (pressed & (XINPUT_GAMEPAD_DPAD_UP | (owner==1?XINPUT_GAMEPAD_B:0)));
     if (!opening && !open) {
-        if (owner==2 && frames%30==1 && !home::Data().items.empty() && Snapshot(first,totals)) Clamp(totals);
+        if (owner==2 && frames%30==1 && shares::Any() && Snapshot(first,totals)) Clamp(totals);
         return false;
     }
     auto& tools=panels[owner-1];
@@ -793,15 +848,15 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
         couch_loadout::Update(tools,first,owner,input,totals);
     }
     const bool changeFilter=!opening && !tips && !showTools && detail.item<0 &&
-        !(pressed & XINPUT_GAMEPAD_START) && home::Config().bags &&
+        !(pressed & XINPUT_GAMEPAD_START) && shares::Split() &&
         (pressed & couch_input::kLT);
-    if (!home::Config().bags) filter=0;
+    if (!shares::Split()) filter=0;
     if (changeFilter) filter=(filter+1)%3;
     if (filter) {
         const bool showP2=(owner==2)==(filter==1);
         for(auto it=totals.begin();it!=totals.end();) {
-            const int second=Amount(home::Data().items,it->first);
-            if((showP2?second:it->second-second)<=0) it=totals.erase(it);
+            const auto pair=shares::Read(owner,it->first,it->second);
+            if((showP2?pair.guest:pair.host)<=0) it=totals.erase(it);
             else ++it;
         }
     }
@@ -815,7 +870,7 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
         bagAxis=(pad.down&XINPUT_GAMEPAD_DPAD_UP)?-1:0;
         bagHold=1;
         open=true;
-        Log("couch: P%d bag opened, %zu stacks",owner,totals.size());
+        Log("couch: P%d bag opened, %zu stacks",party::Owner(owner),totals.size());
         return true;
     }
     const bool toggleTips=!showTools && detail.item<0 && (pressed & XINPUT_GAMEPAD_RIGHT_THUMB)!=0;
@@ -836,18 +891,24 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
         return true;
     }
     if(pressed & XINPUT_GAMEPAD_START) return true;
-    // Left stick navigates the actual grid. The D-pad keeps the
-    // one-button transfer shortcuts and sequential list traversal.
+    // With no transfer shortcuts, Left and Right can browse adjacent slots.
+    // Preserve Up / Down traversal and legacy split controls.
     int axis=0;
     if(std::abs(pad.x)>.6f && std::abs(pad.x)>=std::abs(pad.y))
         axis=pad.x>0?1:-1;
     else if(std::abs(pad.y)>.6f)
         axis=(pad.y>0?1:-1)*(n>kColumns?kColumns:1);
+    if constexpr(!shares::track) {
+        if(pad.down & horizontal) axis=(pad.down & XINPUT_GAMEPAD_DPAD_RIGHT)?1:-1;
+    }
     if (pad.down & XINPUT_GAMEPAD_DPAD_DOWN) axis=1;
     if (pad.down & XINPUT_GAMEPAD_DPAD_UP) axis=-1;
     if (axis!=bagAxis) {bagAxis=axis;bagHold=0;}
     int delta=0;
     if (axis && (++bagHold==1 || (bagHold>=21 && (bagHold-21)%6==0))) delta=axis;
+    if constexpr(!shares::track) {
+        if(pressed & horizontal) delta=(pressed & XINPUT_GAMEPAD_DPAD_RIGHT)?1:-1;
+    }
     if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) delta=1;
     if (pressed & XINPUT_GAMEPAD_DPAD_UP) delta=-1;
     if(std::abs(delta)==kColumns) {
@@ -865,21 +926,24 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
     // even on a clipped row, a single-page pack or between stick repeats.
     constexpr unsigned actions=horizontal|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_A|couch_input::kRT;
     const unsigned action=pressed & actions;
-    if (!home::Config().bags || !pad.connected || axis || delta || pagePress ||
+    if (!shares::Split() || !pad.connected || axis || delta || pagePress ||
         (action && ((action & (action-1)) || pressed!=action || (pad.down & ~action)))) {
         repeat={}; return true;
     }
     auto row = totals.begin();
     std::advance(row, selected);
-    const int id = row->first, old = Amount(home::Data().items,id);
-    if(!view.Matches(id,row->second,old)) {
+    const int id=row->first;
+    const auto pair=shares::Read(owner,id,row->second);
+    const int old=pair.guest,pool=pair.Pool();
+    if(!view.Matches(id,row->second,pair)) {
         repeat={};
         if(action) home::Notify("stock changed",owner);
         return true;
     }
     // Both panels see the same conservation rule, with A always taking
-    // the stack for the controller that operated it. P2 is the stored share.
-    int mine = owner==1 ? row->second-old : old;
+    // the stack for the controller that operated it. Other guests never
+    // enter this pair's transferable pool.
+    int mine = owner==1 ? pair.host : old;
     // Repeat only on the exact stack where the press began. Stop at
     // either boundary so newly gathered items aren't silently transferred.
     unsigned transfer=pressed & horizontal;
@@ -888,34 +952,34 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
     else if(repeat.direction && ++repeat.ticks>=22 && (repeat.ticks-22)%5==0)
         transfer=repeat.direction;
     if (transfer & XINPUT_GAMEPAD_DPAD_LEFT) mine = (std::max)(0,mine-1);
-    else if (transfer & XINPUT_GAMEPAD_DPAD_RIGHT) mine = (std::min)(row->second,mine+1);
+    else if (transfer & XINPUT_GAMEPAD_DPAD_RIGHT) mine = (std::min)(pool,mine+1);
     else if (pressed & XINPUT_GAMEPAD_X) mine = 0;
-    else if (pressed & XINPUT_GAMEPAD_A) mine = row->second;
+    else if (pressed & XINPUT_GAMEPAD_A) mine = pool;
     else if (pressed & couch_input::kRT) {
         // The larger share keeps an odd extra. Both players get the same
         // result even when confirming simultaneously or on repeated taps.
-        mine=row->second/2+((row->second%2) && mine>row->second/2);
+        mine=pool/2+((pool%2) && mine>pool/2);
     }
-    if(transfer && (mine==0 || mine==row->second)) repeat={};
-    const int amount=owner==1 ? row->second-mine : mine;
+    if(transfer && (mine==0 || mine==pool)) repeat={};
+    const int amount=owner==1 ? pool-mine : mine;
     if (amount!=old) {
-        SetShare(id,amount);
-        Log("couch: bag item=%d shared=%d P2=%d",id,row->second-amount,amount);
+        shares::Set(pair.seat,id,amount);
+        Log("couch: bag item=%d p1=%d P%d=%d",id,pool-amount,pair.seat,amount);
     }
     return true;
 }
 
 // Cache the selected stack for the next report. Drawing refreshes the
 // displayed allocation if the other controller acted later in this frame.
-static void PreviewStack(Pack& pack) {
+static void PreviewStack(Pack& pack,int owner) {
     pack.view={};
     if(!pack.open || pack.selected<0 || pack.selected>=int(pack.totals.size())) return;
     const auto& row=*std::next(pack.totals.begin(),pack.selected);
-    pack.view={row.first,row.second,Amount(home::Data().items,row.first)};
+    pack.view.Show(row.first,row.second,shares::Read(owner,row.first,row.second));
 }
 bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int owner) {
     const bool handled=UpdateBag(first,pad,frames,owner);
-    if(handled) PreviewStack(PackFor(owner));
+    if(handled) PreviewStack(PackFor(owner),owner);
     return handled;
 }
 
@@ -977,7 +1041,7 @@ bool ResumeBag(CInstance* first,int owner,const PackMark& mark) {
     for(int i=0;i<int(ui.supplies.rows.size());++i)
         if(ui.supplies.rows[i].item==mark.supply) ui.supplies.pos=i;
     ui.flash=0;
-    PreviewStack(pack);
+    PreviewStack(pack,owner);
     return pack.open;
 }
 
@@ -1007,19 +1071,21 @@ static void UpdateSide(CInstance* first,const couch_input::Pad& pad,int owner) {
         return;
     }
     const unsigned action=press & (XINPUT_GAMEPAD_X|couch_input::kRT|XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT);
-    const int old=Amount(home::Data().items,it->first);
-    if(!home::Config().bags || !side.view.Matches(it->first,it->second,old) ||
-       (pad.down & ~action)) return;
-    if(action==XINPUT_GAMEPAD_X) SetShare(it->first,owner==1?it->second:0);
-    else if(action==couch_input::kRT) SetShare(it->first,it->second/2+((it->second%2) && old>it->second/2));
+    const auto pair=shares::Read(owner,it->first,it->second);
+    const int old=pair.guest,pool=pair.Pool();
+    if(!shares::Split() || !side.view.Matches(it->first,it->second,pair) ||
+       press!=action || (pad.down & ~action)) return;
+    if(action==XINPUT_GAMEPAD_X) shares::Set(pair.seat,it->first,owner==1?pool:0);
+    else if(action==couch_input::kRT) shares::Set(pair.seat,it->first,pool/2+((pool%2) && old>pool/2));
     else if(action==XINPUT_GAMEPAD_DPAD_LEFT || action==XINPUT_GAMEPAD_DPAD_RIGHT) {
         const bool give=action==XINPUT_GAMEPAD_DPAD_LEFT;
-        SetShare(it->first,std::clamp(old+(give==(owner==1)?1:-1),0,it->second));
+        shares::Set(pair.seat,it->first,std::clamp(old+(give==(owner==1)?1:-1),0,pool));
     }
 }
 void SideStep(CInstance* first,const couch_input::Pad& pad,int owner) {
     UpdateSide(first,pad,owner);
-    side.view={side.item,Amount(side.rows,side.item),Amount(home::Data().items,side.item)};
+    const int total=Amount(side.rows,side.item);
+    side.view.Show(side.item,total,shares::Read(owner,side.item,total));
 }
 void DrawSide(CInstance* first,double s,int owner) {
     if(!first || owner<1 || owner>2) return;
@@ -1060,13 +1126,13 @@ void DrawSide(CInstance* first,double s,int owner) {
         label(128,name.substr(0,cut),font,gui::kWhite);
         label(148,name.substr(cut+1),font,gui::kWhite);
     } else label(138,name,font,gui::kWhite);
-    const int guest=Amount(home::Data().items,it->first);
-    side.view={it->first,it->second,guest};
-    if(c.bags) {
+    const auto pair=shares::Read(owner,it->first,it->second);
+    side.view.Show(it->first,it->second,pair);
+    if(shares::Split()) {
         label(169,"p1",.72,home::Color(c.color1));
-        label(187,std::to_string(it->second-guest),.78,gui::kWhite);
-        label(205,"p2",.72,home::Color(c.color2));
-        label(223,std::to_string(guest),.78,gui::kWhite);
+        label(187,std::to_string(pair.host),.78,gui::kWhite);
+        label(205,"p"+std::to_string(pair.seat),.72,home::Color(party::ColorIndex(pair.seat,c.color1,c.color2)));
+        label(223,std::to_string(pair.guest),.78,gui::kWhite);
         label(243,c.dutch?"l/r een":"l/r one",.7,gold);
         label(262,c.dutch?"x geef":"x give",.72,gold);
         label(282,c.dutch?"rt deel":"rt split",.7,gold);
@@ -1084,7 +1150,9 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     if (couch_craft::Active(owner)) { couch_craft::Draw(world,bottom,owner); return; }
     auto& [open,selected,axis,hold,totals,tips,filter,repeat,detail,view]=PackFor(owner);
     if (!open) return;
-    const bool bags = home::Config().bags!=0;
+    const bool bags = shares::Split();
+    const bool extended=party::Extended(),extra=party::Owner(owner)>2;
+    const char* fullMenu=extra?"p1 opens full menu":extended?"hold y   pauses all":"hold y   pauses both";
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
     const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
     const double x=owner==1 ? (bottom && w>1.55*h ? .109*w : 24*s) : w-452*s, y=h*(bottom?(owner==1?.25:.75):.5)-207*s;
@@ -1111,13 +1179,16 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const auto name=Label(world,d.item);
         text(106,85,name,(std::min)(1.,18./(std::max)(size_t(1),name.size())),white);
         text(106,117,"total "+std::to_string(d.total),.77,gold);
-        if(d.lines.empty()) text(18,174,"hold y for full items menu",.74,white);
+        if(d.lines.empty()) text(18,174,extra?"p1 opens full items menu":"hold y for full items menu",.74,white);
         for(size_t i=0;i<d.lines.size();++i)
             text(18,158+25*i,d.lines[i],.74,white);
         bar(255,2,slate);
         if(d.split) {
-            text(18,277,"p1 "+std::to_string(d.total-d.second),.8,home::Color(home::Config().color1));
-            text(408,277,"p2 "+std::to_string(d.second),.8,home::Color(home::Config().color2),gui::kAlignRight);
+            const auto pair=shares::Read(owner,d.item,d.total);
+            const auto& c=home::Config();
+            text(18,277,"p1 "+std::to_string(pair.host),.8,home::Color(c.color1));
+            text(408,277,"p"+std::to_string(pair.seat)+" "+std::to_string(pair.guest),.8,
+                 home::Color(party::ColorIndex(pair.seat,c.color1,c.color2)),gui::kAlignRight);
         } else text(18,277,"one shared bag",.79,white);
         if(BossSigil(d.item)) {
             text(18,310,"summons a boss near p1",.74,gold);
@@ -1138,7 +1209,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const bool mine=!d.split || (owner==1?d.total>d.second:d.second>0);
         text(18,352,d.flash?d.message:d.summonBlock?d.summonBlock:BossSigil(d.item)?
             (mine?(d.summon?"calling boss "+std::to_string(d.summon*100/kSummonSteps)+"%":
-             "hold a to summon"):"in partner pack"):!d.food?"hold y   pauses both":d.effect.mineral?
+             "hold a to summon"):"in partner pack"):!d.food?fullMenu:d.effect.mineral?
             "use supplies for minerals":d.effect.rare?"use supplies for rare food":
             mine?(d.item==88?"lt drink one":"lt eat one"):"in partner pack",.74,aqua);
         text(18,388,"lb rb   browse",.76,gold);
@@ -1147,17 +1218,23 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         return;
     }
     text(18,27,tips?(owner==1?"p1 help":"p2 help"):(owner==1?"p1 backpack":"p2 backpack"),.95,aqua);
-    text(408,27,tips?"r3 pack    b close":"r3 help    b close",.66,white,gui::kAlignRight);
+    const char* help=tips?"r3 pack  b close":"r3 help  b close";
+    if(home::Config().dutch) help=tips?"r3 tas  b dicht":"r3 hulp  b dicht";
+    text(408,27,help,.66,white,gui::kAlignRight);
     if(tips) {
         const char* quick1[]={"b or up   personal pack","x tool   a interact","down eat   right build","left skills   lt+a craft","hold a 1.5s   revive p2","hold y in pack   full menu","rb to flag   save and exit"};
         const char* quick2[]={"b or up   personal pack","x or rt tool   left skills","hold a 1.5s   revive p1","lt+x dodge   lt+b regroup","down eat   right build","a use   twice talk or chest","view   co-op settings"};
         const char* packHelp[]={"l3   tools   a equip","rt in tools   skills","right in tools   requests","left in tools   supplies",
             bags?"lt   filter stacks":"one shared bag",bags?"rt   split evenly":"x in tools   eat",
-            bags?"x give all   a take all":"hold y   pauses both"};
+            bags?"x give all   a take all":fullMenu};
         const char* buildHelp[]={"right   open build","lb rb   change category","a   aim   a to place","x in build   land map",
-            "r3   pin for both players","a   review current price","hold a 1s   buy land"};
+            "r3   pin for the team","a   review current price","hold a 1s   buy land"};
         const char* craftHelp[]={"lt+a   quick crafting","up down   recipe","lb rb   page","left right   quantity",
             "x   max or one   a craft","start   recipe book","in book   lb rb recipes"};
+        if(extended){
+            quick1[4]=quick2[2]="hold a nearby   revive";
+            if(extra) quick2[6]="view + start   leave";
+        }
         const char** rows=tips==4?craftHelp:tips==3?buildHelp:tips==2?packHelp:owner==1?quick1:quick2;
         bar(49,2,gui::Rgb(46,66,92));
         for(int i=0;i<7;++i) {
@@ -1165,15 +1242,19 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
             text(18,77+i*36,rows[i],.76,white);
         }
         text(18,335,"lb   "+std::to_string(tips)+" / 4   rb",.81,aqua);
-        text(18,364,tips==1?"in play hold both l3 to swap":tips==2 && bags?"hold left give   right take":"personal menus stay live",.73,aqua);
-        text(18,391,tips==1?"repeat to swap back":tips==2?"lt in supplies   eat":"full menus pause both",.74,gold);
+        text(18,364,tips>=3?"rs   all / ready / missing":
+             tips==2 && bags?"hold left give   right take":
+             tips==1 && !extended?"in play hold both l3 to swap":"personal menus stay live",.73,aqua);
+        text(18,391,tips==1?(extended?"start   join on a free pad":"repeat to swap back"):
+             tips==2?"lt in supplies   eat":
+             extended?"full menus pause all":"full menus pause both",.74,gold);
         return;
     }
     // Keep the transfer axis independent of navigation. The grid follows
     // the same shelf order as Up / Down, with one full shelf pair per page.
     const int n=int(totals.size()), start=selected/kPage*kPage;
     text(18,62,!bags?"shared":filter==1?"lt  mine":filter==2?"lt  partner":"lt  all",.77,white);
-    text(408,62,"ls select",.71,white,gui::kAlignRight);
+    text(408,62,shares::track?"ls select":"ls / dpad select",.71,white,gui::kAlignRight);
     auto box=[&](double l,double t,double r,double b,int c) {
         gui::Fill({std::round(x+l*s),std::round(y+t*s),std::round(x+r*s),std::round(y+b*s)},c,1.);
     };
@@ -1190,14 +1271,14 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         box(l+11,t+11,l+73,t+73,focus?gui::Rgb(215,114,30):gui::Rgb(40,39,50));
         if(item==totals.end()) continue;
         const auto [id,total]=*item++;
-        const int guest=bags?std::clamp(Amount(home::Data().items,id),0,total):0;
-        const int shown=!filter?total:(owner==2)==(filter==1)?guest:total-guest;
+        const auto pair=shares::Read(owner,id,total);
+        const int shown=!filter?total:(owner==2)==(filter==1)?pair.guest:pair.host;
         const auto digits=std::to_string(shown);
         DrawIcon(world,id,x+(l+42)*s,y+(t+41)*s,60*s);
         text(l+75,t+71,digits,(std::min)(.79,4.1/digits.size()),white,gui::kAlignRight);
         if(!focus) continue;
-        if(!view.Matches(id,total,guest)) repeat={};
-        view={id,total,guest};
+        if(!view.Matches(id,total,pair)) repeat={};
+        view.Show(id,total,pair);
         // Paint the four white corner ticks directly instead of importing
         // the cursor or slot graphics from another inventory.
         for(int dx:{-1,1}) for(int dy:{-1,1}) {
@@ -1216,8 +1297,10 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
             text(right,290,msg,(std::min)(.77,5.9/msg.size()),tint,gui::kAlignRight);
         };
         if(bags) {
-            count(303,"p1 ",total-guest,home::Color(home::Config().color1));
-            count(408,"p2 ",guest,home::Color(home::Config().color2));
+            const auto& c=home::Config();
+            count(303,"p1 ",pair.host,home::Color(c.color1));
+            count(408,pair.seat==4?"p4 ":pair.seat==3?"p3 ":"p2 ",pair.guest,
+                  home::Color(party::ColorIndex(pair.seat,c.color1,c.color2)));
         } else count(408,"x ",total,gold);
     }
     if (!n) text(214,290,filter?"no items   lt to switch":"your pack is empty",.77,white,gui::kAlignCenter);
@@ -1228,7 +1311,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const int total=n>kPage?(n+kPage-1)/kPage:n;
         text(408,328,std::to_string(current)+" / "+std::to_string(total),.75,white,gui::kAlignRight);
     }
-    text(18,359,bags?"dpad l/r  x give  a take  rt split":"one bag for both players",.64,aqua);
-    text(18,388,"l3 tools  hold y pauses both",.68,gold);
+    text(18,359,bags?"dpad l/r  x give  a take  rt split":"one shared bag",.64,aqua);
+    text(18,388,extra?"l3 tools   p1 opens full menu":extended?"l3 tools  hold y pauses all":"l3 tools  hold y pauses both",.68,gold);
 }
 }  // namespace coop::couch_items

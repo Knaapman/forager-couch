@@ -27,6 +27,7 @@ template<> ScriptFn At<ScriptFn>(uint32_t address);
 // Only the synthetic call-site tag changes. Never inspect a real stack.
 #define _ReturnAddress() sim::caller
 #include "couch_place.cpp"
+#include "couch_compass.h"
 #undef _ReturnAddress
 #include "couch_bag.cpp"
 namespace yyc { RValue* GlobalVar(int){CHECK(false);return nullptr;} }
@@ -56,22 +57,30 @@ struct Hooks {
     ScriptFn down=nullptr,pressed=nullptr,interact=nullptr;
     int registered=0;
 } hooks;
-CInstance first{11,22,360,600},second{12,22,450,620};
+CInstance first{11,22,360,600},second{12,22,450,620},third{13,22,500,700},fourth{14,22,520,720};
+CInstance p3{34,282,500,700},p4{35,282,520,720};
 CInstance p1{31,282,360,608},p2{32,282,448,624},native{33,282,560,500};
 constexpr int structure1=6,structure2=13,wood=2,stone=7;
 constexpr unsigned a=XINPUT_GAMEPAD_A,b=XINPUT_GAMEPAD_B;
 int room=kRoomGame,woodCount=12,stoneCount=9,depth=0,dirty=0,estimates=0;
 int snapshots=0,originalInputs=0,destroyed=0,timerWrites=0,ordinarySteps=0;
-int drawn[3]{},placed[2]{},direction[2]{},timerOwner[2]{};
-unsigned held[2]{};
+int drawn[5]{},placed[4]{},direction[4]{},timerOwner[4]{};
+unsigned held[4]{};
 bool nested=false,rejectTile=false,skipInput=false,gridValid=true,removeHost=false;
-bool invalidTimer=false,customEstimate=false;
-double estimate=0,timer=0,width=1280,height=720;
+bool invalidTimer=false,customEstimate=false,drawingCompass=false;
+double estimate=0,timer=0,width=1280,height=720,moreTimers[2]{};
 std::string text;
 coop::gui::Rect rect{};
 
+int seat(int owner) {
+#ifdef COUCH_FOUR
+    return coop::party::Owner(owner);
+#else
+    return owner;
+#endif
+}
 void pad(int owner,unsigned buttons=0,float x=0,float y=0,bool connected=true) {
-    auto& previous=held[owner-1];
+    auto& previous=held[seat(owner)-1];
     couch_input::Pad report{};
     report.connected=connected;report.slot=owner-1;report.x=x;report.y=y;
     report.down=buttons;report.pressed=buttons&~previous;report.released=previous&~buttons;
@@ -79,10 +88,10 @@ void pad(int owner,unsigned buttons=0,float x=0,float y=0,bool connected=true) {
     coop::couch_place::Step(report,owner);
 }
 void begin(int owner) {
-    auto& cursor=owner==1?p1:p2;
+    auto& cursor=owner==1?p1:seat(owner)==2?p2:seat(owner)==3?p3:p4;
     cursor.live=true;
     cursor.object=282;
-    held[owner-1]=0;
+    held[seat(owner)-1]=0;
     coop::couch_place::Begin(&first,cursor.id,owner==1?structure1:structure2,owner);
 }
 double ask(ScriptFn fn,CInstance* cursor,int key=0) {
@@ -107,7 +116,7 @@ RValue* __cdecl ordinary(CInstance*,CInstance*,RValue* r,int,RValue**) {
 }
 bool __cdecl ordinaryExists(CInstance*,CInstance*,int){return true;}
 void __cdecl ordinaryDraw(CInstance* cursor,CInstance*) {
-    CHECK(cursor==&native || cursor==&p1 || cursor==&p2);
+    CHECK(cursor==&native || cursor==&p1 || cursor==&p2 || cursor==&p3 || cursor==&p4);
     ++drawn[cursor->id-31];
 }
 void __cdecl ordinaryStep(CInstance* cursor,CInstance*) {
@@ -119,8 +128,11 @@ void __cdecl ordinaryStep(CInstance* cursor,CInstance*) {
               ask(hooks.interact,cursor)==42 && !TimerOwner(cursor));
         return;
     }
-    CHECK(cursor==&p1 || cursor==&p2);
-    const int i=cursor==&p1?0:1;
+    CHECK(cursor==&p1 || cursor==&p2 || cursor==&p3 || cursor==&p4);
+    const int i=cursor==&p1?0:cursor==&p2?1:cursor==&p3?2:3;
+#ifdef COUCH_FOUR
+    CHECK(!i || coop::party::Seat()==i+1);
+#endif
     ++depth;CHECK(depth<=2);
     timerOwner[i]=TimerOwner(cursor);
     CHECK(!TimerOwner(&first) && !TimerOwner(i?&p1:&p2));
@@ -128,6 +140,7 @@ void __cdecl ordinaryStep(CInstance* cursor,CInstance*) {
     CHECK(ask(hooks.down,&first,1)==42 && ask(hooks.pressed,&first)==42 &&
           ask(hooks.interact,&first)==42);
     if(nested && cursor==&p1) hooks.step(&p2,&first);
+    if(nested && cursor==&p3) hooks.step(&p4,&first);
     CHECK(timerOwner[i]==TimerOwner(cursor));
     CHECK(ask(hooks.pressed,cursor,3)==0 && ask(hooks.down,cursor)==0 &&
           ask(hooks.down,cursor,5)==0);
@@ -187,7 +200,7 @@ RValue ArrayElement(RValue*,int){CHECK(false);return {};}
 bool CallBuiltin(const char*,CInstance*,int,RValue*,RValue*){CHECK(false);return false;}
 bool IsDeactivated(const CInstance*){CHECK(false);return false;}
 CInstance* FindInstance(int id) {
-    for(auto* p:{&first,&second,&p1,&p2,&native}) if(p->live && p->id==id)return p;
+    for(auto* p:{&first,&second,&third,&fourth,&p1,&p2,&p3,&p4,&native}) if(p->live && p->id==id)return p;
     return nullptr;
 }
 double GetBuiltinReal(CInstance* obj,uint32_t key) {
@@ -200,6 +213,9 @@ double GetBuiltinReal(CInstance* obj,uint32_t key) {
 }
 bool GetVar(int id,int key,RValue* r) {
     CHECK(FindInstance(id));
+    if((id==third.id || id==fourth.id) && key==0x7c) {
+        *r=Real(moreTimers[id-third.id]);return true;
+    }
     if(id==second.id && key==0x7c) {
         *r=Real(timer);if(invalidTimer)r->kind=kUndefined;return true;
     }
@@ -207,6 +223,11 @@ bool GetVar(int id,int key,RValue* r) {
     ++snapshots;*r=Real(17);return gridValid;
 }
 void SetVar(int id,int key,RValue* r) {
+    if(id==third.id || id==fourth.id) {
+        CHECK(key==0x7c && r->real>=0);
+        moreTimers[id-third.id]=r->real;
+        return;
+    }
     CHECK(id==second.id && key==0x7c && r->real>=0);timer=r->real;++timerWrites;
 }
 double CallReal(CInstance* self,const char* fn,std::initializer_list<double> args) {
@@ -253,12 +274,23 @@ void Draw(yyc::CInstance*,bool,int){CHECK(false);}
 }
 namespace puppet {
 yyc::CInstance* Instance(net::PeerId id) {
+#ifdef COUCH_FOUR
+    CHECK(id==couch::GuestPeer());
+    if(id==2) return sim::third.live?&sim::third:nullptr;
+    if(id==3) return sim::fourth.live?&sim::fourth:nullptr;
+#endif
     CHECK(id==couch::kPeer);return sim::second.live?&sim::second:nullptr;
 }
 }
 namespace home {
 Settings& Config(){static Settings s;return s;}
+#ifdef COUCH_FOUR
+Partner& Data(int who){static Partner p[3];CHECK(who>=2 && who<=4);return p[who-2];}
+Partner& Data(){return Data(party::Seat());}
+void Dirty(int who){CHECK(who>=2 && who<=4);++sim::dirty;}
+#else
 Partner& Data(){static Partner p;return p;}
+#endif
 void Dirty(){++sim::dirty;}
 int Color(int n){return n;}
 void Notify(const std::string&,int){CHECK(false);}
@@ -273,7 +305,7 @@ void Fill(const Rect& r,int,double) {
     sim::rect=r;
 }
 void Text(double x,double y,const std::string& str,double scale,int,int) {
-    CHECK(scale>0 && sim::rect.Contains(x,y));sim::text=str;
+    CHECK(scale>0 && (sim::drawingCompass || sim::rect.Contains(x,y)));sim::text=str;
 }
 }
 }
@@ -328,6 +360,15 @@ int main() {
     puts("PASS a press is consumed once across repeated queries, held buttons and an event that never asks");
 
     pad(2,a);hooks.step(&p2,&first);
+#ifdef COUCH_FOUR
+    CHECK(placed[1]==1 && !snapshots && woodCount==3 && stoneCount==5 && !dirty);
+    CHECK(share.at(wood)==5 && share.at(stone)==4);
+    pad(2);pad(2,a);rejectTile=true;hooks.step(&p2,&first);rejectTile=false;
+    CHECK(placed[1]==1 && !snapshots && !dirty && woodCount==3);
+    pad(2);pad(2,a);hooks.step(&p2,&first);
+    CHECK(placed[1]==2 && !snapshots && woodCount==0 && stoneCount==3 && share.at(wood)==5);
+    puts("PASS shared P2 placement spends native wood and stone without consuming stale reservations");
+#else
     CHECK(placed[1]==1 && snapshots==2 && woodCount==3 && stoneCount==5 && dirty==2);
     CHECK(share.at(wood)==2 && share.at(stone)==2);
     pad(2);pad(2,a);rejectTile=true;hooks.step(&p2,&first);rejectTile=false;
@@ -336,11 +377,12 @@ int main() {
     CHECK(placed[1]==2 && snapshots==6 && woodCount==0 && stoneCount==3 && share.empty());
     puts("PASS production backpack snapshots merge split stacks and debit only actual P2 placement costs");
 
+#endif
     pad(1);pad(2);
     woodCount=3;stoneCount=3;share={{wood,3},{stone,2}};
     pad(1,a);pad(2,a);
     hooks.step(&p2,&first);hooks.step(&p1,&first);
-    CHECK(placed[1]==3 && placed[0]==2 && !woodCount && stoneCount==1 && share.empty());
+    CHECK(placed[1]==3 && placed[0]==2 && !woodCount && stoneCount==1 && (home::Config().bags?share.empty():share.at(wood)==3));
     Draw(1,false);CHECK(text.find("need materials")!=std::string::npos);
     Draw(2,false);CHECK(text.find("a place")!=std::string::npos);
     for(int i=0;i<64;++i) pad(1);
@@ -348,7 +390,7 @@ int main() {
     pad(1);Draw(1,false);CHECK(text.find("a place")!=std::string::npos);
     pad(2);woodCount=3;stoneCount=3;share={{wood,1}};
     pad(1,a);pad(2,a);hooks.step(&p1,&first);hooks.step(&p2,&first);
-    CHECK(placed[1]==3 && placed[0]==3 && !woodCount && stoneCount==2 && share.empty());
+    CHECK(placed[1]==3 && placed[0]==3 && !woodCount && stoneCount==2 && (home::Config().bags?share.empty():share.at(wood)==1));
     Draw(2,true);CHECK(text.find("need materials")!=std::string::npos);
     puts("PASS both event orders recheck the last materials, prevent overspending and expire the owner warning");
 
@@ -374,6 +416,7 @@ int main() {
     removeHost=true;pad(2);pad(2,a);hooks.step(&p2,&first);
     removeHost=false;first.live=true;
     CHECK(placed[1]==debits+2 && snapshots==before+2 && share.at(wood)==2);
+    home::Config().bags=home::Settings{}.bags;
     puts("PASS shared bag, unavailable inventory and host lifetime changes skip unsafe P2 reconciliation");
 
     second.live=false;pad(2);hooks.step(&p2,&first);CHECK(!timerOwner[1]);
@@ -441,4 +484,7 @@ int main() {
     couch_items::CloseBag(1);CHECK(destroyed==4 && !Active(1));
     CHECK(!TimerOwner(&p1) && !TimerOwner(&p2));
     puts("PASS removed and repurposed cursor IDs are discarded without destroying unrelated objects or replaying A");
+#ifdef COUCH_FOUR
+#include "four.inc"
+#endif
 }

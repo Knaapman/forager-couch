@@ -1,4 +1,9 @@
 #include "couch.h"
+#ifdef COUCH_FOUR
+#include "party_seats.h"
+#include "party_layout.h"
+#include "puppet.h"
+#endif
 #include "couch_land.h"
 #include "couch_compass.h"
 #include "couch_home.h"
@@ -25,7 +30,7 @@ struct Party {
     bool valid=false;
     double l=0,r=0,t=0,b=0;
 };
-Party party;
+Party envelope;
 struct Lens {
     double id, x,y,w,h, px,py,pw,ph;
     double followX,followY;
@@ -33,12 +38,25 @@ struct Lens {
     double left,top,actorX,actorY;
     double panelShift,panelZoom;
     bool placing;
+    int port;
+#ifdef COUCH_FOUR
+    spatial::Rect tile;
+    bool shown;
+#endif
 };
 struct Layout {
     bool active=false;
     int room=-1;
     double mainCamera=-1;
-    Lens lens[2]{};
+    Lens lens[4]{};
+    int capacity=2;
+#ifdef COUCH_FOUR
+    bool adaptive=false;
+    spatial::Tracker tracker{};
+    spatial::Frame frame{};
+    spatial::Position cursor[4]{};
+    unsigned placing=0,panels=0;
+#endif
     int mode=1;
     bool split=false, initialized=false,closePlayers=false;
     double cx=0,cy=0,zoom=1,blend=0,menuPan=0;
@@ -207,16 +225,141 @@ Cover NativeCover(CInstance* world) {
     if(text || menu || couch_input::SharedMenu()) return Cover::Context;
     return Cover::Clear;
 }
+#ifdef COUCH_FOUR
+void SharedPanes() {
+    for(int s=1;s<=4;++s) party::SetPane(s,0,0,0,1,1);
+}
+bool HasPanel(int seat) {
+    party::Scope scope(seat);
+    return couch_items::BagOpen(seat==1?1:2) || (seat==2 && home::SettingsOpen());
+}
+bool AnyPanel() {
+    for(int s=1;s<=4;++s) if(party::Joined(s) && HasPanel(s)) return true;
+    return false;
+}
+// Project markers into their actual pane. Screen order changes independently
+// of seat number. Avoid duplicating an icon over a visible actor.
+void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) {
+    const auto& c=home::Config();
+    const auto& plan=layout.tracker.current;
+    const auto& frame=layout.frame;
+    const bool hints=gui::ContextHintsAllowed();
+    int marks[4]={-1,-1,-1,-1},colors[4]{};
+    bool down[4]{};
+    const char* names[]={"p1","p2","p3","p4"};
+    for(int i=0;i<4;++i) {
+        if(i<int(std::size(couch_place::previews))) couch_place::previews[i]={};
+        if(!(frame.active&(1u<<i))) continue;
+        party::Scope scope(i+1);
+        marks[i]=couch_land::Marker(i?2:1);
+        colors[i]=home::Color(party::ColorIndex(i+1,c.color1,c.color2));
+        down[i]=i?home::Data().hp<=0:P1Down();
+    }
+    for(int n=0;n<plan.Count();++n) {
+        const auto& eye=layout.lens[n];
+        const unsigned members=plan.members[n];
+        const auto& a=eye.tile;
+        const double l=w*a.x,t=h*a.y,pw=w*a.w,ph=h*a.h;
+        gui::Rect box{l,t,l+pw,t+ph};
+        if(hints && w>=120 && h>=120) {
+            const int ink=gui::Rgb(22,28,44);
+            if(l>0) gui::Fill({l-2,t,l+2,box.y2},ink);
+            if(t>0) gui::Fill({l,t-2,box.x2,t+2},ink);
+        }
+        const double s=(std::min)({w/1120.,h/650.,pw/390.,ph/310.,1.45});
+        const auto project=[&](spatial::Position p) {
+            return spatial::Position{(p.x-eye.left)/eye.appliedWidth,(p.y-eye.top)/eye.appliedHeight};
+        };
+        spatial::Position pos[4]{};
+        for(int i=0;i<4;++i) if(frame.active&(1u<<i)) {
+            pos[i]=project(frame.actor[i]);
+            if(((members&layout.placing)&(1u<<i)) && i<int(std::size(couch_place::previews)))
+                couch_place::previews[i]={project(layout.cursor[i]).y+6/eye.appliedHeight,pos[i].y,eye.appliedHeight};
+        }
+        if(!hints || !c.hud || w<120 || h<120 || (layout.panels&members) ||
+           couch_input::SharedMenu() || layout.room!=kRoomGame) continue;
+        compass::Projection drawn[12]{};
+        int count=0;
+        const auto overlaps=[&](double x,double y) {
+            for(int j=0;j<count;++j) if(std::abs(x-drawn[j].x)<45*s && std::abs(y-drawn[j].y)<32*s)
+                return true;
+            return false;
+        };
+        const auto draw=[&](int i,spatial::Position p,bool pin) {
+            if(!pin && p.x>.035 && p.x<.965 && p.y>.1 && p.y<.92) return;
+            auto at=compass::Project(box,p.x,p.y,s,a.h==1?0:t>0?2:1);
+            if(at.edge) for(int j=0;j<4;++j) if(members&(1u<<j))
+                compass::ClearPlayer(at,box,l+pw*pos[j].x,t+ph*pos[j].y,s);
+            // Fan out collinear arrows along the edge where they land.
+            const double x=at.x,y=at.y;
+            for(int slide:{0,-1,1,-2,2,-3,3}) {
+                const bool vertical=std::abs(at.dx)>std::abs(at.dy);
+                at.x=x+(vertical?0:slide*47*s);
+                at.y=y+(vertical?slide*36*s:0);
+                if(at.x<l+30*s || at.x>box.x2-30*s || at.y<t+30*s || at.y>box.y2-30*s ||
+                   overlaps(at.x,at.y)) continue;
+                drawn[count++]=at;
+                compass::Draw(at,s,colors[i],i+1,pin,!pin && down[i]);
+                return;
+            }
+        };
+        for(bool rescue:{true,false}) for(int i=0;i<4;++i)
+            if((frame.active&(1u<<i)) && down[i]==rescue && (!(members&(1u<<i)) || (layout.placing&(1u<<i))))
+                draw(i,pos[i],false);
+        if(members&layout.placing) continue;
+        for(int i=0;i<4;++i) if(members&(1u<<i)) {
+            if(down[i]) continue;
+            bool close=false;
+            for(int j=0;j<4;++j) if(i!=j && (frame.active&(1u<<j)) &&
+                std::abs(frame.actor[i].x-frame.actor[j].x)<=28 && std::abs(frame.actor[i].y-frame.actor[j].y)<=28)
+                close=true;
+            if(!close) continue;
+            const double x=std::clamp(l+pw*pos[i].x,l+25*s,box.x2-25*s);
+            const double y=t+ph*(pos[i].y-16/eye.appliedHeight)-16*s;
+            for(int offset:{0,-1,1,-2,2}) {
+                const double bx=x+offset*47*s;
+                if(bx<l+22*s || bx>box.x2-22*s || y<t+(t?48:106)*s ||
+                   y>box.y2-40*s || overlaps(bx,y)) continue;
+                bool covers=false;
+                for(int seat=2;seat<=4;++seat) if((members&party::Bit(seat)) && glyphs[seat].visible) {
+                    const auto g=project({glyphs[seat].x,glyphs[seat].y});
+                    if(std::abs(bx-l-g.x*pw)<24*s+9*pw/eye.appliedWidth &&
+                       std::abs(y-t-g.y*ph)<20*s+9*ph/eye.appliedHeight) covers=true;
+                }
+                if(covers) continue;
+                drawn[count++]={bx,y};
+                home::vitals::Badge(bx,y,names[i],s,colors[i]);
+                break;
+            }
+        }
+        for(int i=0;i<4;++i) if(marks[i]>=0 && marks[i]<49) {
+            const spatial::Position p{96.+(marks[i]%7)*192,96.+(marks[i]/7)*192};
+            if(std::hypot(p.x-frame.actor[i].x,p.y-frame.actor[i].y)>=19) draw(i,project(p),true);
+        }
+    }
+}
+#endif
 void __cdecl WorldGui(CInstance* self,CInstance* other) {
     originalGui(self,other);
     const auto glyph=home::actionGlyph;
-    home::actionGlyph={};
+#ifdef COUCH_FOUR
+    const auto glyphs=home::actionGlyphs;
+#endif
+    home::ClearGlyphs();
     const auto cover=NativeCover(self);
     home::nativeOverlayHidden=cover==Cover::Screen;
     if(home::nativeOverlayHidden) return;
     const gui::ContextHints hints(cover==Cover::Clear);
     gui::Begin(self);
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
+#ifdef COUCH_FOUR
+    if(layout.adaptive) {
+        SpatialGui(w,h,glyphs);
+        home::Draw(self,party::Extended()?1:layout.mode);
+        gui::End();
+        return;
+    }
+#endif
     const int ink=gui::Rgb(22,28,44);
     if(gui::ContextHintsAllowed()) {
         if(layout.mode==2) gui::Fill({w/2-2,36,w/2+2,h-76},ink,layout.blend);
@@ -239,11 +382,16 @@ void __cdecl WorldGui(CInstance* self,CInstance* other) {
 
 
 bool Matches(CInstance* p) {
-    return CallReal(p,"view_get_camera",{0})==layout.mainCamera &&
-           CallReal(p,"view_get_camera",{1})==layout.lens[0].id &&
-           CallReal(p,"view_get_camera",{2})==layout.lens[1].id &&
-           CallReal(p,"view_get_surface_id",{1})<0 &&
-           CallReal(p,"view_get_surface_id",{2})<0;
+    if(CallReal(p,"view_get_camera",{0})!=layout.mainCamera) return false;
+    for(int i=0;i<layout.capacity;++i) {
+        const auto& c=layout.lens[i];
+        const double n=c.port;
+        if(CallReal(p,"view_get_camera",{n})!=c.id || CallReal(p,"view_get_surface_id",{n})>=0) return false;
+#ifdef COUCH_FOUR
+        if(layout.adaptive && !c.shown && CallReal(p,"view_get_visible",{n})) return false;
+#endif
+    }
+    return true;
 }
 void Port(CInstance* p,double n,double x,double y,double w,double h) {
     CallReal(p,"view_set_xport",{n,x});
@@ -252,6 +400,9 @@ void Port(CInstance* p,double n,double x,double y,double w,double h) {
     CallReal(p,"view_set_hport",{n,h});
 }
 void Restore(CInstance* p) {
+#ifdef COUCH_FOUR
+    SharedPanes();
+#endif
     if(!layout.active) return;
     // A native screen can exchange camera 0 without exchanging the two
     // borrowed ports. Release each only if it still has our camera.
@@ -259,9 +410,12 @@ void Restore(CInstance* p) {
     const int room=int(GetBuiltinReal(p,va::YYVar_room));
     if(current==layout.mainCamera || room==kRoomGame || room==layout.room) {
         CallReal(p,"view_set_visible",{0,1});
-        for(int i=0;i<2;++i) {
-            double n=i+1.;
+        for(int i=0;i<layout.capacity;++i) {
             auto& c=layout.lens[i];
+            const double n=c.port;
+#ifdef COUCH_FOUR
+            if(layout.adaptive && !c.shown && CallReal(p,"view_get_visible",{n})) continue;
+#endif
             if(c.id==current || CallReal(p,"view_get_camera",{n})!=c.id ||
                CallReal(p,"view_get_surface_id",{n})>=0) continue;
             CallReal(p,"view_set_visible",{n,0});
@@ -280,6 +434,7 @@ bool Acquire(CInstance* p) {
     for(int i=0;i<2;++i) {
         double n=i+1.;
         auto& c=layout.lens[i];
+        c.port=i+1;
         c.id=CallReal(p,"view_get_camera",{n});
         if(!(c.id>=0 && std::isfinite(c.id)) || c.id==layout.mainCamera || CallReal(p,"view_get_visible",{n}) ||
            CallReal(p,"view_get_surface_id",{n})>=0) return false;
@@ -304,8 +459,8 @@ void LostCamera() {
     // original party a short grace period, then use the native tether
     // and continue checking for a free pair once a second.
     ++failures;
-    if(!party.valid || failures>=24) {
-        party={};
+    if(!envelope.valid || failures>=24) {
+        envelope={};
         unavailable=true;
         retryIn=59;
     }
@@ -323,11 +478,11 @@ void Expand() {
         Bound(slot::cameraRight,layout.r,false);
         Bound(slot::cameraTop,layout.t,true);
         Bound(slot::cameraBottom,layout.b,false);
-    } else if(party.valid && Active()) {
-        Bound(slot::cameraLeft,party.l,true);
-        Bound(slot::cameraRight,party.r,false);
-        Bound(slot::cameraTop,party.t,true);
-        Bound(slot::cameraBottom,party.b,false);
+    } else if(envelope.valid && Active()) {
+        Bound(slot::cameraLeft,envelope.l,true);
+        Bound(slot::cameraRight,envelope.r,false);
+        Bound(slot::cameraTop,envelope.t,true);
+        Bound(slot::cameraBottom,envelope.b,false);
     }
 }
 
@@ -339,13 +494,176 @@ template<ScriptFn* Next>
 RValue* __cdecl Cull(CInstance* self,CInstance* other,RValue* result,int argc,RValue** args) {
     // CullObject runs for individual objects. Recheck the globals once
     // per batch, on both sides of ProcessCulls, and at WorldControl.
-    if((layout.active || party.valid) && self && (Next==&wake || layout.checkCull)) {
+    if((layout.active || envelope.valid) && self && (Next==&wake || layout.checkCull)) {
         if(GetBuiltinReal(self,va::YYVar_room)==kRoomGame) Expand();
         layout.checkCull=Next==&wake;
     }
     return (*Next)(self,other,result,argc,args);
 }
 
+#ifdef COUCH_FOUR
+// Borrow only dormant room cameras. An occupied port or a shared camera
+// id must never receive our viewport or be restored over its new owner.
+void Reserve(CInstance* self,int wanted) {
+    double ids[5]{layout.mainCamera};
+    for(int i=1;i<=4;++i) ids[i]=CallReal(self,"view_get_camera",{double(i)});
+    for(int port=1;port<=4 && layout.capacity<wanted;++port) {
+        const double n=port,id=ids[port];
+        if(!(id>=0 && std::isfinite(id)) || std::count(ids,ids+5,id)!=1) continue;
+        bool reserved=false;
+        for(int i=0;i<layout.capacity;++i) if(layout.lens[i].port==port) reserved=true;
+        if(reserved || CallReal(self,"view_get_visible",{n}) || CallReal(self,"view_get_surface_id",{n})>=0) continue;
+        Lens c{};
+        c.port=port;c.id=id;
+        c.x=CallReal(self,"camera_get_view_x",{id});
+        c.y=CallReal(self,"camera_get_view_y",{id});
+        c.w=CallReal(self,"camera_get_view_width",{id});
+        c.h=CallReal(self,"camera_get_view_height",{id});
+        c.px=CallReal(self,"view_get_xport",{n});
+        c.py=CallReal(self,"view_get_yport",{n});
+        c.pw=CallReal(self,"view_get_wport",{n});
+        c.ph=CallReal(self,"view_get_hport",{n});
+        if(!(c.w>0 && c.h>0 && std::isfinite(c.x+c.y+c.w+c.h+c.px+c.py+c.pw+c.ph))) continue;
+        layout.lens[layout.capacity++]=c;
+        Log("party view: reserved port %d camera %.0f",port,id);
+    }
+}
+bool SpatialStart(CInstance* self,int room) {
+    if(!CallReal(self,"view_get_visible",{0}) || CallReal(self,"view_get_surface_id",{0})>=0) return false;
+    layout.mainCamera=CallReal(self,"view_get_camera",{0});
+    if(!(layout.mainCamera>=0 && std::isfinite(layout.mainCamera))) return false;
+    layout.capacity=0;
+    Reserve(self,party::Count());
+    if(!layout.capacity) {layout={};return false;}
+    layout.room=room;
+    layout.adaptive=layout.active=true;
+    return true;
+}
+void SpatialFrame(CInstance* self,int room) {
+    const bool indoor=room!=kRoomGame;
+    const auto fail=[&](){Restore(self);if(!indoor) LostCamera();};
+    if(!layout.active && !SpatialStart(self,room)) {fail();return;}
+    const double width=CallReal(self,"view_get_wport",{0}),height=CallReal(self,"view_get_hport",{0});
+    const double viewH=CallReal(self,"camera_get_view_height",{layout.mainCamera});
+    if(!(width>=120 && width<=65536 && height>=120 && height<=65536 && viewH>=60 && viewH<=10000)) {
+        fail();return;
+    }
+    const auto refresh=layout.refresh++;
+    const bool resize=width!=layout.portWidth || height!=layout.portHeight;
+    if(layout.capacity<party::Count() && (layout.frame.active!=party::Mask() || refresh%60==0))
+        Reserve(self,party::Count());
+    baseH=viewH;
+    baseW=viewH*width/height;
+    auto& frame=layout.frame;
+    frame={party::Mask(),0,{},baseW,baseH};
+    layout.placing=layout.panels=0;
+    for(int i=0;i<4;++i) {
+        const unsigned bit=1u<<i;
+        if(!(frame.active&bit)) continue;
+        party::Scope scope(i+1);
+        auto* p=i==0?FindInstance(host):i==1 && guest>0?FindInstance(guest):puppet::Instance(net::PeerId(i));
+        if(!p) {fail();return;}
+        auto& pos=frame.actor[i];
+        pos={GetBuiltinReal(p,va::YYVar_x),GetBuiltinReal(p,va::YYVar_y)-6};
+        if(!std::isfinite(pos.x) || !std::isfinite(pos.y)) {fail();return;}
+        if(auto* preview=couch_place::Focus(i?2:1)) {
+            auto& target=layout.cursor[i];
+            target={GetBuiltinReal(preview,va::YYVar_x),GetBuiltinReal(preview,va::YYVar_y)-6};
+            if(std::isfinite(target.x) && std::isfinite(target.y)) layout.placing|=bit;
+        }
+        if(!(layout.placing&bit) && HasPanel(i+1)) layout.panels|=bit;
+    }
+    frame.solo=layout.placing|layout.panels;
+    spatial::Solver solver(frame,layout.capacity);
+    const auto prior=layout.tracker.current;
+    const auto plan=layout.tracker.Update(solver);
+    const auto& all=solver.group[frame.active];
+    envelope={true,all.l-24,all.r+24,all.t-32,all.b+32};
+    layout.l=envelope.l;layout.r=envelope.r;layout.t=envelope.t;layout.b=envelope.b;
+    layout.portWidth=width;layout.portHeight=height;
+    const bool change=!layout.initialized || !(prior==plan);
+    if(change) Log("party view: shape %d masks %x/%x/%x/%x capacity %d",plan.shape,
+        plan.members[0],plan.members[1],plan.members[2],plan.members[3],layout.capacity);
+    Lens previous[4];
+    std::copy(layout.lens,layout.lens+4,previous);
+    // Previous lenses are a snapshot. A pane changing sides must not
+    // inadvertently inherit the other party's old camera transform.
+    for(int i=0;i<layout.capacity;++i) {
+        auto& c=layout.lens[i];
+        const double n=c.port;
+        if(i>=plan.Count()) {
+            if(c.shown) CallReal(self,"view_set_visible",{n,0});
+            c.shown=false;
+            continue;
+        }
+        const unsigned mask=plan.members[i];
+        const auto tile=plan.Tile(i);
+        const auto& g=solver.group[mask];
+        const double px=std::floor(width*tile.x),py=std::floor(height*tile.y);
+        const double pw=std::floor(width*(tile.x+tile.w))-px,ph=std::floor(height*(tile.y+tile.h))-py;
+        const double dx=pw/width,dy=ph/height;
+        c.tile={px/width,py/height,dx,dy};
+        for(int k=0;k<4;++k) if(mask&(1u<<k)) party::SetPane(k+1,c.port,c.tile.x,c.tile.y,dx,dy);
+        spatial::Bounds track=g;
+        const bool panel=(mask&layout.panels) && g.count==1;
+        const double cover=panel?.375/tile.w:0.;
+        const bool leftPanel=(mask&5u)!=0;
+        // A busy room may leave fewer cameras than groups. Widen the
+        // remaining lenses to cover every assigned actor, never drop one.
+        for(int k=0;k<4;++k) if((mask&layout.placing)&(1u<<k)) track.Add(layout.cursor[k]);
+        const double w0=baseW*dx,h0=baseH*dy;
+        const double fit=(std::max)({(track.r-track.l+44.)/((1.-cover)*w0),
+            (track.b-track.t+64.)/h0,(track.r-track.l)/(.78*w0),(track.b-track.t)/(.58*h0)});
+        const double target=(std::max)({tile.h<1?1.32:1.,fit,
+            (track.r-track.l+84.)/w0,(track.b-track.t+112.)/h0});
+        double z=target,cx=track.X(),cy=track.Y();
+        if(layout.initialized) {
+            for(int j=0;j<prior.Count();++j) if(mask&prior.members[j]) {
+                const auto& from=previous[j];
+                if(from.appliedWidth<=0 || from.appliedHeight<=0) break;
+                const auto& old=from.tile;
+                // At a split, start with the matching crop of the parent.
+                // At a merge, reconstruct the parent framing from each side.
+                double u=.5,v=.5;
+                if((prior.members[j]&mask)==mask || (prior.members[j]&mask)==prior.members[j]) {
+                    if(prior.members[j]!=mask) {
+                        u=(c.tile.x+dx*.5-old.x)/old.w;
+                        v=(c.tile.y+dy*.5-old.y)/old.h;
+                    }
+                }
+                const double ox=from.left+from.appliedWidth*u,oy=from.top+from.appliedHeight*v;
+                const double oz=from.appliedHeight/(old.h*baseH);
+                z=std::clamp(oz+.18*(target-oz),(std::max)(fit,.95),target+1.);
+                cx=ox+.28*(cx-ox);cy=oy+.28*(cy-oy);
+                break;
+            }
+        }
+        const double w=w0*z,h=h0*z;
+        const double mx=(std::max)(20.,.09*w*(1.-cover)),my=(std::max)(30.,.19*h);
+        const double left=panel?track.X()-(.5+(leftPanel?.5:-.5)*cover)*w:
+            std::clamp(cx-w*.5,track.r-w+mx,track.l-mx);
+        const double top=std::clamp(cy-h*.5,track.b-h+my,track.t-my);
+        const bool update=change || resize || refresh%120==0 || !c.shown;
+        if(update) Port(self,n,px,py,pw,ph);
+        if(update || std::abs(w-c.appliedWidth)>.01 || std::abs(h-c.appliedHeight)>.01) {
+            CallReal(self,"camera_set_view_size",{c.id,w,h});
+            c.appliedWidth=w;c.appliedHeight=h;
+        }
+        c.left=left;c.top=top;
+        CallReal(self,"camera_set_view_pos",{c.id,left,top});
+        CallReal(self,"view_set_visible",{n,1});
+        c.shown=true;
+        layout.l=(std::min)(layout.l,left);layout.r=(std::max)(layout.r,left+c.appliedWidth);
+        layout.t=(std::min)(layout.t,top);layout.b=(std::max)(layout.b,top+c.appliedHeight);
+    }
+    layout.mode=plan.shape==1?2:plan.shape==2?3:1;
+    layout.split=plan.Count()>1;
+    layout.initialized=true;
+    failures=0;unavailable=false;
+    if(indoor) envelope={}; else Expand();
+    CallReal(self,"view_set_visible",{0,0});
+}
+#endif
 void __cdecl EndWorld(CInstance* self,CInstance* other) {
     layout.checkCull=true;
     original(self,other);
@@ -358,14 +676,31 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
     // No spare pair, no replacement view. Never widen indoor cull bounds.
     const bool indoor=roomId!=kRoomGame;
     if(indoor && (!IsPartyRoom(roomId) || !ready || !Active() ||
+#ifdef COUCH_FOUR
+        couch_input::SharedMenu() || !AnyPanel() ||
+#else
         couch_input::SharedMenu() || !(couch_items::BagOpen(1) || couch_items::BagOpen(2) || home::SettingsOpen()) ||
+#endif
         CallReal(self,"view_get_surface_id",{0})>=0)) {
-        party={};ready=false;Restore(self);return;
+        envelope={};ready=false;Restore(self);return;
     }
     if(!ready) {Restore(self);return;}
     ready=false;
+#ifdef COUCH_FOUR
+    // Keep the existing side-specific duo panel, builder and manual layouts.
+    // Automatic views retain sides until reunion. In larger parties the spatial
+    // planner also assigns each active private panel its own pane.
+    const bool adaptive=party::Extended() || (party::Joined(2) && !indoor && !home::Config().view &&
+        !AnyPanel() && !couch_place::Focus(1) && !couch_place::Focus(2));
+    if(layout.active && layout.adaptive!=adaptive) Restore(self);
+    if(adaptive) {
+        if(retryIn>0) {--retryIn;return;}
+        SpatialFrame(self,roomId);
+        return;
+    }
+#endif
     CInstance* players[]={FindInstance(host),FindInstance(guest)};
-    if(!players[0] || !players[1]) {party={};Restore(self); return;}
+    if(!players[0] || !players[1]) {envelope={};Restore(self); return;}
     if(retryIn>0) {--retryIn;return;}
     if(!layout.active && !Acquire(self)) {if(!indoor) LostCamera();return;}
     // Keep view 0 intact so the game still owns its zoom and normal UI.
@@ -383,7 +718,7 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
         auto& lens=layout.lens[i];
         x[i]=lens.actorX=GetBuiltinReal(players[i],va::YYVar_x);
         y[i]=lens.actorY=GetBuiltinReal(players[i],va::YYVar_y)-6;
-        if(!std::isfinite(x[i]) || !std::isfinite(y[i])) {party={};Restore(self);return;}
+        if(!std::isfinite(x[i]) || !std::isfinite(y[i])) {envelope={};Restore(self);return;}
         lens.placing=false;
         if(auto* preview=couch_place::Focus(i+1)) {
             cursorX[i]=GetBuiltinReal(preview,va::YYVar_x);
@@ -397,7 +732,7 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
         lens.followX=follow(lens.followX,x[i]);
         lens.followY=follow(lens.followY,y[i]);
     }
-    party={true,(std::min)(x[0],x[1])-24,(std::max)(x[0],x[1])+24,
+    envelope={true,(std::min)(x[0],x[1])-24,(std::max)(x[0],x[1])+24,
                 (std::min)(y[0],y[1])-32,(std::max)(y[0],y[1])+32};
     const int requested=indoor?0:home::Config().view;
     const double dx=std::abs(x[0]-x[1]),dy=std::abs(y[0]-y[1]);
@@ -418,7 +753,7 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
         guiH=CallReal(self,"display_get_gui_height",{});
         if(!(guiW>=120 && guiW<=65536 && guiH>=120 && guiH<=65536)) guiW=guiH=0;
     }
-    if(indoor && !guiW) {party={};Restore(self);return;}
+    if(indoor && !guiW) {envelope={};Restore(self);return;}
     // With one (or both) backpacks open, keep nearby players on one
     // island. The midpoint belongs in the exposed part of the screen.
     // Reserve full sprite margins, space below the HUD and above the
@@ -494,8 +829,8 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
         panelEnd[0]=(mode==3 && guiW>1.55*guiH ? .109*guiW : 24*s)+432*s;
         panelEnd[1]=456*s;
     }
-    layout.l=party.l; layout.t=party.t;
-    layout.r=party.r; layout.b=party.b;
+    layout.l=envelope.l; layout.t=envelope.t;
+    layout.r=envelope.r; layout.b=envelope.b;
     for(int i=0;i<2;++i) {
         auto& lens=layout.lens[i];
         const double n=i+1., cam=lens.id;
@@ -559,8 +894,13 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
         layout.t=(std::min)(layout.t,top);
         layout.b=(std::max)(layout.b,top+lens.appliedHeight);
     }
+#ifdef COUCH_FOUR
+    const double vx=mode==2?halfW/width:1,vy=mode==3?halfH/height:1;
+    party::SetPane(1,1,0,0,vx,vy);
+    party::SetPane(2,mode==1?1:2,mode==2?vx:0,mode==3?vy:0,mode==2?1-vx:1,mode==3?1-vy:1);
+#endif
     layout.initialized=true;
-    if(indoor) party={};
+    if(indoor) envelope={};
     else Expand();
     CallReal(self,"view_set_visible",{0,0});
 }
@@ -578,16 +918,24 @@ bool DiscoveryCard(CInstance* world) {
 bool HostCueHidden() {
     if(!Active()) return false;
     if(couch_items::BagOpen(1)) return true;
+#ifdef COUCH_FOUR
+    return layout.active && !party::Contains(*At<const int*>(0x01b8e118),1);
+#else
     return layout.active && layout.mode>1 && *At<const int*>(0x01b8e118)==2;
+#endif
 }
 
 bool GuestCueAllowed(CInstance* actor) {
     // DrawEnd runs before WorldGui establishes its scoped hint guard.
     if(!actor || !Active() || NativeCover(actor)!=Cover::Clear) return false;
+#ifdef COUCH_FOUR
+    if(layout.active && !party::Contains(*At<const int*>(0x01b8e118),party::Seat())) return false;
+#else
     if(layout.active && layout.mode!=1) {
         const int view=*At<const int*>(0x01b8e118); // view_current
         if(view==1) return false;
     }
+#endif
     return true;
 }
 bool InstallViews() {
@@ -602,6 +950,9 @@ bool InstallViews() {
                          reinterpret_cast<void**>(&originalGui))==MH_OK;
 }
 void SetViews(CInstance* a,CInstance* b,bool toggle) {
+#ifdef COUCH_FOUR
+    if(party::Extended()) toggle=false;
+#endif
     if(toggle) {
         auto& mode=home::Config().view;
         mode=(mode+1)%4;
@@ -612,17 +963,42 @@ void SetViews(CInstance* a,CInstance* b,bool toggle) {
         const char* dutch[]={"automatisch beeld","gedeeld beeld","links en rechts","boven en onder"};
         home::Notify(home::Config().dutch ? dutch[mode] : names[mode]);
     }
+#ifdef COUCH_FOUR
+    ready=a && (b || party::Extended());
+#else
     ready=a && b;
+#endif
     if(!ready) return;
     host=int(GetBuiltinReal(a,va::YYVar_id));
-    guest=int(GetBuiltinReal(b,va::YYVar_id));
+    guest=b?int(GetBuiltinReal(b,va::YYVar_id)):-1;
 }
-bool SplitRequested(){return !unavailable && home::Config().view!=1;}
+bool SplitRequested(){
+#ifdef COUCH_FOUR
+    if(party::Extended()) return !unavailable;
+#endif
+    return !unavailable && home::Config().view!=1;
+}
 #ifdef COUCH_INPUT_TEST
 // Geometry only. A passing result says nothing about draw order or occlusion.
 std::string LabView() {
-    if(!layout.active || !layout.initialized) return party.valid?"native party":"native";
+    if(!layout.active || !layout.initialized) return envelope.valid?"native party":"native";
     std::string result="view"+std::to_string(layout.mode);
+#ifdef COUCH_FOUR
+    if(layout.adaptive) {
+        const auto& p=layout.tracker.current;
+        result+=" shape"+std::to_string(p.shape);
+        for(int i=0;i<4;++i) if(party::Joined(i+1)) {
+            for(int j=0;j<p.Count();++j) if(p.members[j]&(1u<<i)) {
+                const auto& eye=layout.lens[j];
+                const auto& pos=layout.frame.actor[i];
+                const double x=pos.x-eye.left,y=pos.y-eye.top;
+                result+=" p"+std::to_string(i+1)+"@"+std::to_string(eye.port);
+                result+=x>=0 && x<eye.appliedWidth && y>=0 && y<eye.appliedHeight?" in":" out";
+            }
+        }
+        return result;
+    }
+#endif
     for(int i=0;i<2;++i) {
         const auto& eye=layout.lens[layout.mode==1?0:i];
         auto* p=FindInstance(i?guest:host);
@@ -636,7 +1012,7 @@ std::string LabView() {
 #endif
 bool ViewLimits(float& dx,float& dy) {
     if(unavailable) return false;
-    if(home::Config().view==1) {
+    if(!SplitRequested()) {
         dx=float((std::max)(80.,baseW*2.2-100));
         dy=float((std::max)(60.,baseH*2.2-112));
     } else {
@@ -645,13 +1021,13 @@ bool ViewLimits(float& dx,float& dy) {
     return true;
 }
 void StopViews(CInstance* self) {
-    home::actionGlyph={};
+    home::ClearGlyphs();
     home::nativeOverlayHidden=false;
     ready=unavailable=false;
     failures=retryIn=0;
     host=guest=-1;
     baseW=baseH=0;
-    party={};
+    envelope={};
     Restore(self);
 }
 }

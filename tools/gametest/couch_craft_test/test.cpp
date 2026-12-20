@@ -50,12 +50,12 @@ int debits=0,gains=0,reads=0,time=90,limit=10,failItem=-1,jobSize=2,rowSize=7,fa
 std::set<std::string> text;
 double screenW=1280,screenH=720;
 bool measure=false;
-double originX=0,originY=0,panelScale=1,previousEnd=0;
+double originX=0,originY=0,panelScale=1,previousEnd=0,panelHeight=0;
 }
 
 namespace couch_input { unsigned epoch=0; unsigned FocusEpoch(){return epoch;} bool SharedMenu() {return sim::guestMenu;} }
 namespace coop::puppet {
-yyc::CInstance* Instance(net::PeerId id) {CHECK(id==couch::kPeer);return &sim::p2;}
+yyc::CInstance* Instance(net::PeerId id) {CHECK(id==couch::GuestPeer());return &sim::p2;}
 }
 namespace yyc {
 CInstance* FindInstance(int id) {
@@ -261,7 +261,9 @@ namespace coop {
 void Log(const char*,...) {}
 namespace home {
 void Notify(const std::string& msg,int owner) { sim::note=msg;sim::recipient=owner; }
-Settings& Config() {static Settings s;return s;}
+Settings& Config() {// These legacy reconciliation probes deliberately simulate split ownership.
+    // The alpha uses shared stock in production and has separate shared-bag cases.
+    static Settings s=[](){Settings c;c.bags=1;return c;}();return s;}
 Partner& Data() {static Partner p;return p;}
 int Color(int) {return 1;}
 }
@@ -294,6 +296,7 @@ double GuiWidth(){return sim::screenW;}
 double GuiHeight(){return sim::screenH;}
 void Box9(int,int,const Rect& r,double,double,int){
     sim::originX=r.x1;sim::originY=r.y1;sim::panelScale=(r.x2-r.x1)/432.;
+    sim::panelHeight=(r.y2-r.y1)/sim::panelScale;
     Fill(r,0,1.);
 }
 void Fill(const Rect& r,int,double){
@@ -302,6 +305,7 @@ void Fill(const Rect& r,int,double){
 }
 void Text(double x,double y,const std::string& s,double scale,int,int align){
     CHECK(x>=0 && x<=GuiWidth() && y>=0 && y<=GuiHeight());sim::text.insert(s);
+    CHECK(y>=sim::originY && y<=sim::originY+sim::panelHeight*sim::panelScale);
     if(sim::measure) {
         const auto row=int(.5+(y-sim::originY)/sim::panelScale);
         if(row!=246 && row!=352) return;
@@ -824,8 +828,9 @@ void StationParity() {
     std::puts("PASS both owners reject blocked stations at open, resume, payment, Y and queue completion, refunding a late obstruction");
     std::puts("PASS both menus refresh partner unlocks, preserve identity and require a new confirmation after list changes");
 
-    for(int mode=0;mode<=6;++mode) {
+    for(int mode=0;mode<=7;++mode) {
         Reset();Ready();auto& target=mode==1?station:other;
+        coop::home::Config().bags=mode==7?0:1;
         target.kind=kFurnace;cost={0,2};bag={{0,6}};
         auto& share=coop::home::Data().items;
         share={{0,3}};
@@ -843,6 +848,7 @@ void StationParity() {
         CHECK(mode==0?(spent[0]==2 && share.at(0)==1 && bag.at(0)-share.at(0)==3):
               (spent.empty() && share.at(0)==(mode==3?2:3)));
     }
+    coop::home::Config().bags=1;
     std::puts("PASS native P2 furnace payment reconciles one exact 6-to-4 split once, skipping P1, control changes, transfers, cancellations, vaults and mixed changes");
     Reset();Ready();
 }
@@ -1549,4 +1555,5 @@ int main() {
         CHECK(!Active(1) && !debits && !gains && station.item==-4 && !station.runs);
     }
     std::puts("PASS external global screens and missing actors cancel a waiting batch even without a bookmark");
+#include "tabs.inc"
 }

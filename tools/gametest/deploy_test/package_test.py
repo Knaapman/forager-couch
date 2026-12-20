@@ -23,7 +23,7 @@ def fixture(folder):
     dll = folder / 'native/build/version.dll'
     dll.parent.mkdir()
     dll.write_bytes(b'fixture couch hooks %s GetFileVersionInfoByHandle couch: local event hook failed: '
-                    b'couch: stats mode= p1BossDamage= couch: build %s couch-1.3.6-dev')
+                    b'couch: stats mode= p1BossDamage= couch: build %s couch-2.0.0-alpha.1-dev')
     checksum = dll.with_suffix('.dll.sha256')
     digest = source['sha256'](dll.read_bytes())
     checksum.write_text(digest, encoding='ascii')
@@ -31,7 +31,7 @@ def fixture(folder):
         ['powershell.exe', '-NoProfile', '-File', str(folder / 'native/build.ps1'), '-SourceManifestOnly'],
         encoding='ascii').splitlines()
     manifest = dll.with_suffix('.dll.manifest')
-    lines = ['couch-manifest-v1  couch-1.3.6-dev', digest + '  native/build/version.dll', *native]
+    lines = ['couch-manifest-v1  couch-2.0.0-alpha.1-dev', digest + '  native/build/version.dll', *native]
     manifest.write_text('\n'.join(lines), encoding='ascii')
     # Model a source checkout with an optional trade suite and unrelated
     # local files. The archive must leave unrelated files behind.
@@ -48,13 +48,20 @@ def fixture(folder):
     with ZipFile(archive) as z:
         assert z.read('README.md') == z.read('START.md')
         assert 'tools/gametest/couch_trade_test/test.cpp' in z.namelist()
+        for suite,files in {
+            'party': ('run.cmd','test.cpp'), 'input': ('four.inc',),
+            'view': ('party.inc','hud.cmd','hud.cpp'), 'save': ('party.inc','Recover.ps1'),
+            'craft': ('tabs.inc',), 'meals': ('party.inc',), 'place': ('four.inc',)
+        }.items():
+            for filename in files:
+                assert f'tools/gametest/couch_{suite}_test/{filename}' in z.namelist()
         assert all('tools/audit134/'+n in z.namelist() for n in
                    ('run.py','prompts.py','continuity.py','inventory.py','land.py',
                     'flow.inc','observations.inc','probes.inc'))
         assert not {'local.log', 'native/src/unused.cpp'} & set(z.namelist())
         assert z.read('native/build/version.dll.manifest') == manifest.read_bytes()
         assert set(z.namelist()) == p['names']
-    print('PASS native inventory matches the ZIP, offline guide and trade suite included')
+    print('PASS native inventory matches the ZIP, offline guide, trade and four-seat fixtures included')
 
     def refused(message):
         output = folder / 'rejected.zip'
@@ -67,7 +74,9 @@ def fixture(folder):
             raise AssertionError('unsafe package accepted')
 
     for name in ('native/build.ps1', 'native/local-sources.txt', 'native/src/version.def',
-                 'native/src/couch.h', 'native/src/couch.cpp', 'native/third_party/minhook/src/hook.c'):
+                 'native/src/couch.h', 'native/src/couch.cpp', 'native/src/party_seats.h',
+                 'native/src/party_rules.h', 'native/src/party_layout.h', 'native/src/couch_shares.h',
+                 'native/third_party/minhook/src/hook.c'):
         path = folder / name
         original = path.read_bytes()
         path.write_bytes(original + b'\n')

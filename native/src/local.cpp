@@ -4,6 +4,7 @@
 #include "local_events.h"
 #include "debugport.h"
 #include "couch.h"
+#include "intro.h"
 #include "couch_combat.h"
 #include "couch_probe.h"
 #ifdef COUCH_GROWTH_STUDY
@@ -152,9 +153,12 @@ void ControllerStart(yyc::CInstance* self,bool title) {
     Log("couch: %s selected controller %d",title ? "menu start" : carry ? "world load" : "world start",selected);
 }
 void __cdecl MenuStep(yyc::CInstance* self, yyc::CInstance* other) {
+#ifdef COUCH_INPUT_TEST
+    lab::EndSelection();
+#endif
     if (couch::Active()) {
         couch::StopViews(self);
-        puppet::Destroy(self, couch::kPeer);
+        for(int i=1;i<=3;++i) puppet::Destroy(self,net::PeerId(i));
     }
     couch::Reset(); // also clears any pending return from a solo interior
     home::EndSession();
@@ -164,23 +168,26 @@ void __cdecl MenuStep(yyc::CInstance* self, yyc::CInstance* other) {
     if(yyc::FindInstance(id)!=self) return;
     ControllerStart(self,true);
     WindowCursor(self,true);
-#ifdef COUCH_INPUT_TEST
+#if defined(COUCH_INPUT_TEST) && !defined(COUCH_LOG_ONLY)
     debugport::Tick(self);
 #endif
 }
 void OnStep(yyc::CInstance* p) {
+#ifdef COUCH_INPUT_TEST
+    lab::EndSelection();
+#endif
     home::BeginFrame(p);
     balance::Frame(p);
     probe::Step(p);
     ControllerStart(p,false);
     WindowCursor(p,false);
-#ifdef COUCH_INPUT_TEST
+#if defined(COUCH_INPUT_TEST) && !defined(COUCH_LOG_ONLY)
     debugport::Tick(p);
 #endif
 }
 }
 bool InstallLocal() {
-#ifdef COUCH_INPUT_TEST
+#if defined(COUCH_INPUT_TEST) && !defined(COUCH_LOG_ONLY)
     SetEnvironmentVariableW(L"COOP_DEBUG_PORT",L"1");
     debugport::Start();
 #endif

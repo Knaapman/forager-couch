@@ -1,3 +1,11 @@
+# Four-player alpha balance
+
+The party shares one backpack and one progression track. Characters have their own health and energy. A single berry affects the eater. Eligible manual XP uses a 5/9 multiplier whenever a guest is active. The multiplier stays the same for two, three or four players. Solo XP and identified mining rod XP retain full value.
+
+The previous two-player presets are a starting point for testing larger groups. Record actual party size, time in combat and damage per seat before drawing conclusions about difficulty. See [settings](START.md#balance-and-local-measurements) and [local reports](MEASURE.md).
+
+## Historical two-player notes
+
 # Forager Couch 1.3.0-dev
 
 **Local test build for Steam Forager 4.1.9 on Windows.** Steam checks covered the installed build with two virtual Xbox controllers and a separate instrumented build. See [test results](TESTS.md) for what we checked. Physical controller testing is pending.

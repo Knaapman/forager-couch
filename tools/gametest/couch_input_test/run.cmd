@@ -21,8 +21,12 @@ cl /nologo /W4 /EHsc /std:c++17 /MT /DWIN32_LEAN_AND_MEAN /DCOUCH_INPUT_SELFTEST
 if not "%errorlevel%"=="0" goto :failure
 .\input.exe
 if not "%errorlevel%"=="0" goto :failure
+cl /nologo /W4 /EHsc /std:c++17 /MT /DWIN32_LEAN_AND_MEAN /DCOUCH_INPUT_SELFTEST /DCOUCH_FOUR /I"%~dp0." /I"%NATIVE%\third_party\minhook\include" /Fo:four.obj /Fe:four.exe "%NATIVE%\src\couch_input.cpp"
+if not "%errorlevel%"=="0" goto :failure
+.\four.exe
+if not "%errorlevel%"=="0" goto :failure
 echo Offline simulation only. No physical controllers, Steam, or Forager involved.
-del /q input.obj input.exe
+del /q input.obj input.exe four.obj four.exe
 popd
 rmdir "%OUT%"
 exit /b 0

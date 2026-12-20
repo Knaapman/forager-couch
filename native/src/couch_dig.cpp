@@ -100,9 +100,9 @@ bool Invoke(CInstance* second,int id,int tool,double cap,Scratch& saved,RValue& 
     RValue dirt=Real(6),checkDirt{};
     RValue result{},remaining{},item=Real(tool),full=Real(cap),zero=Real(0);
     RValue* args[]={&item};
-    puppet::BeginActing(couch::kPeer);
+    puppet::BeginActing(couch::GuestPeer());
     __try {
-        if(puppet::IsActing() && puppet::ActingPlayer()==couch::kPeer && puppet::Instance(couch::kPeer)==second) {
+        if(puppet::IsActing() && puppet::ActingPlayer()==couch::GuestPeer() && puppet::Instance(couch::GuestPeer())==second) {
             SetVar(id,kEnergy,&full);
             SetVar(id,kEnergyDmg,&zero);
             SetVar(id,kEat,&zero);
@@ -120,7 +120,7 @@ bool Invoke(CInstance* second,int id,int tool,double cap,Scratch& saved,RValue& 
             }
             if(ready) {
                 At<ScriptFn>(kUseShovel)(second,second,&result,1,args);
-                if(Live(id,second) && puppet::Instance(couch::kPeer)==second && Number(id,kEnergy,remaining)) {
+                if(Live(id,second) && puppet::Instance(couch::GuestPeer())==second && Number(id,kEnergy,remaining)) {
                     cost=cap-ToReal(remaining);
                     ran=cost>=0 && cost<=cap;
                 }
@@ -128,7 +128,7 @@ bool Invoke(CInstance* second,int id,int tool,double cap,Scratch& saved,RValue& 
         }
     } __finally {
         puppet::EndActing();
-        if(Live(id,second) && puppet::Instance(couch::kPeer)==second) {
+        if(Live(id,second) && puppet::Instance(couch::GuestPeer())==second) {
             if(changed) SetVarAt(id,kSelection,1,&selection);
             for(int i=0;i<3;++i) SetVar(id,fields[i],&saved[i]);
         }
@@ -142,7 +142,7 @@ bool Invoke(CInstance* second,int id,int tool,double cap,Scratch& saved,RValue& 
 
 bool Use(CInstance* first,CInstance* second,int tool) {
     if(!first || !second || first==second || !couch::Active() || puppet::IsActing() ||
-       puppet::Instance(couch::kPeer)!=second || home::SettingsOpen() || couch_input::SharedMenu() ||
+       puppet::Instance(couch::GuestPeer())!=second || home::SettingsOpen() || couch_input::SharedMenu() ||
        couch_items::BagOpen(2) || couch::P1Down()) return false;
     const int host=Actor(first),guest=Actor(second);
     if(host<0 || guest<0 || host==guest || couch_items::NativeUI(first)) return false;
@@ -167,14 +167,14 @@ bool Use(CInstance* first,CInstance* second,int tool) {
     const bool ran=ready && Invoke(second,guest,tool,ToReal(limit),saved,selection,cost);
     for(auto& value:saved) Free(&value);
     Free(&limit);
-    if(!Live(host,first) || !Live(guest,second) || puppet::Instance(couch::kPeer)!=second ||
+    if(!Live(host,first) || !Live(guest,second) || puppet::Instance(couch::GuestPeer())!=second ||
        !couch::Active() || GetBuiltinReal(first,va::YYVar_room)!=kRoomGame) return false;
     if(!ran) return Unavailable("shovel unavailable");
     if(cost>0) {
         p.energy=(std::max)(0.f,p.energy-float(cost));
         home::Dirty();
         couch_items::Harvest(16*std::floor(x/16)+8,16*std::floor(y/16)+8);
-        couch_input::Vibrate(2,.27f,58);
+        couch_input::Vibrate(party::Seat(),.27f,58);
         Log("couch: P2 shovel %d at %.1f,%.1f cost %.3f energy %.2f",tool,x,y,cost,p.energy);
     }
     return true;

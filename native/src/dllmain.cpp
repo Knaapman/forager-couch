@@ -65,7 +65,7 @@ DWORD WINAPI InstallCoop(LPVOID) {
                   yyc::kExpectedTimestamp);
         return 0;
     }
-    #ifdef COUCH_INPUT_TEST
+    #if defined(COUCH_INPUT_TEST) && !defined(COUCH_LOG_ONLY)
     coop::CrashLoggerInstall();
     #endif
     if(!coop::compat::OriginalFiles()) {
@@ -82,7 +82,7 @@ DWORD WINAPI InstallCoop(LPVOID) {
         return 0;
     }
 #ifdef COUCH_INPUT_TEST
-    coop::IntroInstall();
+    if(!coop::IntroInstall()) coop::Log("lab: startup hooks incomplete, check picker manually");
 #endif
     const MH_STATUS enabled = MH_EnableHook(MH_ALL_HOOKS);
     coop::Log("couch hooks %s", MH_StatusToString(enabled));

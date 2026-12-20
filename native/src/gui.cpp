@@ -36,32 +36,69 @@ double Call(const char* builtin, std::initializer_list<double> args) {
     return CallWith(builtin, values);
 }
 
-double GuiWidth() { return Call("display_get_gui_width", {}); }
-double GuiHeight() { return Call("display_get_gui_height", {}); }
+double GuiWidth() {
+#ifdef COUCH_FOUR
+    if(PanelTransform::current) return 1000.;
+#endif
+    return Call("display_get_gui_width", {});
+}
+double GuiHeight() {
+#ifdef COUCH_FOUR
+    if(PanelTransform::current) return 660.;
+#endif
+    return Call("display_get_gui_height", {});
+}
 double MouseX() { return Call("device_mouse_x_to_gui", {0}); }
 double MouseY() { return Call("device_mouse_y_to_gui", {0}); }
 bool MousePressed() { return Call("mouse_check_button_pressed", {kMouseLeft}) != 0; }
 bool KeyPressed(int virtualKey) { return Call("keyboard_check_pressed", {static_cast<double>(virtualKey)}) != 0; }
 
-void Fill(const Rect& r, int color, double alpha) {
+void Fill(const Rect& bounds, int color, double alpha) {
+    auto r=bounds;
+#ifdef COUCH_FOUR
+    if(const auto* local=PanelTransform::current) r=local->Map(r);
+#endif
     Call("draw_set_alpha", {alpha});
     Call("draw_set_colour", {static_cast<double>(color)});
     Call("draw_rectangle", {r.x1, r.y1, r.x2, r.y2, 0});
     Call("draw_set_alpha", {1});
 }
 
-void Frame(const Rect& r, int color, double alpha) {
+void Frame(const Rect& bounds, int color, double alpha) {
+    auto r=bounds;
+#ifdef COUCH_FOUR
+    if(const auto* local=PanelTransform::current) r=local->Map(r);
+#endif
     Call("draw_set_alpha", {alpha});
     Call("draw_set_colour", {static_cast<double>(color)});
     Call("draw_rectangle", {r.x1, r.y1, r.x2, r.y2, 1});
     Call("draw_set_alpha", {1});
 }
 
-void SpritePart(int sprite, int frame, double left, double top, double w, double h, double x, double y,
-                double xscale, double yscale, int blend) {
+static void Part(int sprite, int frame, double left, double top, double w, double h, double x, double y,
+                 double xscale, double yscale, int blend,bool sliced=true) {
+#ifndef COUCH_FOUR
+    (void)sliced;
+#endif
     if (w <= 0 || h <= 0 || xscale <= 0 || yscale <= 0) return;
+#ifdef COUCH_FOUR
+    if(const auto* local=PanelTransform::current) {
+        // A border slice spans the complete cell. A backpack item or
+        // building sprite stays square, centred in the wider column.
+        x=local->x+x*local->columns;
+        if(!sliced) x+=w*xscale*(local->columns-local->scale)*.5;
+        y=local->y+y*local->scale;
+        xscale*=sliced?local->columns:local->scale;
+        yscale*=local->scale;
+    }
+#endif
     Call("draw_sprite_part_ext", {double(sprite), double(frame), left, top, w, h, x, y, xscale, yscale,
                                   double(blend), 1});
+}
+
+void SpritePart(int sprite, int frame, double left, double top, double w, double h, double x, double y,
+                double xscale, double yscale, int blend) {
+    Part(sprite,frame,left,top,w,h,x,y,xscale,yscale,blend,false);
 }
 
 void Box9(int sprite, int frame, const Rect& r, double corner, double scale, int blend) {
@@ -76,7 +113,7 @@ void Box9(int sprite, int frame, const Rect& r, double corner, double scale, int
         const double partH = i == 1 ? sh - 2 * corner : corner;
         for (int j = 0; j < 3; ++j) {
             const double partW = j == 1 ? sw - 2 * corner : corner;
-            SpritePart(sprite, frame, cols[j][0], rows[i][0], partW, partH, cols[j][1], rows[i][1], cols[j][2],
+            Part(sprite, frame, cols[j][0], rows[i][0], partW, partH, cols[j][1], rows[i][1], cols[j][2],
                        rows[i][2], blend);
         }
     }
@@ -88,14 +125,22 @@ void Bar3(int sprite, int frame, const Rect& r, double cap, int blend) {
     const double scale = (r.y2 - r.y1) / sh;
     const double c = cap * scale;
     const double xs = (r.x2 - r.x1 - 2 * c) / (sw - 2 * cap);
-    SpritePart(sprite, frame, 0, 0, cap, sh, r.x1, r.y1, scale, scale, blend);
-    SpritePart(sprite, frame, cap, 0, sw - 2 * cap, sh, r.x1 + c, r.y1, xs, scale, blend);
-    SpritePart(sprite, frame, sw - cap, 0, cap, sh, r.x2 - c, r.y1, scale, scale, blend);
+    Part(sprite, frame, 0, 0, cap, sh, r.x1, r.y1, scale, scale, blend);
+    Part(sprite, frame, cap, 0, sw - 2 * cap, sh, r.x1 + c, r.y1, xs, scale, blend);
+    Part(sprite, frame, sw - cap, 0, cap, sh, r.x2 - c, r.y1, scale, scale, blend);
 }
 
 void Text(double x, double y, const std::string& mixedCase, double scale, int color, int align) {
     // The game font draws lowercase letters as capitals and uses the capital codes for icons (coins, timers...).
     std::string text = home::Translate(mixedCase);
+#ifdef COUCH_FOUR
+    if(const auto* local=PanelTransform::current) {
+        text=SeatText(std::move(text),local->seat);
+        x=local->x+x*local->columns;
+        y=local->y+y*local->scale;
+        scale*=local->columns;
+    }
+#endif
     for (char& c : text) {
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     }

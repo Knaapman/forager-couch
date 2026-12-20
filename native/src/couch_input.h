@@ -29,6 +29,19 @@ Pad Poll(bool guestPanelOpen=false, bool guestJoined=true, bool nativeMenu=false
 // players must hold L3 alone, then both must release before a repeat.
 int Exchange(bool allowed);
 const Pad& Primary(); // raw player 1 report, refreshed by Poll (including during handoff)
+#ifdef COUCH_FOUR
+// P3/P4 only, valid until the next Poll. The first report of a new
+// assignment contains Start only. Bind or decline it on the same tick.
+// Keep the roster entry while awaiting reconnect during rescue.
+const Pad& Extra(int seat);
+// Prevent runner confirmation during a party vote. Raw Poll/Primary/Extra
+// stay available. Held A remains consumed until release on each device.
+void BlockConfirm(bool active);
+// World gameplay only. Keep the mod's raw pad reports for movement, food,
+// rescue, sprint and drop-ins. Disable before native screens or rewards.
+// A held menu gesture stays consumed on exit until that button releases.
+void CombatLock(bool active);
+#endif
 unsigned FocusEpoch();
 // Call once after Poll. Positive IDs are live objItemGet displays only.
 // P2 can acknowledge a reward without taking over P1's controller.
@@ -42,7 +55,7 @@ void SetSharedMenu(bool active, bool openBag = false);
 bool SharedMenu();
 void BuildTab(); // one RB tap after the game has opened Items
 void Inspect(bool active); // temporarily suppress native actions during the pad test
-// Game thread. 1 = host, 2 = guest. Intensity 0..1, maximum 500 ms.
+// Game thread. 1 = host, 2..4 = guest seats. Intensity 0..1, maximum 500 ms.
 // A zero argument stops that player's pulse immediately.
 void Vibrate(int player, float intensity, int ms);
 

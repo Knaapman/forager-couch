@@ -55,6 +55,7 @@ bool Select(double item,uint32_t caller=0x00D5ED6C) {
     return out.real==1;
 }
 
+constexpr bool classic=coop::shares::track;
 namespace sigils {
 using namespace coop::couch_items;
 using namespace fake;
@@ -119,25 +120,28 @@ void Test() {
         CHECK(!calls && !debits && grid[0].amount==3 && Share()==2 && BagOpen(owner));
         Step(owner,a);
         CHECK(calls==1 && debits==1 && grid[0].amount==2 && !BagOpen(owner));
-        CHECK(Share()==(owner==1?2:1) && noticesFor==owner && notice=="boss summoned");
+        CHECK(Share()==(owner==1 || !classic?2:1) && noticesFor==owner && notice=="boss summoned");
         Hold(owner,100,false);
         CHECK(calls==1 && debits==1);
     }
-    std::puts("PASS four boss sigils wait for step 75, use one native debit and charge only the activating player's share");
+    std::puts("PASS four boss sigils wait for step 75 and use only one native debit");
 
     for(int owner:{1,2}) {
         Prepare(317,1,owner==1?1:0);
         Inspect(owner);Hold(owner);
-        CHECK(!calls && !debits && grid[0].amount==1 && Share()==(owner==1?1:0));
-        CHECK(PackFor(owner).detail.message=="in partner pack");
+        CHECK(Share()==(owner==1?1:0));
+        if(classic){
+            CHECK(!calls && !debits && grid[0].amount==1);
+            CHECK(PackFor(owner).detail.message=="in partner pack");
+        } else CHECK(calls==1 && debits==1 && !grid[0].amount);
         Prepare(317,1,0,false);
         Inspect(owner);Hold(owner);
         CHECK(calls==1 && debits==1 && !grid[0].amount && !Share() && !BagOpen(owner));
     }
     Prepare(240,1,1);
     Inspect(2);Hold(2);
-    CHECK(calls==1 && debits==1 && !grid[0].amount && !coop::home::Data().items.count(240));
-    std::puts("PASS sigils respect individual stock, clear the final P2 share and permit either owner in shared mode");
+    CHECK(calls==1 && debits==1 && !grid[0].amount && Share()==int(!classic));
+    std::puts("PASS sigils respect current inventory rules and permit either owner in shared mode");
 
     for(int owner:{1,2}) for(int interrupted=0;interrupted<5;++interrupted) {
         Prepare();Inspect(owner);
@@ -233,6 +237,12 @@ void Test() {
             case 5: grid[0]={238,3};coop::home::Data().items[238]=3;break;
         }
         Step(2,a);Hold(2,hold+5,false);
+        if constexpr(!classic) {
+            if(invalid==2 || invalid==3) {
+                CHECK(calls==1 && debits==1);
+                continue;
+            }
+        }
         CHECK(!calls && !debits);
         if(invalid==4) CHECK(!BagOpen(2));
         if(invalid==5) CHECK(grid[0].amount==3 && coop::home::Data().items.at(238)==3);
@@ -240,13 +250,13 @@ void Test() {
     Prepare();grid[1]={238,3};coop::home::Data().items[238]=2;
     Inspect(2);Hold(2,hold-1);Step(2,next,next);Hold(2,hold+5,false);
     CHECK(!calls && !debits && PackFor(2).detail.item==238);
-    std::puts("PASS changed sigil stock, shares, bag mode, unreadable inventory and browsing never spend a replacement stack");
+    std::puts("PASS changed sigil stock, unreadable inventory and browsing never spend a replacement stack");
 
     for(int winner:{1,2}) {
         Prepare();Inspect(1);Inspect(2);
         Hold(1,hold-1);Hold(2,hold-1);
         Step(winner,a);Step(3-winner,a);
-        CHECK(calls==1 && debits==1 && grid[0].amount==2 && Share()==(winner==1?2:1));
+        CHECK(calls==1 && debits==1 && grid[0].amount==2 && Share()==(winner==1 || !classic?2:1));
         CHECK(!BagOpen(winner) && BagOpen(3-winner));
         Hold(3-winner,hold+5,false);
         CHECK(calls==1 && debits==1);
@@ -294,7 +304,7 @@ void Test() {
             const int other=3-winner,won=winner==1?p1:p2;
             CHECK(calls==1 && debits==1 && !BagOpen(winner) && BagOpen(other));
             CHECK(grid[0].amount==count-int(won==low) && grid[1].amount==count-int(won==high));
-            if(separate) CHECK(Amount(h::Data().items,p2)==count-int(winner==2));
+            if(separate) CHECK(Amount(h::Data().items,p2)==count-int(classic && winner==2));
             // No second call on the held button, even after the boss is gone.
             expected=other==1?p1:p2;
             bossActive=true;draw();Step(other,a);bossActive=false;
@@ -339,7 +349,7 @@ void Test() {
         charge=conflict==2;
         Hold(2);Hold(2,hold+5,false);
         CHECK(calls==1 && debits==int(charge) && grid[0].amount==3-int(charge));
-        CHECK(Share()==2-int(charge) && BagOpen(2)==(!accept && !charge));
+        CHECK(Share()==2-int(classic && charge) && BagOpen(2)==(!accept && !charge));
         CHECK(noticesFor==2 && notice==(conflict?"check sigil stock":"cannot summon here"));
     }
     std::puts("PASS refused or inconsistent native sigil results reconcile only observed consumption and never retry on hold");
@@ -365,15 +375,17 @@ int main() {
     grid[0]={54,3};p.items[54]=2;
     CHECK(Select(54) && noticesFor==2 && !natives);
     CHECK(p.hp==2 && p.energy==70 && hostHp==2 && hostEnergy==45);
-    CHECK(grid[0].amount==2 && p.items.at(54)==1 && debits==1);
+    CHECK(grid[0].amount==2 && p.items.at(54)==(classic?1:2) && debits==1);
     std::puts("PASS P2 eats once, P1 unchanged");
 
     shared=false;
     CHECK(Select(54) && natives==1);
     p.items[54]=2;
-    CHECK(!Select(54) && noticesFor==1 && natives==1);
+    if(classic) CHECK(!Select(54) && noticesFor==1 && natives==1);
+    else CHECK(Select(54) && !noticesFor && natives==2);
+    const int nativeMeals=classic?2:3;
     dispatch=false;
-    CHECK(Select(54) && natives==2 && !noticesFor);
+    CHECK(Select(54) && natives==nativeMeals && !noticesFor);
     dispatch=true;
     CHECK(p.hp==2 && p.energy==70 && debits==1);
     std::puts("PASS P1 uses native food only when available, solo unchanged");
@@ -383,9 +395,15 @@ int main() {
     CHECK(!Select(54) && noticesFor==2);
     p.energy=10;
     p.items[54]=0;
-    CHECK(!Select(54) && notice=="in p1 backpack");
-    p.items[54]=3;
-    CHECK(!Select(54) && notice=="stock changed");
+    if(classic) {
+        CHECK(!Select(54) && notice=="in p1 backpack");
+        p.items[54]=3;
+        CHECK(!Select(54) && notice=="stock changed");
+    } else {
+        grid[0].amount=0;
+        CHECK(!Select(54) && notice=="stock changed");
+        grid[0].amount=2;
+    }
     p.items[54]=2;
     available=false;
     CHECK(!Select(54));
@@ -403,18 +421,18 @@ int main() {
     coop::couch_meals::processing=true;
     CHECK(!Select(54));
     coop::couch_meals::processing=false;
-    CHECK(debits==1 && natives==2);
+    CHECK(debits==1 && natives==nativeMeals);
     rejectRemoval=true;
     CHECK(!Select(54) && noticesFor==2);
     rejectRemoval=false;
-    CHECK(debits==2 && natives==2 && p.energy==10 && grid[0].amount==2 && p.items.at(54)==2);
+    CHECK(debits==2 && natives==nativeMeals && p.energy==10 && grid[0].amount==2 && p.items.at(54)==2);
     std::puts("PASS invalid, full, stale, busy or refused meals never restore");
 
     for(int id:{61,63,89,90,91,92,93,94,95,96}) {
         grid[1]={id,1};p.items[id]=1;
         CHECK(!Select(id) && noticesFor==2 && !notice.empty());
         if(id>=89) {
-            CHECK(notice=="give timed potions to p1");
+            CHECK(notice==(classic?"give timed potions to p1":"timed potions need p1"));
             bags=false;
             CHECK(!Select(id) && noticesFor==2 && notice=="timed potions need p1");
             bags=true;
@@ -424,7 +442,7 @@ int main() {
     }
     CHECK(Select(63,0x009D81AA) && Select(54,0x009C6699) && Select(114));
     CHECK(Select(97) && Select(105) && Select(192));
-    CHECK(natives==8 && debits==2);
+    CHECK(natives==nativeMeals+6 && debits==2);
     std::puts("PASS unsupported specials blocked, automatic fairy, toolbar and gear untouched");
 
     bags=false;
@@ -442,7 +460,7 @@ int main() {
     std::puts("PASS full-screen Items cannot bypass mineral confirmation or the boss warning for either controller");
     CHECK(std::string(coop::couch_items::SupplyAction(host,2,1,1,0,couch_input::kLT))=="ate food");
     CHECK(debits==4 && p.energy==82 && mealXp==24);
-    CHECK(natives==8 && hostHp==2 && hostEnergy==45);
+    CHECK(natives==nativeMeals+6 && hostHp==2 && hostEnergy==45);
     std::puts("PASS shared bag, Gluttony and mineral unlock reach P2");
     grid[1]={88,2};mealHp=4;mealEnergy=230;p.hp=1;p.energy=10;
     CHECK(Select(88) && debits==5 && grid[1].amount==1 && p.hp==3 && p.energy==100);
@@ -496,7 +514,7 @@ int main() {
     p.items={{54,1}};grid={};grid[0]={54,1};
     const int prior=natives;
     nativeConsumes=true;
-    CHECK(Select(54) && natives==prior+1 && !grid[0].amount && p.items.empty());
+    CHECK(Select(54) && natives==prior+1 && !grid[0].amount && p.items.empty()==classic);
     nativeConsumes=false;
     for(int item:{1,16,31,34,78,79,80,81}) for(bool split:{false,true}) for(bool guestSeat:{false,true}) {
         shared=guestSeat;bags=split;invalidMeal=true;
@@ -505,15 +523,20 @@ int main() {
         CHECK(!Select(item) && noticesFor==(guestSeat?2:1) && natives==prior+1);
     }
     invalidMeal=false;
-    std::puts("PASS native P1 meals cap inactive shares and malformed rare nutrition never bypasses confirmation");
+    std::puts("PASS native P1 meals debit once and malformed rare nutrition never bypasses confirmation");
     for(int owner:{1,2}) {
         grid={};grid[0]={54,2};p.items={{54,1}};bags=true;
         const auto* msg=coop::couch_items::SupplyAction(host,owner,54,2,1,XINPUT_GAMEPAD_X);
+        if(!classic) {
+            CHECK(std::string(msg)=="one shared bag" && p.items.at(54)==1 && grid[0].amount==2);
+            continue;
+        }
         CHECK(std::string(msg)==(owner==1?"sent to p2":"sent to p1"));
         CHECK(noticesFor==3-owner && notice.find(owner==1?"p1 sent ":"p2 sent ")==0);
         CHECK(grid[0].amount==2 && (owner==1?p.items.at(54)==2:p.items.empty()));
     }
-    std::puts("PASS gifts notify the receiving seat in both directions without changing stock");
+    std::puts(classic?"PASS gifts notify the receiving seat in both directions without changing stock":
+        "PASS gift shortcuts never move stock or rewrite legacy records");
 
     for(int owner:{1,2}) for(int item:{31,79}) {
         namespace ci=coop::couch_items;
@@ -538,11 +561,14 @@ int main() {
         coop::home::nativeOverlayHidden=false;button(0);button(couch_input::kLT);
         CHECK(!debits && grid[0].amount==2);
         button(0);button(couch_input::kLT);
-        CHECK(debits==1 && grid[0].amount==1 && (owner==1?p.items.at(item)==1:p.items.empty()));
+        CHECK(debits==1 && grid[0].amount==1 && (owner==1 || !classic?p.items.at(item)==1:p.items.empty()));
         ci::CloseBag(owner);
         coop::home::requireDecisionDraw=false;
     }
     std::puts("PASS rare food and mineral confirmation needs a visible prompt on the correct player's panel");
     sigils::Test();
+#ifdef COUCH_FOUR
+#include "party.inc"
+#endif
     return 0;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "couch_tools.h"
+#include "couch_shares.h"
 #include "couch_requests.h"
 #include "couch_supplies.h"
 #include "couch_skills.h"
@@ -81,11 +82,9 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
     const auto actor=int(GetBuiltinReal(first,va::YYVar_id));
     auto arrows=counts.find(84);
     ui.arrows=arrows==counts.end()?0:arrows->second;
-    if(home::Config().bags) {
-        const auto& shares=home::Data().items;
-        const auto it=shares.find(84);
-        const int guest=it==shares.end()?0:std::clamp(it->second,0,ui.arrows);
-        ui.arrows=owner==1?ui.arrows-guest:guest;
+    if(shares::Split()) {
+        const auto pair=shares::Read(owner,84,ui.arrows);
+        ui.arrows=owner==1?pair.host:pair.guest;
     }
     if(opening || confirm || !ui.refresh) {
         ui.refresh=20;
@@ -181,7 +180,7 @@ void Draw(Panel& ui,yyc::CInstance* world,int owner,double x,double y,double s,
     bar(287,2,gui::Rgb(46,66,92));
     if(owner==2 && !ui.rows.empty() && couch_tools::Rod(couch_tools::Kind(ui.rows[ui.pos].index)))
         text(18,311,"aim rs   x or rt cast",.68,white);
-    else text(18,311,ui.quiver?"quiver   unlimited":std::string(home::Config().bags?"arrow share ":"arrows ")+std::to_string(ui.arrows),.68,white);
+    else text(18,311,ui.quiver?"quiver   unlimited":std::string(shares::Split()?"arrow share ":"arrows ")+std::to_string(ui.arrows),.68,white);
     if(owner==2) {
         auto& p=home::Data();
         text(408,311,"energy "+std::to_string(int(p.energy)),.75,tint,gui::kAlignRight);

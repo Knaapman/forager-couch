@@ -20,6 +20,32 @@ struct Rect {
     bool Contains(double x, double y) const { return x >= x1 && x <= x2 && y >= y1 && y <= y2; }
 };
 
+#ifdef COUCH_FOUR
+// Existing personal menus lay out on a 1000 x 660 GUI. Project all their
+// columns with extra room for readable square pixels on short split panes.
+// Restore the real GUI on scope exit.
+struct PanelTransform {
+    double x,y,scale,columns;
+    int seat;
+    inline static thread_local const PanelTransform* current=nullptr;
+    const PanelTransform* prior=current;
+    PanelTransform(double l,double t,double s,double across,int player)
+        :x(l),y(t),scale(s),columns(across),seat(player){current=this;}
+    ~PanelTransform(){current=prior;}
+    PanelTransform(const PanelTransform&)=delete;
+    PanelTransform& operator=(const PanelTransform&)=delete;
+    Rect Map(Rect r) const {return {x+columns*r.x1,y+scale*r.y1,x+columns*r.x2,y+scale*r.y2};}
+};
+inline std::string SeatText(std::string text,int seat) {
+    if(seat<=2) return text;
+    for(size_t i=0;i+1<text.size();++i)
+        if((text[i]=='p' || text[i]=='P') && text[i+1]=='2' &&
+           (i==0 || text[i-1]<'a' || text[i-1]>'z') &&
+           (i+2>=text.size() || text[i+2]<'0' || text[i+2]>'9')) text[i+1]=char('0'+seat);
+    return text;
+}
+#endif
+
 // Every call needs an instance to run in; set it at the start of each event.
 void Begin(yyc::CInstance* self);
 

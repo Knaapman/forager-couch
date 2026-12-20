@@ -2,6 +2,16 @@
 
 Forager stores the world. The mod stores P2's stats, location, selected tool, personal level and item allocations in a separate text file under **%LOCALAPPDATA%\ForagerCouch\Profiles**. Steam Cloud does not sync that file. Keep the profile and matching world together. Closing Forager and copying both **%LOCALAPPDATA%\Forager** and **%LOCALAPPDATA%\ForagerCouch\Profiles** gives you a manual backup.
 
+## Experimental four-player build
+
+Until P3 or P4 changes state, a world with only P2 uses the existing **player2-...** format. The first successful extra guest save combines all three guest records in **party-ACCOUNT-SLOT-TIME.txt**. The same **-W** naming rules apply. Guest numbers stay fixed when controllers reconnect or someone leaves. All three guests share a single world stamp, atomic write, previous revision and backup.
+
+The old **player2-...** file stays at the migration point. Earlier builds cannot read the new party file or follow later world changes. For a rollback with the original partner stats, use a matching pre-migration world and profile backup. Keep the newer files separately.
+
+Party recovery uses **Recovery\party-recovery-ACCOUNT-SLOT-TIME-PID.txt**. To prepare a copy, follow the manual procedure below with a party record for both inputs. The helper restores all three guests together. It refuses to mix single-guest and party files.
+
+Local play measurement defaults to on for this experimental build. **Measure play** in settings saves the choice to **party-measure.txt** independently of the two-player preference in **balance.txt**.
+
 ## Upgrading to 1.3.6-dev
 
 - **From 1.2.0 or a supported development build** — Matching records carry over automatically. Back up both folders, run the new **Install.cmd** with Forager closed and open the same world on the same PC and Steam account. Join with Start on controller 2. No conversion is needed. **Rollback.cmd** restores the previous mod after a supported upgrade. It leaves the latest world and P2 files in place.
@@ -48,8 +58,9 @@ Prefer restoring a matching world and partner backup. Use the helper only if you
 Use Windows with Visual Studio C++ x86 Build Tools and a Windows SDK. From the package root run
 
     tools\gametest\couch_save_test\run.cmd
+    tools\gametest\couch_save_test\run.cmd party
     powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -SelfTest
 
-The 29 native groups use production save and snapshot code with synthetic accounts, worlds, notifications and temporary directories. They cover account checks, world replacement, cloud-like rollbacks, solo and post-disconnect saves, first autosave, emergency copies, damaged settings, XP, inventory, contention, malformed files, large worlds, rescue timing and reloading a matched pair. The separate helper check covers manual migration, ownership and slot checks, invalid input and refusal to overwrite. Neither test launches Steam or Forager.
+The native groups use production save and snapshot code with synthetic accounts, worlds, notifications and temporary directories. They cover account checks, world replacement, cloud-like rollbacks, solo and post-disconnect saves, first autosave, emergency copies, damaged settings, XP, inventory, contention, malformed files, large worlds, rescue timing and reloading a matched pair. The party run also checks nested guest selection, migration, reconnects, solo saves, indoor coordinates, backups, slot reuse, invalid party records, measurement preferences and whole-party recovery. The separate helper check covers manual migration, ownership and slot checks, invalid input and refusal to overwrite. Neither test launches Steam or Forager.
 
 The optional **run.cmd probe** reads the actual Steam user number and compares it with the local Forager Steam Auto-Cloud marker when present. It prints only the outcome. It does not write to the registry or save directory.

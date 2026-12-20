@@ -9,20 +9,9 @@ param(
 )
 $ErrorActionPreference='Stop'
 
-function Read-CouchPartnerCopy([string]$Path, [bool]$RequireStamp) {
-    $file=Get-Item -LiteralPath $Path
-    if($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-       $file.Length -le 0 -or $file.Length -gt 131072) { throw 'Expected a regular partner file.' }
-    $name=[regex]::Match($file.Name,'^player2-([1-9][0-9]*)-([0-9]{1,2})-[0-9]+(?:-W[0-9]+(?:-[0-9]+)?)?\.txt(\.previous)?$')
-    if(!$RequireStamp -and !$name.Success) {
-        $name=[regex]::Match($file.Name,'^recovery-([1-9][0-9]*)-([0-9]{1,2})-[0-9]+-[0-9]+\.txt$')
-    }
-    if(!$name.Success -or ($RequireStamp -and $name.Groups[3].Success)) {
-        throw 'Use an account-specific partner filename. Current must be the new primary.'
-    }
-    $lines=([IO.File]::ReadAllText($file.FullName).TrimEnd() -split '\r?\n')
-    if($lines.Count -lt 2 -or $lines[-1] -cne 'end') { throw 'Incomplete partner record.' }
-    $fields=$lines[0] -split ' '
+function Read-CouchPartnerBlock([string[]]$lines,[int]$start) {
+    if($start -ge $lines.Count){throw 'Missing seat.'}
+    $fields=$lines[$start] -split ' '
     if($fields.Count -ne 12 -or $fields[0] -cne 'v1' -or
        $fields[11] -notmatch '^[0-9]{1,4}$' -or [int]$fields[11] -gt 4096) {
         throw 'Unknown partner format.'
@@ -38,8 +27,10 @@ function Read-CouchPartnerCopy([string]$Path, [bool]$RequireStamp) {
        $values[6] -gt 65535 -or $values[7] -lt 1 -or $values[7] -gt 10000 -or $values[8] -gt 2147483647 -or
        $values[9] -gt 3 -or ($fields[7..10] -notmatch '^[0-9]+$')) {throw 'Bad partner stats.'}
     $seen=@{}
-    $at=1
-    while($at -le [int]$fields[11]) {
+    $at=$start+1
+    $end=$at+[int]$fields[11]
+    if($end -ge $lines.Count){throw 'Truncated item record.'}
+    while($at -lt $end) {
         if($lines[$at] -notmatch '^([0-9]+) ([1-9][0-9]*)$' -or [int]$Matches[1] -gt 65535 -or
            [int]$Matches[2] -le 0 -or $seen.ContainsKey([int]$Matches[1])) {throw 'Bad item record.'}
         $seen[[int]$Matches[1]]=$true
@@ -49,6 +40,36 @@ function Read-CouchPartnerCopy([string]$Path, [bool]$RequireStamp) {
         if([int]$Matches[1] -gt 10000 -or [int]$Matches[2] -gt 10*[int]$Matches[1]) {throw 'Bad personal XP.'}
         $at++
     }
+    return $at
+}
+
+function Read-CouchPartnerCopy([string]$Path, [bool]$RequireStamp) {
+    $file=Get-Item -LiteralPath $Path
+    $party=$file.Name.StartsWith('party-')
+    $limit=if($party){393472}else{131072}
+    if($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+       $file.Length -le 0 -or $file.Length -gt $limit) { throw 'Expected a regular partner file.' }
+    $name=[regex]::Match($file.Name,'^(?:player2|party)-([1-9][0-9]*)-([0-9]{1,2})-[0-9]+(?:-W[0-9]+(?:-[0-9]+)?)?\.txt(\.previous)?$')
+    if(!$RequireStamp -and !$name.Success) {
+        $name=[regex]::Match($file.Name,'^(?:party-)?recovery-([1-9][0-9]*)-([0-9]{1,2})-[0-9]+-[0-9]+\.txt$')
+    }
+    if(!$name.Success -or ($RequireStamp -and $name.Groups[3].Success)) {
+        throw 'Use an account-specific partner filename. Current must be the new primary.'
+    }
+    $lines=([IO.File]::ReadAllText($file.FullName).TrimEnd() -split '\r?\n')
+    if($lines.Count -lt 2 -or $lines[-1] -cne 'end') { throw 'Incomplete partner record.' }
+    if($party){
+        if($lines[0] -cne 'party-v1'){throw 'Unknown party format.'}
+        $at=1
+        foreach($seat in 2,3,4) {
+            if($lines[$at] -cne "seat $seat"){throw 'Missing or out-of-order guest.'}
+            $at=Read-CouchPartnerBlock $lines ($at+1)
+            if($lines[$at] -cne 'end'){throw 'Incomplete seat or unexpected nested world.'}
+            ++$at
+        }
+    } else {
+        $at=Read-CouchPartnerBlock $lines 0
+    }
     $body=$lines[0..($at-1)] -join [char]10
     $world=''
     if($lines[$at] -cmatch '^world ([1-9][0-9]*)$'){
@@ -56,12 +77,13 @@ function Read-CouchPartnerCopy([string]$Path, [bool]$RequireStamp) {
         $world=$lines[$at++]
     }
     if($at -ne $lines.Count-1 -or ($RequireStamp -and !$world)) {throw 'Malformed or unpaired target.'}
-    return @{ Body=$body; World=$world; Name=$file.Name; Owner=$name.Groups[1].Value; Slot=$name.Groups[2].Value }
+    return @{ Party=$party; Limit=$limit; Body=$body; World=$world; Name=$file.Name; Owner=$name.Groups[1].Value; Slot=$name.Groups[2].Value }
 }
 
 function New-CouchPartnerCopy([string]$Old, [string]$Template, [string]$OutputFolder) {
     $a=Read-CouchPartnerCopy $Old $false
     $b=Read-CouchPartnerCopy $Template $true
+    if($a.Party -ne $b.Party){throw 'Use two party files or two single-partner files.'}
     if($a.Owner -ne $b.Owner -or $a.Slot -ne $b.Slot) {throw 'Account or slot mismatch.'}
     $folder=Get-Item -LiteralPath $OutputFolder
     if(!$folder.PSIsContainer -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -69,7 +91,7 @@ function New-CouchPartnerCopy([string]$Old, [string]$Template, [string]$OutputFo
     }
     $target=Join-Path $folder.FullName $b.Name
     $bytes=[Text.Encoding]::ASCII.GetBytes(($a.Body,$b.World,'end','' -join [char]10))
-    if($bytes.Length -gt 131072) {throw 'Record too large.'}
+    if($bytes.Length -gt $b.Limit) {throw 'Record too large.'}
     $stream=[IO.File]::Open($target,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
     try { $stream.Write($bytes,0,$bytes.Length); $stream.Flush($true) }
     finally { $stream.Dispose() }
@@ -95,6 +117,9 @@ $other=Join-Path $test 'player2-222-3-123456.txt.previous'
 $elsewhere=Join-Path $test 'player2-111-4-123456.txt'
 $bad=Join-Path $test 'player2-111-3-123456.txt'
 $result=Join-Path $destination.FullName ([IO.Path]::GetFileName($currentFile))
+$partyOld=Join-Path $test 'party-recovery-111-3-12345-456.txt'
+$partyCurrent=Join-Path $test 'party-111-3-123456-W666-1.txt'
+$partyResult=Join-Path $destination.FullName ([IO.Path]::GetFileName($partyCurrent))
 try {
     $a='v1 1 4 25 100 8 9 114 4 1 0 1','54 901','personal 1 0','end','' -join [char]10
     $b='v1 3 3 100 100 0 0 114 1 0 0 0','world 18446744073709551614','end','' -join [char]10
@@ -117,8 +142,28 @@ try {
         throw 'Input preservation, readback or overwrite protection failed.'
     }
     Write-Output 'PASS manual partner migration, owner and slot checks, malformed input, no overwrite'
+    $body="party-v1`nseat 2`n"+$a+"seat 3`n"+$a+"seat 4`n"+$a
+    $newBody=$body.Replace('54 901','54 1')
+    [IO.File]::WriteAllText($partyCurrent,$newBody+"world 888`nend`n")
+    foreach($wrong in $body.Replace('seat 3','seat 2'),$body.Replace('54 901','54 0'),$body.Replace('end',"world 111`nend")) {
+        [IO.File]::WriteAllText($partyOld,$wrong+"end`n")
+        $rejected=$false
+        try { New-CouchPartnerCopy $partyOld $partyCurrent $destination.FullName | Out-Null }
+        catch { $rejected=$true }
+        if(!$rejected -or (Test-Path -LiteralPath $partyResult)){throw 'Invalid party accepted.'}
+    }
+    $rejected=$false
+    try { New-CouchPartnerCopy $old $partyCurrent $destination.FullName | Out-Null }
+    catch { $rejected=$true }
+    if(!$rejected -or (Test-Path -LiteralPath $partyResult)){throw 'Mixed profiles accepted.'}
+    [IO.File]::WriteAllText($partyOld,$body+"end`n")
+    $created=New-CouchPartnerCopy $partyOld $partyCurrent $destination.FullName
+    if($created -ne $partyResult -or [IO.File]::ReadAllText($partyResult) -cne ($body+"world 888`nend`n")) {
+        throw 'Party recovery mismatch.'
+    }
+    Write-Output 'PASS all three guests recovered together, mixed profiles and malformed parties rejected'
 } finally {
-    foreach($entry in $old,$currentFile,$other,$elsewhere,$bad,$result){
+    foreach($entry in $old,$currentFile,$other,$elsewhere,$bad,$result,$partyCurrent,$partyOld,$partyResult){
         if(Test-Path -LiteralPath $entry -PathType Leaf){ Remove-Item -LiteralPath $entry }
     }
     [IO.Directory]::Delete($destination.FullName)

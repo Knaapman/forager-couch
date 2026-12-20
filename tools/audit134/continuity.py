@@ -93,6 +93,7 @@ run("actor","    step();CHECK(!Active());",r"""
     std::printf("C02 control, same host + missing P2 pad on arrival => joined=%d down=%d hp=%.1f\n",Active(),P2Down(),p.hp);
     return 0;
 }
+#endif // legacy actor main
 """)
 run("save","    WIN32_FILE_ATTRIBUTE_DATA attrs{};",r"""
     account=111;put(marker,vdf(111));home::Config().backups=0;

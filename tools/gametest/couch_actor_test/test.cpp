@@ -52,6 +52,15 @@ float aimX=0,aimY=0,facing=0,toolSwing=0;
 int removeActor=0,stopped=0,invalidated=0;
 bool captured=false,inspecting=false,hostAlive=true;
 couch_input::Pad report,primary;
+#ifdef COUCH_FOUR
+couch_input::Pad guestPad[5];
+yyc::CInstance third{31,0,0,3},fourth{41,0,0,3};
+bool created[5]{};
+bool protectedA=false,combatLock=false;
+int activeBoss=0;
+int hostSteps=0,steps[5]{};
+yyc::CInstance* actorAt(int seat){return seat==3?&third:seat==4?&fourth:&two;}
+#endif
 double leadEnergy=72;
 bool settings=false;
 int hostMeals=0,fps=60;
@@ -89,6 +98,10 @@ RValue* GlobalVar(int key){
     v=Real(key==0x527?0:sim::slot);return &v;
 }
 CInstance* FindInstance(int id){
+#ifdef COUCH_FOUR
+    if(id==31 && created[3])return &third;
+    if(id==41 && created[4])return &fourth;
+#endif
     if(id==10 && puzzleKind) return &puzzle;
     if(id==one.id && replaced) return &replacement;
     if(id==one.id) return hostAlive?&one:nullptr;
@@ -105,6 +118,7 @@ double GetBuiltinReal(CInstance* p,uint32_t k){
     if(p==&mob && k==va::YYVar_bbox_right)return p->x+mobWidth;
     if(p==&mob && k==va::YYVar_bbox_top)return p->y-mobHeight;
     if(k==va::YYVar_id)return p->id;
+    if(k==va::YYVar_object_index && (p->id==31 || p->id==41))return 22;
     if(k==va::YYVar_object_index)return p==&mob || p->id>=5?23:p==&rock?80:22;
     if(k==va::YYVar_x || k==va::YYVar_bbox_left || k==va::YYVar_bbox_right)return p->x;
     if(k==va::YYVar_y || k==va::YYVar_bbox_top || k==va::YYVar_bbox_bottom)return p->y;
@@ -129,7 +143,7 @@ bool GetVar(int id,int k,RValue* r){
         return true;
     }
     if(k==0x197 && id==rock.id && projectileKind==38){*r=Real(2);return true;}
-    if(k==0x197){ CHECK(id==2 && live);*r=Real(damage);return true;}
+    if(k==0x197){ CHECK((id==2 && live) || (id>=31 && FindInstance(id)));*r=Real(damage);return true;}
     if(k==0x535){r->kind=kArray;return true;}
     if(k==0x897)return false;
     if(k==0x603){*r=Real(7);return true;}
@@ -154,7 +168,7 @@ void SetVar(int id,int k,RValue* v){
     if(k==yyc::slot::hp) {CHECK(id==one.id);one.hp=v->real;}
     else if(k==0x1df) {CHECK(id==one.id);leadEnergy=v->real;}
     else if(k==0x5a7) {CHECK(id==one.id);timer=int(v->real);}
-    else if(k==0x197) {CHECK(id==2 && live);damage=v->real;}
+    else if(k==0x197) {CHECK((id==2 && live) || (id>=31 && FindInstance(id)));damage=v->real;}
     else CHECK(k==0x5df && id>=3);
 }
 bool CallBuiltin(const char* key,CInstance*,int n,RValue* array,RValue* out){
@@ -188,6 +202,9 @@ double CallReal(CInstance* self,const char* fn,std::initializer_list<double> arg
         return (beamMask&int(a[4]))?a[4]:kNoOne;
     }
     if(n=="instance_exists") {
+#ifdef COUCH_FOUR
+        if(a[0]==24 || a[0]==27 || a[0]==45) return a[0]==activeBoss;
+#endif
         CHECK(args.size()==1 && (a[0]==287 || a[0]==324 || a[0]==265));
         return a[0]==coverKind;
     }
@@ -269,7 +286,7 @@ template<> ScriptFn At<ScriptFn>(uint32_t va) {
     CHECK(va==0x00727030);return Ouch;
 }
 void PerformEvent(CInstance* p,CInstance* other,int k,int number) {
-    CHECK(k==kEvOther && number==kEvUser0 && other==&two && depth==1);
+    CHECK(k==kEvOther && number==kEvUser0 && other==coop::puppet::Instance(coop::couch::GuestPeer()) && depth==1);
     CHECK(p==&mob || p==&rock || p->id>=5);
     if(p==&mob && immune)return;
     p->hp-=damage;++hits;
@@ -281,6 +298,11 @@ void PerformEvent(CInstance* p,CInstance* other,int k,int number) {
 }
 }
 namespace couch_input {
+#ifdef COUCH_FOUR
+const Pad& Extra(int seat){return sim::guestPad[seat];}
+void BlockConfirm(bool active){sim::protectedA=active;}
+void CombatLock(bool active){sim::combatLock=active;}
+#endif
 void Reward(int instance){sim::rewardSeen=instance;}
 Pad Poll(bool,bool,bool){return sim::report;}
 const Pad& Primary(){return sim::primary;}
@@ -295,7 +317,7 @@ namespace coop {
 void Log(const char*,...){}
 namespace couch_dig {
 bool Use(yyc::CInstance* first,yyc::CInstance* second,int tool){
-    CHECK(first==&sim::one && second==&sim::two);
+    CHECK(first==&sim::one && second==puppet::Instance(couch::GuestPeer()));
     ++sim::digs;sim::dugWith=tool;return true;
 }
 }
@@ -305,7 +327,7 @@ bool DiscoveryCard(yyc::CInstance* world){CHECK(world==&sim::one);return sim::di
 void StopViews(yyc::CInstance*){++sim::stopped;}
 void SetViews(yyc::CInstance* a,yyc::CInstance* b,bool){
     if(!a && !b) ++sim::invalidated;
-    else CHECK(sim::hostAlive && sim::live &&
+    else CHECK(sim::hostAlive && (sim::live || party::Extended()) &&
                (sim::room==yyc::kRoomGame || (IsPartyRoom(sim::room) && (sim::bag || sim::hostBag || sim::settings || sim::holdingAction))));
 }
 bool ViewLimits(float& x,float& y){CHECK(sim::room==yyc::kRoomGame);x=y=1300;return true;}
@@ -318,16 +340,44 @@ void BeginActing(net::PeerId){++sim::depth;}
 void EndActing(){--sim::depth;}
 bool IsActing(){return sim::depth!=0;}
 void SetEnemiesSeeAll(bool){}
-void Update(yyc::CInstance*,net::PeerId,const State& v){
+void Update(yyc::CInstance*,net::PeerId peer,const State& v){
+#ifdef COUCH_FOUR
+    CHECK(peer+1==party::Seat() && v.name[1]=='1'+peer);
+    if(peer>1){
+        auto* p=sim::actorAt(peer+1);p->x=v.x;p->y=v.y;
+        sim::created[peer+1]=true;return;
+    }
+#else
+    (void)peer;
+#endif
     if(sim::failCreate) return;
     sim::live=true;sim::two.x=v.x;sim::two.y=v.y;sim::lastTool=v.tool;
     sim::aimX=v.aimX;sim::aimY=v.aimY;sim::facing=v.swing.facing;sim::toolSwing=v.swing.toolSwing;
 }
-void Destroy(yyc::CInstance*,net::PeerId){sim::live=false;}
-yyc::CInstance* Instance(net::PeerId){return sim::live?&sim::two:nullptr;}
+void Destroy(yyc::CInstance*,net::PeerId peer){
+#ifdef COUCH_FOUR
+    if(peer>1){sim::created[peer+1]=false;return;}
+#else
+    (void)peer;
+#endif
+    sim::live=false;
+}
+yyc::CInstance* Instance(net::PeerId peer){
+#ifdef COUCH_FOUR
+    if(peer>1)return sim::created[peer+1]?sim::actorAt(peer+1):nullptr;
+#else
+    (void)peer;
+#endif
+    return sim::live?&sim::two:nullptr;
+}
 }
 namespace home {
+#ifdef COUCH_FOUR
+Partner& Data(int seat){static Partner state[5];return state[seat];}
+Partner& Data(){return Data(party::Seat());}
+#else
 Partner& Data(){static Partner p;return p;}
+#endif
 Settings& Config(){static Settings c;return c;}
 void Notify(const std::string& msg,int){if(msg.find("arrow")!=std::string::npos)++sim::warningCount;}
 void Dirty(){++sim::dirty;}
@@ -355,7 +405,7 @@ double Call(const char*,std::initializer_list<double>){return 0;}
 namespace couch_place {void AdvanceTimer(yyc::CInstance*){}}
 namespace couch_items {
 void SyncGear(yyc::CInstance* first,yyc::CInstance* second) {
-    CHECK(first==&sim::one && second==&sim::two);
+    CHECK(first==&sim::one && second==puppet::Instance(couch::GuestPeer()));
     ++sim::gearCopies;
 }
 bool TryFairy(yyc::CInstance* first){
@@ -368,21 +418,37 @@ void Draw(yyc::CInstance*){++cueDraws;}
 bool NativeUI(yyc::CInstance*){return sim::menu;}
 bool BagOpen(int n){return n==2?sim::bag:n==1 && sim::hostBag;}
 void CloseBag(int){sim::bag=false;}
-void ClosePersonal(){sim::bag=false;}
+void ClosePersonal(){sim::bag=sim::hostBag=false;}
 bool pinned=false;
 void Reset(bool keepGoals){sim::bag=sim::captured=false;if(!keepGoals)pinned=false;}
-void HostStep(yyc::CInstance*){if(sim::removeActor==1) sim::hostAlive=false;}
+void HostStep(yyc::CInstance*){
+#ifdef COUCH_FOUR
+    ++sim::hostSteps;
+#endif
+    if(sim::removeActor==1) sim::hostAlive=false;}
 bool Tick(yyc::CInstance*,yyc::CInstance*,const couch_input::Pad&){
     CHECK(sim::hostAlive);
+#ifdef COUCH_FOUR
+    ++sim::steps[party::Seat()];
+#endif
     if(sim::removeActor==2) {sim::live=false;return true;}
     return sim::bag||sim::menu||sim::holdingAction;
 }
 void Harvest(double,double){++sim::harvested;}
 bool ConsumeArrow(yyc::CInstance*){++sim::checks;if(!sim::ammo)return false;--sim::ammo;return true;}
-const char* Meal(yyc::CInstance*){return "meal";}
+#ifdef COUCH_FOUR
+int guestMeals[5]{};
+#endif
+const char* Meal(yyc::CInstance*){
+#ifdef COUCH_FOUR
+    ++guestMeals[party::Seat()];
+#endif
+    return "meal";
+}
 const char* HostMeal(yyc::CInstance*,int){++sim::hostMeals;return "host meal";}
 }
 }
+#ifndef COUCH_FOUR
 int main(){
     using namespace sim;
     using namespace coop;
@@ -1375,3 +1441,5 @@ int main(){
     CHECK(Active() && !g.iced && !g.exhaust && !g.cooldown && !g.dodge.cooldown);
     puts("PASS reconnect retains hunger, freeze and cooldowns, hides frozen prompts and clears state on a new world");
 }
+
+#endif

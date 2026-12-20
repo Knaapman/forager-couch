@@ -2,6 +2,8 @@
 
 import io
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -24,6 +26,91 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(report.analyze(["[t=0.1s] couch: build " + label])["build"], label)
         self.assertIsNone(report.analyze(["couch: build couch-1.3.0-dev extra"])["build"])
         self.assertIsNone(report.analyze([])["build"])
+
+    def test_alpha_build(self):
+        for suffix in ("-dev", "-lab", "-study", ""):
+            label = "couch-2.0.0-alpha.1" + suffix
+            self.assertEqual(report.analyze(["couch: build " + label])["build"], label)
+        self.assertIsNone(report.analyze(["couch: build couch-2.0.0-alpha.1-dev private"])["build"])
+
+    @staticmethod
+    def party(mask=13, **changes):
+        row = dict(mode="solo" if mask == 1 else "coop", roster=mask, hits=0, damage=0,
+                   meals=0, revives=0, falls=0, **dict.fromkeys(report.OPTIONAL, 0))
+        for seat in range(1, 5):
+            if mask & (1 << (seat-1)):
+                for key in report.SEAT_COUNTERS:
+                    row[report.column(seat, key)] = 0
+        row.update(changes)
+        return sample(**row)
+
+    def test_rosters_do_not_mix_even_at_the_same_party_size(self):
+        data = report.analyze([self.party(mask) for mask in range(1, 16, 2)] + [
+            self.party(13, steps=1800, p4Hits=4, p4Damage=12.25,
+                       p4BossHits=1, p4BossDamage=4, p4Scaled=1, pickups=2, p3Pickups=1),
+            sample()])
+        self.assertEqual(data["invalidWindowLines"], [])
+        self.assertEqual(len(data["groups"]), 9)
+        group = data["groups"][6]
+        self.assertEqual(group["players"], 3)
+        self.assertEqual(group["roster"], 13)
+        self.assertEqual(group["windows"], 2)
+        self.assertEqual(list(group["participants"]), ["P1", "P3", "P4"])
+        self.assertEqual(group["participants"]["P4"]["perActiveMinute"]["damage"], 8.167)
+        self.assertNotIn("participants", data["groups"][-1])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            report.display(1, data, False)
+        self.assertIn("P4 totals", out.getvalue())
+        self.assertIn("P3 per minute", out.getvalue())
+
+    def test_incomplete_party_rows_rejected(self):
+        malformed = [self.party(mask) for mask in (0, 2, 16, 17)] + [
+            self.party(mode="solo"), self.party(1, mode="coop"),
+            self.party(hits=1), self.party(p4BossHits=1), self.party(p4Scaled=1),
+            self.party(p4Damage=3, p4Hits=1, p4BossHits=1, p4BossDamage=4),
+            self.party(falls=1), self.party(p3Pickups=2, pickups=1),
+            self.party().rsplit(" ", 1)[0], self.party().replace(" roster=13", ""),
+        ]
+        data = report.analyze(malformed)
+        self.assertEqual(data["invalidWindowLines"], list(range(1, len(malformed)+1)))
+
+    def test_native_roundtrip(self):
+        here = Path(__file__).resolve().parent
+        vswhere = Path(os.environ.get("ProgramFiles(x86)", "")) / "Microsoft Visual Studio/Installer/vswhere.exe"
+        if os.name != "nt" or not vswhere.is_file():
+            self.skipTest("MSVC unavailable")
+        vs = subprocess.check_output([vswhere, "-latest", "-products", "*", "-requires",
+            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"],
+            text=True).strip()
+        if not vs:
+            self.skipTest("MSVC x86 tools unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            compile_result = subprocess.run([os.environ["COMSPEC"], "/d", "/c", "call",
+                Path(vs) / "VC/Auxiliary/Build/vcvars32.bat", "&&", "cl", "/nologo", "/W4",
+                "/EHsc", "/std:c++17", "/DWIN32_LEAN_AND_MEAN", "/DCOUCH_FOUR",
+                "/I" + str(here.parents[1] / "native/src"), here / "test_sample.cpp"],
+                cwd=tmp, capture_output=True, text=True)
+            self.assertEqual(compile_result.returncode, 0, compile_result.stdout + compile_result.stderr)
+            rows = subprocess.check_output([Path(tmp) / "test_sample.exe"], cwd=tmp, text=True).splitlines()
+        data = report.analyze(rows)
+        self.assertEqual(data["invalidWindowLines"], [])
+        self.assertEqual([g.get("roster") for g in data["groups"]], [None, 1, 3, 15, 13, 7])
+        legacy, solo, duo, four, sparse, trio = data["groups"]
+        self.assertEqual(legacy["total"]["meals"], 1)
+        self.assertEqual(solo["participants"]["P1"]["total"]["damage"], 6)
+        self.assertEqual(duo["participants"]["P2"]["total"]["damage"], 10)
+        self.assertEqual(four["total"]["meals"], 2)
+        self.assertEqual(four["total"]["pickups"], 2)
+        self.assertEqual(four["participants"]["P3"]["total"]["pickups"], 1)
+        self.assertEqual(four["participants"]["P3"]["total"]["bossDamage"], 10.25)
+        self.assertEqual(four["participants"]["P3"]["total"]["falls"], 1)
+        self.assertEqual(four["participants"]["P4"]["total"]["bossDamage"], 6)
+        self.assertEqual(four["participants"]["P4"]["total"]["revives"], 1)
+        self.assertNotIn("P2", sparse["participants"])
+        self.assertEqual(sparse["total"]["damage"], 0)
+        self.assertEqual(sparse["total"]["meals"], 0)
+        self.assertEqual(trio["participants"]["P3"]["total"]["meals"], 1)
 
     def test_boss_and_scaled_hits_by_player(self):
         full = sample(p1Scaled=1, p2Scaled=0, p1BossHits=2, p2BossHits=1,

@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not $Version) {
-    $Version = if ($Study) { 'couch-1.3.6-study' } elseif ($Lab) { 'couch-1.3.6-lab' } else { 'couch-1.3.6-dev' }
+    $Version = if ($Study) { 'couch-2.0.0-alpha.1-study' } elseif ($Lab) { 'couch-2.0.0-alpha.1-lab' } else { 'couch-2.0.0-alpha.1-dev' }
 }
 $Version = $Version.Trim() -replace '^v', ''
 if ($Version -notmatch '^[0-9A-Za-z.+-]+$') { throw "bad version '$Version'" }  # it goes into a C string literal
@@ -87,12 +87,10 @@ $defines = ''
 if ($Study) { $defines = '/DCOUCH_GROWTH_STUDY' }
 $units = @(Get-Content -LiteralPath (Join-Path $root 'local-sources.txt'))
 if ($Lab) {
-    if (!(Test-Path (Join-Path $root 'lab-sources.txt'))) {
-        throw 'Diagnostic tools are not in the public package. Omit -Lab to build couch co-op.'
-    }
-    $defines = '/DCOUCH_INPUT_TEST' 
-    $units += Get-Content (Join-Path $root 'lab-sources.txt')
+    # Diagnostic startup with simulated controllers and no debug server.
+    $defines = '/DCOUCH_INPUT_TEST /DCOUCH_LOG_ONLY'
 }
+$defines += ' /DCOUCH_FOUR'
 $sources = @($units | ForEach-Object { "$root\src\$_" })
 $sources += @(
     "$mh\src\hook.c", "$mh\src\buffer.c", "$mh\src\trampoline.c", "$mh\src\hde\hde32.c"

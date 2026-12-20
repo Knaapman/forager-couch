@@ -37,13 +37,26 @@ yyc::EventFn collect = nullptr;
 yyc::ScriptFn gainXp = nullptr;
 
 void __cdecl CollectHook(yyc::CInstance* drop, yyc::CInstance* other) {
-    if(balance::meter.running) ++balance::meter.sample.pickups;
+#ifdef COUCH_FOUR
+    // Automatic collision events can arrive outside a guest's input step.
+    // Use the actual collector for inventory credit as well as measurement.
+    int seat=party::Seat();
+    if(other && party::Extended()) {
+        for(int i=2;i<=4;++i) {
+            if(party::Joined(i) && puppet::Instance(net::PeerId(i-1))==other){seat=i;break;}
+        }
+    }
+    party::Scope collector(seat);
+#endif
     if (auto* owner = couch_items::SharedCollector(other)) {
+        balance::meter.Pickup(party::Seat());
         const auto acting = puppet::PauseActing();
         couch_items::Pickup(drop, owner, collect);
         puppet::ResumeActing(acting);
         return;
     }
+    if(balance::meter.running)
+        balance::meter.Pickup(other && balance::hostId>0 && yyc::FindInstance(balance::hostId)==other?1:0);
     collect(drop, other);
 }
 

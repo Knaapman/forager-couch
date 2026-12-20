@@ -451,7 +451,7 @@ static void run(const fs::path& root) {
             put(file,bad);notices=0;
             home::SaveSettings();
             const auto loaded=home::LoadConfig();
-            CHECK(notices==1 && readBytes(file)==bad && loaded.combat==coop::balance::presets[0] && loaded.measure==0);
+            CHECK(notices==1 && readBytes(file)==bad && loaded.combat==coop::balance::presets[0] && loaded.measure==home::Settings{}.measure);
         }
         CHECK(fs::remove(file));
         notices=0;
@@ -808,6 +808,9 @@ static void run(const fs::path& root) {
     verify(down);
     home::EndSession();
     std::cout << "PASS reject stale world or external P2 edits, retry matched pair and reload first snapshot\n";
+#ifdef COUCH_FOUR
+#include "party.inc"
+#endif
 }
 int main() try {
     const auto temp = fs::canonical(fs::temp_directory_path());

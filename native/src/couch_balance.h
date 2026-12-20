@@ -34,8 +34,8 @@ struct Fight {
     struct Target {
         int id=0, kind=0;
         const void* instance=nullptr;
-        uint64_t by[2]{};
-        double dealt[2]{};
+        uint64_t by[4]{};
+        double dealt[4]{};
     };
     Target targets[128]{};
     uint64_t now=0;
@@ -51,13 +51,21 @@ struct Fight {
         ++now;
     }
     void Clear() { *this={}; }
+    static int Partner(const Target& t,int seat) {
+        // Only the most recent unspent contribution can affect the next
+        // hit. A solo combo never consumes its own damage as a team hit.
+        int partner=-1;
+        for(int i=0;i<4;++i) if(i!=seat-1 && t.dealt[i]>0 &&
+            (partner<0 || t.by[i]>t.by[partner])) partner=i;
+        return partner;
+    }
     int Extra(int seat,int id,int object,const void* instance) const {
-        if(!enabled || !instance || id<=0 || object<=0 || (seat!=1 && seat!=2)) return 0;
+        if(!enabled || !instance || id<=0 || object<=0 || (seat<1 || seat>4)) return 0;
         const auto& t=targets[id%128];
         if(rules.together) {
             if(t.id!=id || t.kind!=object || t.instance!=instance) return 0;
-            const auto stamp=t.by[2-seat];
-            if(!stamp || now-stamp>180 || t.dealt[2-seat]<=0) return 0;
+            const auto other=Partner(t,seat);
+            if(other<0 || !t.by[other] || now-t.by[other]>180) return 0;
         }
         return Boss(object)?rules.boss:rules.normal;
     }
@@ -69,18 +77,19 @@ struct Fight {
         const double ratio=extra/100.;
         const double scaled=base/(1.+ratio);
         if(!rules.together) return scaled;
-        const double floor=base-targets[id%128].dealt[2-seat]*ratio;
+        const auto& t=targets[id%128];
+        const double floor=base-t.dealt[Partner(t,seat)]*ratio;
         return floor>scaled?floor:scaled;
     }
     void Hit(int seat,int id,int object,const void* instance,double before,double after) {
-        if(!enabled || !rules.together || !instance || id<=0 || object<=0 || (seat!=1 && seat!=2) ||
+        if(!enabled || !rules.together || !instance || id<=0 || object<=0 || (seat<1 || seat>4) ||
            !std::isfinite(before) || !std::isfinite(after) || !(before>after)) return;
         auto& t=targets[id%128];
         const bool same=t.id==id && t.kind==object && t.instance==instance;
         if(after<=0) { if(same) t={}; return; }
         if(!(Boss(object)?rules.boss:rules.normal)) return;
         if(!same) t={id,object,instance};
-        t.dealt[2-seat]=0;
+        if(auto partner=Partner(t,seat);partner>=0) t.dealt[partner]=0;
         t.dealt[seat-1]=before-after;
         t.by[seat-1]=now;
     }

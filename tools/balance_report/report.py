@@ -19,7 +19,20 @@ RODS = ("rodAwards", "rodXp")
 REMAINDER = ("otherBase", "otherAward")
 OPTIONAL = ("p1Hits", "p1Damage", "pickups", "p1Scaled", "p2Scaled",
             "p1BossHits", "p2BossHits", "p1BossDamage", "p2BossDamage") + RODS
-FRACTIONAL = {"xpBase", "xpAward", "damage", "p1Damage", "p1BossDamage", "p2BossDamage", "rodXp"}
+SEAT_COUNTERS = ("hits", "damage", "scaled", "bossHits", "bossDamage", "meals", "pickups", "falls", "revives")
+
+
+def column(seat, metric):
+    if seat == 2 and metric in ("hits", "damage"):
+        return metric  # Preserve the original two-player names.
+    return f"p{seat}{metric[0].upper()}{metric[1:]}"
+
+
+SEAT_COLUMNS = tuple(column(seat, key) for seat in range(1, 5) for key in SEAT_COUNTERS)
+PARTY_ONLY = tuple(key for key in SEAT_COLUMNS if key not in COUNTERS + OPTIONAL)
+FRACTIONAL = {"xpBase", "xpAward", "damage", "rodXp"} | {
+    key for key in SEAT_COLUMNS if key.endswith("Damage")
+}
 STAMP = re.compile(r"^\[t=\d+(?:\.\d+)?s\]\s+")
 HIT = re.compile(
     r"P2 hit id=(\d{1,10}) tool=-?\d+ hp=(\d{1,12}(?:\.\d+)?) -> "
@@ -34,6 +47,44 @@ EVENTS = {
     "P2 revived by bottled fairy": "fairySaves",
     "P1 rescue failed": "p1RescueFailures",
 }
+
+
+def participants(mask):
+    return [seat for seat in range(1, 5) if mask & (1 << (seat - 1))]
+
+
+def validate_party(row, data):
+    if "roster" not in data:
+        if any(key in data for key in PARTY_ONLY):
+            raise ValueError("missing roster")
+        return
+    if not re.fullmatch(r"[1-9][0-9]?", data["roster"]):
+        raise ValueError("bad roster")
+    mask = int(data["roster"])
+    if mask > 15 or not mask & 1 or (row["mode"] == "solo") != (mask == 1):
+        raise ValueError("inconsistent roster")
+    seats = participants(mask)
+    row["roster"] = mask
+    row["players"] = len(seats)
+    if not all(key in row for key in OPTIONAL):
+        raise ValueError("missing party counter")
+    for seat in range(1, 5):
+        if seat not in seats:
+            if any(row.get(column(seat, metric), 0) for metric in SEAT_COUNTERS):
+                raise ValueError("inactive participant")
+            continue
+        if not all(column(seat, key) in row for key in SEAT_COUNTERS):
+            raise ValueError("partial participant")
+        stats = {key: row[column(seat, key)] for key in SEAT_COUNTERS}
+        if (max(stats["scaled"], stats["bossHits"]) > stats["hits"] or
+                stats["bossDamage"] > stats["damage"] or
+                (stats["bossDamage"] and not stats["bossHits"])):
+            raise ValueError("invalid combat subtotal")
+    for key in ("meals", "falls", "revives", "pickups"):
+        known = sum(row[column(seat, key)] for seat in seats)
+        # Native pickups without an identifiable collector stay unassigned.
+        if known > row[key] or (key != "pickups" and known != row[key]):
+            raise ValueError("inconsistent party subtotal")
 
 
 def parse_window(message):
@@ -52,13 +103,14 @@ def parse_window(message):
             if not re.fullmatch(r"[a-zA-Z0-9._-]{1,32}", data[key]):
                 raise ValueError("bad setting")
             row[key] = data[key]
-    for key in COUNTERS + OPTIONAL:
-        if key not in data and key in OPTIONAL:
+    for key in COUNTERS + OPTIONAL + PARTY_ONLY:
+        if key not in data and key not in COUNTERS:
             continue
         pattern = r"\d{1,16}(?:\.\d{1,10})?" if key in FRACTIONAL else r"\d{1,16}"
         if not re.fullmatch(pattern, data.get(key, "")):
             raise ValueError("bad counter")
         row[key] = float(data[key]) if key in FRACTIONAL else int(data[key])
+    validate_party(row, data)
     if any(key in row for key in RODS):
         if not all(key in row for key in RODS):
             raise ValueError("incomplete mining counters")
@@ -77,8 +129,8 @@ def summarize(windows):
     # tail must not count as much as a full minute when computing rates.
     groups = {}
     for sample in windows:
-        label = {k: sample[k] for k in ("mode", "pace", "preset") if k in sample}
-        keys = tuple(k for k in COUNTERS + OPTIONAL + REMAINDER if k in sample)
+        label = {k: sample[k] for k in ("mode", "pace", "preset", "roster", "players") if k in sample}
+        keys = tuple(k for k in COUNTERS + OPTIONAL + PARTY_ONLY + REMAINDER if k in sample)
         group = groups.setdefault((tuple(label.items()), keys),
                                   {**label, "windows": 0, "total": Counter()})
         group["windows"] += 1
@@ -94,6 +146,15 @@ def summarize(windows):
             for k, v in amounts.items() if k != "steps"
         } if steps else None
         group["total"] = {k: round(v, 6) for k, v in amounts.items()}
+        if "roster" in group:
+            group["participants"] = {
+                f"P{seat}": {
+                    label: {metric: group[label][column(seat, metric)] for metric in SEAT_COUNTERS}
+                    if group[label] is not None else None
+                    for label in ("total", "perActiveMinute")
+                }
+                for seat in participants(group["roster"])
+            }
     return list(groups.values())
 
 
@@ -123,7 +184,7 @@ def analyze(lines):
         if not body.startswith("couch: "):
             continue
         msg = body[7:]
-        if re.fullmatch(r"build couch-[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(?:-dev|-study|-lab)?", msg):
+        if re.fullmatch(r"build couch-[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(?:-alpha\.[0-9]{1,4})?(?:-dev|-study|-lab)?", msg):
             build = msg[6:]
         if msg == "growth sample capped":
             caps += 1
@@ -201,7 +262,7 @@ def display(index, report, raw):
         print("  Invalid stats rows skipped at lines", *report["invalidWindowLines"])
     for group in report["groups"]:
         print(" ", table({k: v for k, v in group.items()
-                          if k not in ("total", "perActiveMinute", "rodSharePercent")}))
+                          if k not in ("total", "perActiveMinute", "rodSharePercent", "participants")}))
         if "rodSharePercent" in group:
             share = group["rodSharePercent"]
             if share is None:
@@ -209,9 +270,17 @@ def display(index, report, raw):
             else:
                 print(f"    Matched mining rods supplied {share:g}% of awarded XP.")
             print("    Other XP includes unmatched rods and all other sources.")
-        print("    totals     ", table(group["total"]))
-        rates = group["perActiveMinute"]
-        print("    per minute ", table(rates) if rates else "unavailable (zero active steps)")
+        def show(summary, indent, hidden=()):
+            totals = {k: v for k, v in summary["total"].items() if k not in hidden}
+            rates = summary["perActiveMinute"]
+            print(indent + "totals     ", table(totals))
+            print(indent + "per minute ", table({k: v for k, v in rates.items() if k not in hidden})
+                  if rates else "unavailable (zero active steps)")
+
+        members = group.get("participants", {})
+        show(group, "    ", SEAT_COLUMNS if members else ())
+        for name, summary in members.items():
+            show(summary, f"    {name} ")
     if raw:
         for sample in report["samples"]:
             print("  sample", table(sample))
@@ -259,7 +328,9 @@ def main(argv=None):
         for index, result in enumerate(reports, 1):
             display(index, result, args.samples)
         print("Per minute uses 3,600 active steps. XP is before bonuses.")
-        print("Direct melee vs enemies only: hits/damage for P2 and p1Hits/p1Damage for P1. meals are P2 only.")
+        print("Combat counts direct melee against enemies. Party rows show each active seat separately.")
+        print("Revives count helpers. Meals cover private controls. Unattributed pickups stay in the team total.")
+        print("Legacy rows use hits/damage and meals for P2, p1Hits/p1Damage for P1.")
         print("Raw events and stats overlap. Boss loss sums logged hit changes only. No kill or DPS estimates.")
 
 

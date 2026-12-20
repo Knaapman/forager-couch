@@ -1,8 +1,10 @@
+#include "party_seats.h"
 #include "couch_stations.h"
 // Vault and market inventory Step handlers own both sides of their transfers.
 // Read the live stock here. A full transaction goes through the original UI,
 // never a sequence of synthetic RemoveItem, GainItem or currency writes.
 #include "couch_trade.h"
+#include "couch_filter.h"
 #include "couch.h"
 #include "puppet.h"
 #include "couch_home.h"
@@ -54,10 +56,25 @@ struct Panel : Target {
     std::array<Row,kRows> stock{};
     int quantity=1;
     Search search;
+    catalogue::Tabs tabs;
+    bool Filter(){
+        return tabs.Filter(rows,selected,[&](int i) {
+            if(tabs.mode==catalogue::Tabs::All) return true;
+            const auto& item=stock[i];
+            if(item.item==kEmpty || item.count<1) return false;
+            const bool market=kind==Kind::Market;
+            if(market?(coins<0 || item.price<=0):item.pack<0) return false;
+            const bool yes=market?coins>=item.price:item.pack>0;
+            return yes==(tabs.mode==catalogue::Tabs::Ready);
+        });
+    }
 };
 Panel panels[2];
-struct Mark { Target target; int row=0,item=kEmpty; };
+struct Mark { Target target; int row=0,item=kEmpty; catalogue::Tabs tabs; };
 Mark marks[2];
+#ifdef COUCH_FOUR
+party::GuestBank couch_tradepanelsSeats(panels[1],marks[1]);
+#endif
 
 int Id(double v) {
     return v>0 && v<=(std::numeric_limits<int>::max)() && std::floor(v)==v ? int(v) : 0;
@@ -190,7 +207,7 @@ void Refresh(CInstance* first,Panel& ui) {
     ui.stock={};
     ui.coins=ui.kind==Kind::Market ? Read(ui.host,kWallet) : -1;
     // Never display a stale snapshot after a failed validation.
-    if(!Load(first,ui)) { ui.stock={};ui.quantity=1;return; }
+    if(!Load(first,ui)) { ui.stock={};ui.quantity=1;ui.Filter();return; }
     const int n=ui.rows;
     ui.selected=(std::min)(ui.selected,n-1);
     // Keep the inspected item in focus when another player sorts or moves
@@ -207,6 +224,7 @@ void Refresh(CInstance* first,Panel& ui) {
         row.label=couch_items::Label(first,row.item);
         if(known) row.pack=bag[row.item];
     }
+    if(ui.Filter()) ui.quantity=1;
 }
 std::string Amount(double n) { return Count(n)?std::to_string(static_cast<long long>(n)):"-"; }
 std::string Estimate(const Row& row,int qty,double coins,bool nl) {
@@ -234,6 +252,7 @@ void Reset() {
 bool Inspect(CInstance* first,CInstance* target,int owner) {
     if((owner!=1 && owner!=2) || !first || !target) return false;
     Panel ui;
+    ui.tabs.tilted=true; // release the aim stick before filtering
     ui.host=Instance(first);
     ui.kind=Identify(target);
     if(!Host(first,ui.host) || ui.kind==Kind::None) return false;
@@ -242,7 +261,7 @@ bool Inspect(CInstance* first,CInstance* target,int owner) {
     ui.x=GetBuiltinReal(target,va::YYVar_x);
     ui.y=GetBuiltinReal(target,va::YYVar_y);
     if(!ui.id || FindInstance(ui.id)!=target || !std::isfinite(ui.x) || !std::isfinite(ui.y) ||
-       !Near(owner==1?first:puppet::Instance(couch::kPeer),ui)) return false;
+       !Near(owner==1?first:puppet::Instance(couch::GuestPeer()),ui)) return false;
     Refresh(first,ui);
     panels[owner-1]=ui;
     return true;
@@ -251,7 +270,7 @@ bool Inspect(CInstance* first,CInstance* target,int owner) {
 int Bookmark(int owner) {
     if(!Active(owner)) return -1;
     const auto& ui=panels[owner-1];
-    marks[owner-1]={ui,ui.selected,ui.stock[ui.selected].item};
+    marks[owner-1]={ui,ui.selected,ui.stock[ui.selected].item,ui.tabs};
     return ui.id;
 }
 
@@ -263,10 +282,12 @@ bool Resume(CInstance* first,CInstance* actor,int owner,int id) {
     if(mark.target.id!=id || !Host(first,mark.target.host) || !Same(target,mark.target) ||
        !Near(actor,mark.target) || Identify(target)!=mark.target.kind || !Inspect(first,target,owner)) return false;
     auto& ui=panels[owner-1];
+    ui.tabs=mark.tabs;ui.tabs.tilted=true;
     if(mark.row<ui.rows && ui.stock[mark.row].item==mark.item) ui.selected=mark.row;
     else if(mark.item!=kEmpty) for(int i=0;i<ui.rows;++i) {
         if(ui.stock[i].item==mark.item) {ui.selected=i;break;}
     }
+    ui.Filter();
     return true;
 }
 
@@ -282,7 +303,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     constexpr unsigned b=XINPUT_GAMEPAD_B,x=XINPUT_GAMEPAD_X;
     if(ui.search.item!=kEmpty) {
         if((pad.pressed&b) || pad.pressed==x) {
-            ui.search={};
+            ui.search={};ui.tabs.tilted=true;
             Refresh(first,ui);
             return false;
         }
@@ -294,6 +315,14 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         return false; // no native menu while inspecting remote vaults
     }
     if(pad.pressed&b) {Close(owner);return false;}
+    const int prior=ui.tabs.Empty()?kEmpty:ui.stock[ui.selected].item;
+    if(ui.tabs.Flick(pad.rx,prior)){
+        Refresh(first,ui);
+        ui.tabs.Restore(ui.stock,ui.selected,[](const Row& row){return row.item;});
+        ui.Filter();
+        ui.quantity=1;
+        return false;
+    }
     // PanelButtons emits this edge only after a fresh, uninterrupted Y hold.
     // The full menu re-reads current funds, stock and capacity itself.
     if(pad.pressed==XINPUT_GAMEPAD_Y && pad.down==XINPUT_GAMEPAD_Y) {
@@ -308,11 +337,11 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     if(!delta && axis!=ui.axis) delta=axis;
     ui.axis=axis;
     const int adjust=int(pad.pressed==XINPUT_GAMEPAD_DPAD_RIGHT)-int(pad.pressed==XINPUT_GAMEPAD_DPAD_LEFT);
-    const int prior=ui.rows?ui.stock[ui.selected].item:kEmpty;
     if(++ui.tick>=15 || delta || adjust || pad.pressed==x || pad.pressed==XINPUT_GAMEPAD_A) Refresh(first,ui);
-    if(!ui.rows) return false;
+    if(ui.tabs.Empty()) return false;
     if(delta) {
-        ui.selected=(ui.selected+ui.rows+delta)%ui.rows;
+        ui.tabs.position=(ui.tabs.position+ui.tabs.Size()+delta)%ui.tabs.Size();
+        ui.selected=ui.tabs.rows[ui.tabs.position];
         ui.quantity=1;
         return false;
     }
@@ -338,15 +367,19 @@ void Draw(CInstance* world,bool bottom,int owner) {
     const double w=gui::GuiWidth(),h=gui::GuiHeight();
     const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
     const double x=owner==1 ? (bottom && w>1.55*h ? .109*w : 24*s) : w-456*s;
+    const int visible=ui.tabs.Size();
+    const int pitch=visible<=6?31:23;
+    const int compact=ui.search.item!=kEmpty?0:!visible?118:(std::max)(0,200-visible*pitch);
     const double y=h*(bottom ? (owner==1 ? .25 : .75) : .5)-207*s;
-    const int accent=home::Color(owner==1?config.color1:config.color2);
+    const int accent=home::Color(party::ColorIndex(party::Owner(owner),config.color1,config.color2));
     const int gold=gui::Rgb(255,230,151),white=gui::kWhite;
     auto text=[&](double dx,double dy,const std::string& str,double scale,int colour,double width,bool right=false) {
+        if(dy>=318) dy-=compact;
         const double fit=(std::min)(scale,width/(18.*(std::max)(size_t(1),str.size())));
         gui::Text(x+dx*s,y+dy*s,str,fit*s,colour,right?gui::kAlignRight:gui::kAlignLeft);
     };
-    gui::PersonalPanel({x,y,x+432*s,y+414*s},s);
-    const auto title=std::string(owner==1?"p1 ":"p2 ")+(market?(nl?"markt":"market"):(nl?"kluis":"vault"));
+    gui::PersonalPanel({x,y,x+432*s,y+(414-compact)*s},s);
+    const auto title=("p"+std::to_string(party::Owner(owner))+" ")+(market?(nl?"markt":"market"):(nl?"kluis":"vault"));
     text(18,30,title,1.03,accent,182);
     if(market) text(414,30,(nl?"munten ":"coins ")+Amount(ui.coins),.83,gold,205,true);
     if(ui.search.item!=kEmpty) {
@@ -374,13 +407,15 @@ void Draw(CInstance* world,bool bottom,int owner) {
         text(18,384,nl?"b terug naar kluis":"b back to nearby vault",.74,white,395);
         return;
     }
-    if(ui.rows) {
-        text(20,59,nl?"voorwerp":"item",.67,gold,201);
-        text(296,59,nl?"aantal":"qty",.67,gold,68,true);
-        text(412,59,market?(nl?"prijs":"each"):(nl?"tas":"pack"),.67,gold,107,true);
-        const int pitch=ui.rows==6?38:26;
-        for(int i=0;i<ui.rows;++i) {
-            const double cy=ui.rows==6?92.+pitch*i:85.+pitch*i;
+    ui.tabs.Draw(x,y,s,accent,nl,market?(nl?"koop":"can buy"):(nl?"in tas":"in pack"),
+        market?(nl?"tekort":"short"):(nl?"mist":"absent"));
+    if(visible) {
+        text(20,89,nl?"voorwerp":"item",.67,gold,201);
+        text(296,89,nl?"aantal":"qty",.67,gold,68,true);
+        text(412,89,market?(nl?"prijs":"each"):(nl?"tas":"pack"),.67,gold,107,true);
+        for(int row=0;row<visible;++row) {
+            const int i=ui.tabs.rows[row];
+            const double cy=112.+pitch*row;
             const auto& r=ui.stock[i];
             if(i==ui.selected) gui::Fill({x+12*s,y+(cy-12)*s,x+420*s,y+(cy+12)*s},accent,.23);
             if(r.item==kEmpty) {
@@ -398,16 +433,27 @@ void Draw(CInstance* world,bool bottom,int owner) {
             text(414,318,(nl?"teamtas ":"team pack ")+Amount(selected.pack),.72,white,154,true);
             if(market) text(18,340,Estimate(selected,ui.quantity,ui.coins,nl),.69,gold,395);
         }
-    } else text(18,180,nl?"voorraad onbekend":"stock unavailable",.89,white,395);
-    if(!ui.rows || ui.stock[ui.selected].item==kEmpty)
+    } else {
+        const bool unknown=!ui.rows || (market && !Count(ui.coins)) ||
+            std::any_of(ui.stock.begin(),ui.stock.end(),[&](const Row& row){
+                return row.item!=kEmpty && (market?row.price<=0:row.pack<0);
+            });
+        text(18,135,unknown?(nl?"voorraad onbekend":"stock unavailable"):
+             (nl?"geen resultaten":"no matches   rs to switch"),.80,white,395);
+    }
+    if(!visible || ui.stock[ui.selected].item==kEmpty)
         text(18,352,nl?"omhoog/omlaag   a vernieuw   b terug":"up/down   a refresh   b back",.72,white,395);
     else if(market) {
         const auto hint=std::string(nl?"l/r aantal   x ":"l/r qty   x ")+(ui.quantity>1?"1":"max")+
                         (nl?"   a vernieuw   b terug":"   a refresh   b back");
         text(18,362,hint,.68,white,395);
     } else text(18,352,nl?"x zoek   a vernieuw   b terug":"x locate   a refresh   b back",.72,white,395);
-    const auto full=market?(nl?"houd y   handel pauzeert beiden":"hold y   trade menu pauses both"):
-                           (nl?"houd y   verplaatsen pauzeert":"hold y   transfers pause both");
+    if(party::Owner(owner)>2){
+        text(18,384,market?"p1 can open trade":"p1 can transfer",.72,gold,395);
+        return;
+    }
+    const auto full=market?(nl?"houd y   handel pauzeert beiden":"hold y   trade pauses all"):
+                           (nl?"houd y   verplaatsen pauzeert":"hold y   transfers pause all");
     text(18,384,full,.72,gold,395);
 }
 }

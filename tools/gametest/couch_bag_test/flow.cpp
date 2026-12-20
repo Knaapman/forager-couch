@@ -114,7 +114,7 @@ int main(){
     Frame();Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
     CHECK(gui::Has("l3   tools   a equip") && gui::Has("p2 backpack",true));
     Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
-    CHECK(gui::Has("r3   pin for both players") && gui::Has("hold a 1s   buy land"));
+    CHECK(gui::Has("r3   pin for the team") && gui::Has("hold a 1s   buy land"));
     Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
     CHECK(gui::Has("x   max or one   a craft") && gui::Has("up down   recipe") &&
           gui::Has("lb rb   page") && gui::Has("in book   lb rb recipes"));
@@ -631,7 +631,7 @@ int main(){
     key(Right);CHECK(home::Config().combat.normal==25 && gui::Has("challenging",true));
     key(Down);key(Right);CHECK(gui::Has("custom",true) && home::Config().combat.normal==0);
     key(Down);key(Right);CHECK(gui::Has("67%",true) && home::Config().combat.boss==50);
-    key(Down);key(Right);CHECK(gui::Has("both alive",true));
+    key(Down);key(Right);CHECK(gui::Has("two alive",true));
     key(Down);key(Right);CHECK(gui::Has("18 sec",true));
     key(Down);key(Right);CHECK(home::Config().measure==1);
     CHECK(home::Config().xpPace==2 && home::Config().progression==1 && home::Config().view==0);

@@ -1,4 +1,5 @@
 local.cpp
+intro.cpp
 couch_combat.cpp
 local_events.cpp
 dllmain.cpp

@@ -1,3 +1,7 @@
+#include "party_seats.h"
+#ifdef COUCH_FOUR
+#include "party_rules.h"
+#endif
 #include "couch_stations.h"
 #include "couch_items.h"
 #include "couch_hold.h"
@@ -20,6 +24,13 @@
 namespace coop::couch_items {
 namespace {
 using namespace yyc;
+bool InEncounter() {
+#ifdef COUCH_FOUR
+    return party::Fighting();
+#else
+    return false;
+#endif
+}
 constexpr int kDrops = 281;              // parResource
 constexpr int kGear = 0x535;            // character.cpp: gearCurrent
 constexpr uint32_t kMenu = 0x00835040; // IsMenuOpen()
@@ -52,7 +63,7 @@ struct Offer {
     int id=-1,object=-1,item=-1,amount=0,room=-1,bundle=-1;
     double x=0,y=0;
     ULONGLONG end=0,shownAt=0;
-    unsigned epoch=0,shownFrame=0;
+    unsigned epoch=0,shownFrame=0,roster=party::revision;
     int primarySlot=-1,guestSlot=-1;
     bool shown=false;
     std::string text;
@@ -73,14 +84,17 @@ struct Offer {
 };
 Offer pendingUse;
 void ExpireOffer() {
-    if(pendingUse.id>0 && (pendingUse.epoch!=couch_input::FocusEpoch() ||
+    if(pendingUse.id>0 && (pendingUse.roster!=party::revision || pendingUse.epoch!=couch_input::FocusEpoch() ||
        GetTickCount64()>=pendingUse.end)) pendingUse={};
 }
 int dialogueWait=0;
-unsigned dialogueEpoch=0;
+unsigned dialogueEpoch=0,dialogueRoster=0;
+int dialogueSeat=2;
 void AwaitDialogue() {
     dialogueWait=8;
     dialogueEpoch=couch_input::FocusEpoch();
+    dialogueSeat=party::Seat();
+    dialogueRoster=party::revision;
 }
 double harvestX = 0, harvestY = 0;
 int harvestWindow = 0;
@@ -170,11 +184,21 @@ int CursorObject(CInstance* p) {
 }
 bool Placing(CInstance* p) {
     const int cursor=CursorObject(p);
+#ifdef COUCH_FOUR
+    const int own=couch_place::Count();
+#else
     const int own=int(couch_place::Active(1))+int(couch_place::Active(2));
+#endif
     if(cursor>=0 && own) return CallReal(p,"instance_number",{double(cursor)})>own;
     return cursor >= 0 && CallReal(p,"instance_exists",{double(cursor)}) != 0;
 }
 const char* hintText = "";
+#ifdef COUCH_FOUR
+unsigned rosterSeen=0;
+party::GuestBank couch_itemsframesSeats(frames,hint,guestTap,focusId,focusFrame,focusRoom,focusObject,
+    focusX,focusY,focusReach,sampled,lastCue,focusText,interactionDelay,focusKind,pendingUse,
+    harvestX,harvestY,harvestWindow,hintText,interrupted,hadGuestPanel,rosterSeen);
+#endif
 
 int Id(CInstance* p) { return static_cast<int>(GetBuiltinReal(p, va::YYVar_id)); }
 
@@ -420,7 +444,7 @@ int GalaxyRoute(CInstance* target,int object) {
 bool TravelReady(CInstance* first) {
     // Let P1's simultaneous A and active panels take priority. Never start
     // a second trip while objTransition or objZoneLoader is already active.
-    return couch_input::Primary().connected && !BagOpen(1) && !couch::P1Down() && home::Data().hp>0 && !dialogueWait &&
+    return !InEncounter() && !transitionDelay && couch_input::Primary().connected && !BagOpen(1) && !couch::P1Down() && home::Data().hp>0 && !dialogueWait &&
         !(couch_input::Primary().down & XINPUT_GAMEPAD_A) &&
         CallReal(first,"instance_exists",{287.})==0 &&
         CallReal(first,"instance_exists",{324.})==0;
@@ -454,6 +478,10 @@ bool WithinInteractionGap(CInstance* actor,CInstance* target) {
 bool Animal(int kind) {
     return kind==kChicken || kind==kSheep || kind==kDeer || kind==kPet;
 }
+// The only native User 1 actions known to pay out immediately without
+// opening a screen. Recheck a collection's reach, wall and contents below.
+bool Collection(int kind) {return kind==112 || kind==125;}
+bool QuickAction(int kind) {return Animal(kind) || Collection(kind);}
 bool AnimalReady(CInstance* target,int kind) {
     if(!Animal(kind) || !ReadFlag(target,0x8CA)) return false;
     if(kind==kPet) return true;
@@ -571,6 +599,7 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
     const bool outside=room==kRoomGame;
     const bool inside=couch::IsInterior(room);
     if(!couch::IsPartyRoom(room)) return nullptr;
+    const bool combat=InEncounter();
     sampled=SampleFocus(actor,pad);
     focusFrame=frames;
     focusRoom=room;
@@ -586,6 +615,7 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
     for(int parent : {obj::parStructure,47,150,151,152,164,180,181,182,190,191,193,200,205,207,
                       kBookcase,kWardrobe,kBundle,165,171,185,192,197,198,203,kExit,kBossKey,kIceChest,
                       kTower,kGalaxyExit,kBeet,kChicken,kSheep,kDeer,kPet}) {
+        if(combat && parent!=obj::parStructure && !Animal(parent)) continue;
         if((Animal(parent) || parent==kBeet) && !outside) continue;
         if(parent==kBossKey && (room<14 || room>17 || interactionDelay)) continue;
         if(parent==kIceChest && room!=16) continue;
@@ -624,7 +654,7 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         if(!candidate) continue;
         const int id=Id(candidate);
         const int object=int(GetBuiltinReal(candidate,va::YYVar_object_index));
-        if(id<=0 || object<0) continue;
+        if(id<=0 || object<0 || (combat && !QuickAction(object))) continue;
         const double tx=GetBuiltinReal(candidate,va::YYVar_x);
         double ty=GetBuiltinReal(candidate,va::YYVar_y);
         if(door) {
@@ -743,7 +773,7 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         best=candidate;
         score=distance;
     }
-    if(!best && outside) {
+    if(!best && outside && !combat) {
         if(auto* station=QuickStation(actor,pad,false)) {
             label=Station(station);
             if(!label.empty()) {best=station;kind=Interaction::Station;}
@@ -773,8 +803,23 @@ struct Trip {
     int owner=0,held=0;
     ConfirmHold clock;
     bool opening=false;
+    int service=2;
+    unsigned roster=party::revision;
 };
+// Native travel, shrines and slots all operate on one world. Exactly one
+// controller may own a hold across all guest dispatches. For a P1 request
+// use the first present guest's step counter for draw receipts, even if P2
+// left. No bank swaps during a hold, no state references across dispatches.
 Trip trip;
+int FirstGuest() {
+    return party::Joined(2)?2:party::Joined(3)?3:party::Joined(4)?4:2;
+}
+bool ServingTrip() {
+    return trip.owner && trip.service==party::Seat() && trip.roster==party::revision;
+}
+void CheckRoster() {
+    if(trip.owner && trip.roster!=party::revision) trip={};
+}
 struct HostRequest {
     Offer offer;
     unsigned frame=0;
@@ -783,7 +828,12 @@ struct HostRequest {
 HostRequest deferred;
 
 bool Route(CInstance* first,CInstance* actor,CInstance* target,int owner,Offer& out) {
-    if(!first || !actor || !target || IsDeactivated(target) || home::Data().hp<=0 ||
+    if(!first || !actor || !target || IsDeactivated(target) ||
+#ifdef COUCH_FOUR
+       (party::Extended()?party::Fallen()!=0:home::Data().hp<=0) ||
+#else
+       home::Data().hp<=0 ||
+#endif
        couch::P1Down() || BagOpen(owner) || home::SettingsOpen() ||
        couch_input::SharedMenu() || dialogueWait || NativeUI(first) ||
        CallReal(first,"instance_exists",{287.})!=0 ||
@@ -794,12 +844,12 @@ bool Route(CInstance* first,CInstance* actor,CInstance* target,int owner,Offer& 
     out.owner=owner;
     if(HeldStation(out.object)) {
         if(CheckAction(first,actor,target,out)) return false;
-        out.text=std::string(owner==1?"p1  ":"p2  ")+"hold a   "+
+        out.text="p"+std::to_string(party::Owner(owner))+"  "+"hold a   "+
             (out.object==kShrine?"shrine":"slots   "+std::to_string(out.amount)+" coins");
         return true;
     }
     out.kind=Interaction::Door;
-    if(BagOpen(3-owner)) return false;
+    if(transitionDelay || BagOpen(3-owner)) return false;
     const auto* name=DoorName(out.room,out.object);
     if(!name || out.id<=0 || FindInstance(out.id)!=target ||
        out.room!=int(GetBuiltinReal(actor,va::YYVar_room))) return false;
@@ -822,7 +872,7 @@ bool Route(CInstance* first,CInstance* actor,CInstance* target,int owner,Offer& 
         if(out.bundle<0) return false;
     }
     out.epoch=couch_input::FocusEpoch();
-    out.text=std::string(owner==1?"p1  ":"p2  ")+"hold a   "+name;
+    out.text="p"+std::to_string(party::Owner(owner))+"  "+"hold a   "+name;
     return true;
 }
 void StartTrip(CInstance* first,CInstance* actor,CInstance* target,int owner,int guestSlot=-1) {
@@ -833,6 +883,7 @@ void StartTrip(CInstance* first,CInstance* actor,CInstance* target,int owner,int
         request.primarySlot=couch_input::Primary().slot;
         request.guestSlot=guestSlot;
         trip={request,owner};
+        trip.service=owner==1?FirstGuest():party::Seat();
         trip.held=trip.clock.Step(0);
     }
     else if(HeldStation(request.object)) home::Notify("action unavailable",owner);
@@ -877,7 +928,7 @@ bool ContinueTrip(CInstance* first,CInstance* second,const couch_input::Pad& gue
     trip.held=trip.clock.Step(trip.held);
     if(!trip.held) {trip={};return false;}
     if(trip.held<60) return false;
-    Log("couch: P%d confirmed native action %d at %d",owner,now.object,now.id);
+    Log("couch: P%d confirmed native action %d at %d",party::Owner(owner),now.object,now.id);
     trip={};pendingUse={};interrupted={};
     focusId=kNoOne;focusText.clear();
     const bool travel=now.kind==Interaction::Door;
@@ -988,11 +1039,16 @@ bool ConfirmEvent(CInstance* first,CInstance* target,int guestSlot) {
 }
 
 void GuestAction(CInstance* target,CInstance* second) {
-    puppet::BeginActing(couch::kPeer);
+    puppet::BeginActing(couch::GuestPeer());
     __try { PerformEvent(target,second,kEvOther,kEvUser0+1); }
     __finally { puppet::EndActing(); }
 }
 void HandOff(bool on, bool temporary = false, bool openBag = false) {
+    if(on && InEncounter()) return;
+    if(party::Seat()>2){
+        if(on) {dialogueWait=0;home::Notify("p1 controls shared menus",2);}
+        return;
+    }
     if(on && temporary && hostId>0) Remember(1,FindInstance(hostId));
     if(on && !temporary) interrupted={};
     if(on) ClosePersonal();
@@ -1047,7 +1103,7 @@ void BuildStep(CInstance* first,CInstance* actor,const couch_input::Pad& pad,int
     if(action==Action::None) return;
     if(action==Action::Place) {
         if(!Cursor(first,actor,owner,couch_build::Selected(owner))) {
-            home::Notify("hold y for full build",owner);
+            home::Notify(party::Owner(owner)>2?"p1 opens full build":"hold y for full build",owner);
             return;
         }
         couch_build::Close(owner);
@@ -1095,7 +1151,7 @@ bool ShortcutButton(const couch_input::Pad& pad) {
         (pad.pressed==XINPUT_GAMEPAD_DPAD_DOWN || pad.pressed==XINPUT_GAMEPAD_DPAD_LEFT);
 }
 bool ShortcutPressed(const couch_input::Pad& pad,int owner) {
-    return ShortcutButton(pad) && !menuPending && !dialogueWait && !hostMenuWait && (owner==1 || !home::SettingsOpen()) &&
+    return ShortcutButton(pad) && !menuPending && !dialogueWait && !hostMenuWait && (owner==1 || party::Seat()>2 || !home::SettingsOpen()) &&
         !couch_input::SharedMenu() && !BagOpen(owner) && !SideOpen(owner) &&
         interrupted.owner!=owner && (owner==1 || pendingUse.id<=0) &&
         couch::Active() && !couch::P1Down();
@@ -1110,6 +1166,19 @@ void Shortcut(CInstance* first,int owner,unsigned press) {
     }
     home::Notify(owner==1?HostMeal(first):Meal(first),owner);
 }
+bool CombatShortcut(CInstance* first,int owner,const couch_input::Pad& pad) {
+    if(home::nativeOverlayHidden || home::SettingsOpen() || !pad.connected || pad.pressed!=pad.down)
+        return false;
+    if(pad.pressed==XINPUT_GAMEPAD_DPAD_DOWN) {
+        Shortcut(first,owner,pad.pressed);
+        return true;
+    }
+    // A held sprint or a combat chord should never generate a toast.
+    if(pad.pressed==XINPUT_GAMEPAD_Y || pad.pressed==XINPUT_GAMEPAD_DPAD_UP ||
+       pad.pressed==XINPUT_GAMEPAD_DPAD_LEFT || pad.pressed==XINPUT_GAMEPAD_DPAD_RIGHT ||
+       pad.pressed==XINPUT_GAMEPAD_LEFT_THUMB) home::Notify("boss   down to eat",owner);
+    return false;
+}
 }  // namespace
 
 void SyncGear(CInstance* first,CInstance* second) {if(first && second) MirrorGear(first,second);}
@@ -1120,6 +1189,7 @@ void CancelOffer() {pendingUse={};trip={};deferred={};}
 int TravelProgress() {return trip.held;}
 std::string Confirmation() {
     if(trip.owner) {
+        if(!ServingTrip()) return {};
         trip.offer.Acknowledge();
         trip.offer.end=GetTickCount64()+250;
         return trip.offer.text;
@@ -1150,6 +1220,21 @@ void ClosePersonal() {
 // Only the native interaction path gets rerouted. LT+A and P2 already
 // use Inspect directly. Holding Y explicitly calls the original event.
 bool HostStation(CInstance* station) {
+    CheckRoster();
+    // A native event may arrive before HostStep or after control was
+    // borrowed. Never fall through to a shop, quest, doorway or station.
+    if(InEncounter() && couch::Active()) {
+        if(!station || hostId<=0 || couch_input::SharedMenu()) return true;
+        const int object=int(GetBuiltinReal(station,va::YYVar_object_index));
+        if(!QuickAction(object)) return true;
+        auto* host=FindInstance(hostId);
+        if(!host || IsDeactivated(host) || GetBuiltinReal(host,va::YYVar_object_index)!=obj::player ||
+           NativeUI(host) || home::nativeOverlayHidden || couch::P1Down() ||
+           !couch_input::Primary().connected || BagOpen(1)) return true;
+        if(Animal(object)) return false;
+        Offer check;
+        return CheckAction(host,host,station,check)!=nullptr;
+    }
     if(station && hostId>0 && couch::Active() && !couch_input::SharedMenu()) {
         auto* host=FindInstance(hostId);
         const int object=int(GetBuiltinReal(station,va::YYVar_object_index));
@@ -1218,15 +1303,40 @@ bool HostStation(CInstance* station) {
 
 void HostStep(CInstance* first) {
     awaitingHost=false;
+    CheckRoster();
+    if(InEncounter()) {
+        // Cancel offers and resumable panels without resetting tracking,
+        // puppet state, gear mirrors or the pickup window.
+        CancelOffer();
+        automatic=stationOpening=menuPending=hadGuestPanel=landRequest=false;
+        dialogueWait=waitForMenu=hostMenuWait=buildDelay=tabsLeft=tabsOwner=focusDelay=0;
+        interrupted={};
+        // A screen already opened by Forager must remain dismissible by
+        // its current owner. Deny new transfers until the encounter ends.
+        const bool covered=first && (NativeUI(first) || home::nativeOverlayHidden);
+        if(!covered && couch_input::SharedMenu()) couch_input::SetSharedMenu(false);
+        if(BagOpen(1)) CloseBag(1);
+        if(SideOpen(1)) SideStep(nullptr,{},0);
+        const auto& pad=couch_input::Primary();
+        hostReady=first && !couch::P1Down() && pad.connected && !covered;
+        if(hostReady) CombatShortcut(first,1,pad);
+        return;
+    }
     const auto request=std::move(deferred);
     deferred={};
     hadGuestPanel=BagOpen(2);
     menuPending=dialogueWait>0 || hostMenuWait>0;
     const auto& pad=couch_input::Primary();
     if(dialogueWait) {
-        if(!first || couch::P1Down() || dialogueEpoch!=couch_input::FocusEpoch() || couch_input::SharedMenu()) dialogueWait=0;
-        else if(Menu(first)) {HandOff(true,true);return;}
-        else --dialogueWait;
+        if(!first || couch::P1Down() || dialogueEpoch!=couch_input::FocusEpoch() ||
+           dialogueRoster!=party::revision || couch_input::SharedMenu()) dialogueWait=0;
+        else if(Menu(first)) {
+            dialogueWait=0;
+            // P3/P4 can trigger an NPC or station. Only P2 can borrow
+            // native controls. A delayed response must respect the source.
+            if(dialogueSeat==2) { HandOff(true,true);return; }
+            home::Notify("p1 controls shared menus",dialogueSeat);
+        } else --dialogueWait;
     }
     if (!first || couch::P1Down() || couch_input::SharedMenu() || NativeUI(first)) {
         if(first && !couch::P1Down() && !couch_input::SharedMenu()) Remember(2,first);
@@ -1247,7 +1357,7 @@ void HostStep(CInstance* first) {
         return; // the button that dismissed the native UI is already handled
     }
     if (hostMenuWait>0) { --hostMenuWait; return; }
-    if(request.offer.id>0 && request.frame==interactionFrame && !trip.owner &&
+    if(request.offer.id>0 && request.offer.roster==party::revision && request.frame==interactionFrame && !trip.owner &&
        request.offer.primarySlot==pad.slot && request.offer.epoch==couch_input::FocusEpoch() &&
        pad.down==XINPUT_GAMEPAD_A && (pad.pressed==XINPUT_GAMEPAD_A || (!pad.pressed && request.edge))) {
         auto* target=FindInstance(request.offer.id);
@@ -1309,28 +1419,58 @@ void Harvest(double x,double y) {
 // Called by the normal pickup event as well as manual collection. A drop can only be
 // collected once. The native inventory, vault routing, coins and save retain one owner.
 CInstance* SharedCollector(CInstance* other) {
-    if (hostId == kNoOne || !couch::Active() || !other || other != puppet::Instance(couch::kPeer))
+    if (hostId == kNoOne || !couch::Active() || !other || other != puppet::Instance(couch::GuestPeer()))
         return nullptr;
     CInstance* owner = FindInstance(hostId);
     return owner && GetBuiltinReal(owner, va::YYVar_object_index) == obj::player ? owner : nullptr;
 }
 
+static bool GuestWorld(CInstance* first,CInstance* second,const couch_input::Pad& pad,bool combat);
+
 bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     if (!first || !second || !pad.connected) { Reset(); return true; }
     hostId = Id(first);
+#ifdef COUCH_FOUR
+    if(rosterSeen!=party::revision) {
+        // A reconnect may reuse the same XInput slot and puppet id.
+        // Never reuse an old two-tap offer, press edge or focus receipt.
+        rosterSeen=party::revision;
+        guestTap={};pendingUse={};lastCue={};interrupted={};
+        focusId=kNoOne;focusText.clear();focusFrame=frames-5;
+    }
+#endif
+    if(InEncounter()) {
+        // Per-seat state lives in GuestBank. Clear it here in its own
+        // scope even when P2 is absent or P1 cannot currently act.
+        CancelOffer();
+        interrupted={};guestTap={};hint=0;
+        if(BagOpen(2)) CloseBag(2);
+        if(SideOpen(2)) SideStep(nullptr,{},0);
+        if(!QuickAction(focusObject)) {
+            focusId=kNoOne;focusText.clear();
+        }
+        if(interactionDelay>0) --interactionDelay;
+        if(transitionDelay>0 && party::Seat()==FirstGuest()) --transitionDelay;
+        if(frames++ % 60==0) MirrorGear(first,second);
+        if(NativeUI(first) || home::nativeOverlayHidden || couch_input::SharedMenu()) return true;
+        if(CombatShortcut(first,2,pad)) return FindInstance(hostId)!=first || Menu(first);
+        return GuestWorld(first,second,pad,true);
+    }
     const bool native=Menu(first);
     // Let either player tap B to open the pack. Movement, a sustained
     // press and LT+B still belong to sprint/regroup on the guest pad.
     bool openFromTap=false;
     const bool walking=std::hypot(pad.x,pad.y)>couch_input::kMoveThreshold;
     constexpr unsigned b=XINPUT_GAMEPAD_B;
-    if(native || !pad.connected || !hostReady || BagOpen() || home::SettingsOpen() || trip.owner ||
+    if(native || !pad.connected || !hostReady || BagOpen() || (party::Seat()==2 && home::SettingsOpen()) || trip.owner ||
        couch_input::SharedMenu() || walking || ((pad.pressed|pad.down)&~b))
         guestTap={};
     else openFromTap=guestTap.Step(pad.pressed==b,pad.down==b,(pad.released&b)!=0,
                                    pad.slot,couch_input::FocusEpoch());
-    if(trip.owner && ContinueTrip(first,second,pad)) return true;
-    couch_craft::Observe(first,second,native);
+    CheckRoster();
+    if(ServingTrip() && ContinueTrip(first,second,pad)) return true;
+    if(party::Seat()==2 || (!party::Joined(2) && party::Seat()==(party::Joined(3)?3:4)))
+        couch_craft::Observe(first,second,native);
     const bool guestOwns=couch_input::SharedMenu();
     ExpireOffer();
     if(pendingUse.id>0) {
@@ -1339,7 +1479,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
            (ShortcutButton(pad) && !Focus(second,pad))) pendingUse={};
     }
     const bool shortcut=ShortcutPressed(pad,2);
-    if(native || guestOwns || BagOpen() || home::SettingsOpen() || home::nativeOverlayHidden ||
+    if(native || guestOwns || BagOpen() || (party::Seat()==2 && home::SettingsOpen()) || home::nativeOverlayHidden ||
        (pad.pressed & ~unsigned(XINPUT_GAMEPAD_A)) || walking) pendingUse={};
     const int sideOwner=guestOwns?1:2;
     const bool browsing=SideOpen(sideOwner);
@@ -1347,11 +1487,12 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     if(browsing && !native && sideOwner==2) {couch_input::GuardGuestExit();return true;}
     if(ReturnToPanel(first,second,pad,native || Placing(first),browsing)) return true;
     if (hint) --hint;
-    if (transitionDelay>0) --transitionDelay;
+    if (transitionDelay>0 && party::Seat()==FirstGuest()) --transitionDelay;
     if (interactionDelay>0) --interactionDelay;
     if (frames++ % 60 == 0) MirrorGear(first, second);
     if(GetBuiltinReal(first,va::YYVar_room)==kRoomGame) couch_build::Track(first);
-    if((tabsLeft || focusDelay) && !(tabsOwner==1 && hostMenuWait==18)) SwitchTab(first,pad);
+    if(party::Seat()==(tabsOwner==1?FirstGuest():2) && (tabsLeft || focusDelay) &&
+       !(tabsOwner==1 && hostMenuWait==18)) SwitchTab(first,pad);
     if(frames%15==0 && Menu(first)) couch_land::Observe(first);
     if(hostMenuWait) return true;
     if (BagOpen() && NativeUI(first)) CloseBag();
@@ -1406,6 +1547,10 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
         Shortcut(first,2,pad.pressed);
         return BagOpen(2) || FindInstance(hostId)!=first || Menu(first);
     }
+    return GuestWorld(first,second,pad,false);
+}
+
+static bool GuestWorld(CInstance* first,CInstance* second,const couch_input::Pad& pad,bool combat) {
     // The guest is not the engine's magnetic pickup target. Collect in a small radius
     // using the game's own event as in sync::CollectNow, including stack handling.
     if (!(pad.pressed & XINPUT_GAMEPAD_A)) {
@@ -1413,13 +1558,20 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
             const int id = Id(drop);
             // The installed CollectHook routes the pickup through Pickup() exactly once.
             At<EventFn>(kCollect)(drop, second);
-            if (!FindInstance(id)) Log("couch: P2 collected drop %d in shared pack", id);
+            if (!FindInstance(id)) Log("couch: P%d collected drop %d in shared pack",party::Seat(),id);
             return FindInstance(hostId)!=first || Menu(first);
         }
     }
-    if(trip.owner==2 && !(pad.pressed & XINPUT_GAMEPAD_A)) return true;
+    if(ServingTrip() && trip.owner==2 && !(pad.pressed & XINPUT_GAMEPAD_A)) return true;
+    if(trip.owner && !ServingTrip() && (pad.pressed & XINPUT_GAMEPAD_A)) {
+        // This is a world press. Personal panels above can still act.
+        pendingUse={};
+        home::Notify("party action in progress",2);
+        return true;
+    }
     if(!(pad.pressed&XINPUT_GAMEPAD_A) && !interactionDelay && RefreshFocus(second,pad)) Focus(second,pad);
     if ((pad.pressed & XINPUT_GAMEPAD_A) && !interactionDelay && !home::nativeOverlayHidden) {
+        if(combat && (pad.pressed!=XINPUT_GAMEPAD_A || pad.down!=XINPUT_GAMEPAD_A)) return false;
         if (pad.down & couch_input::kLT) {
             if(GetBuiltinReal(second,va::YYVar_room)!=kRoomGame) {
                 home::Notify("stations in the overworld",2);
@@ -1432,6 +1584,8 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
             return true;
         }
         if (CInstance* structure = Focus(second,pad)) {
+            if(combat && !((focusKind==Interaction::Animal && Animal(focusObject)) ||
+                           (focusKind==Interaction::Station && Collection(focusObject)))) return false;
             // A simultaneous retarget and A must never operate a different
             // object from the one just advertised. Draw the new cue first.
             if(lastCue.id>0 && lastCue.frame==frames-1 && lastCue.room==focusRoom &&
@@ -1458,7 +1612,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
                 // P1 has already stepped. Never double-toggle the shared pet.
                 // Product events update petDelay before usable is refreshed.
                 if(pad.pressed!=XINPUT_GAMEPAD_A || pad.down!=XINPUT_GAMEPAD_A ||
-                   FindInstance(focusId)!=structure || puppet::Instance(couch::kPeer)!=second ||
+                   FindInstance(focusId)!=structure || puppet::Instance(couch::GuestPeer())!=second ||
                    !AnimalInReach(second,structure,focusObject) ||
                    (focusObject==kPet && !ClaimPet(focusId))) return true;
                 const int id=focusId,kind=focusObject;
@@ -1467,7 +1621,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
                 GuestAction(structure,second);
                 if(kind!=kPet && FindInstance(id)==structure && !IsDeactivated(structure) &&
                    NumericField(structure,0x6DF)>0) Harvest(x,y);
-                Log("couch: P2 animal action object=%d id=%d",kind,id);
+                Log("couch: P%d animal action object=%d id=%d",party::Seat(),kind,id);
                 return true;
             }
             if(focusKind==Interaction::Frozen) {
@@ -1506,7 +1660,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
                 PerformEvent(structure,first,kEvOther,kEvUser0+1);
                 if(FindInstance(hostId)==first && FindInstance(key)==structure && !IsDeactivated(structure)) {
                     const bool taken=NumericField(structure,kFollow)==hostId;
-                    Log("couch: P2 boss key %d following P1 %d",key,int(taken));
+                    Log("couch: P%d boss key %d following P1 %d",party::Seat(),key,int(taken));
                     if(taken) home::Notify("boss key follows p1",2);
                 }
                 return true;
@@ -1520,7 +1674,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
                 return true;
             }
             interactionDelay=15;
-            Log("couch: P2 interaction id=%d (%s)", Id(structure),focusText.c_str());
+            Log("couch: P%d interaction id=%d (%s)",party::Seat(),Id(structure),focusText.c_str());
             // Same event as stations::DebugOpen. The shared player owns the menu and pays.
             if(focusKind!=Interaction::Puzzle) {
                 std::map<int,int> before;
@@ -1535,14 +1689,14 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
             else if(confirmation) AwaitDialogue();
             return true;
         }
-        Hint("aim at something nearby", 85);
+        if(!combat) Hint("aim at something nearby", 85);
     }
     return false;
 }
 
 bool BorrowedMenu() { return automatic; }
 std::string Prompt() {
-    if(focusKind!=Interaction::Frozen || focusId<=0 || frames-focusFrame>5) return {};
+    if(InEncounter() || focusKind!=Interaction::Frozen || focusId<=0 || frames-focusFrame>5) return {};
     auto* target=FindInstance(focusId);
     if(!target || IsDeactivated(target) || GetBuiltinReal(target,va::YYVar_object_index)!=focusObject ||
        !(NumericField(target,kFreeze)>0)) return {};
@@ -1572,7 +1726,7 @@ void DrawAction(CInstance* p,CInstance* target) {
     const double cy=std::round(y-lift);
     if(!std::isfinite(x) || !std::isfinite(cy)) return;
     lastCue={focusId,focusObject,focusRoom,frames};
-    home::RememberGlyph(x,cy);
+    if(home::RememberGlyph(x,cy,focusId)) return;
     // Only the shared camera may already have the host's glyph.
     if(!couch::HostCueHidden() && NativeCue(target)) return;
     // Use the installed controller glyph for action 18. No embedded assets.
@@ -1600,12 +1754,16 @@ void DrawAction(CInstance* p,CInstance* target) {
     }
     // A compact fallback also works if a glyph sheet changes during a swap.
     gui::Fill({x-6,cy-6,x+6,cy+6},gui::Rgb(15,23,42),.94);
-    gui::Text(x,cy,"a",.46,home::Color(home::Config().color2),gui::kAlignCenter);
+    const auto& c=home::Config();
+    gui::Text(x,cy,"a",.46,home::Color(party::ColorIndex(party::Seat(),c.color1,c.color2)),gui::kAlignCenter);
 }
 
 void Draw(CInstance* p) {
     ExpireOffer();
-    if(!p || couch_input::SharedMenu() || BagOpen() || home::SettingsOpen() ||
+    if(!p || (InEncounter() && !QuickAction(focusObject)) || couch_input::SharedMenu() || BagOpen() || (party::Seat()==2 && home::SettingsOpen()) ||
+#ifdef COUCH_FOUR
+       (party::Extended() && (party::Voting() || party::Fallen() || !party::Joined(party::Seat()))) ||
+#endif
        trip.owner || pendingUse.id>0 || menuPending || interactionDelay ||
        (!hint && focusText.empty()) || !couch::GuestCueAllowed(p)) return;
     if(!focusText.empty()) {
@@ -1689,7 +1847,7 @@ void Reset(bool keepGoals) {
     focusKind=Interaction::Station;
     focusId=kNoOne;
     hadGuestPanel=menuPending=false;
-    transitionDelay=interactionDelay=0;
+    transitionDelay=interactionDelay=dialogueWait=0;
     BeginInteractionFrame();
     harvestWindow=0;
     couch_input::SetSharedMenu(false);

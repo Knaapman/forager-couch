@@ -1,9 +1,46 @@
 #pragma once
 #include "gui.h"
+#ifdef COUCH_FOUR
+#include "party_seats.h"
+#endif
 #include <algorithm>
 #include <cmath>
 
 namespace coop::home::vitals {
+#ifdef COUCH_FOUR
+// A solitary player gets the entire pane. If cameras are scarce, give
+// people sharing one lens disjoint panel space, ordered by seat number.
+inline gui::Rect SeatArea(int seat,double w,double h) {
+    const auto& a=party::roster[seat].pane;
+    int index=0,count=0;
+    for(int s=1;s<=4;++s) if(party::Joined(s) && party::roster[s].pane.view==a.view) {
+        if(s<seat) ++index;
+        ++count;
+    }
+    const double pw=w*a.w,ph=h*a.h;
+    const int cols=count>2 || (count==2 && pw>ph*1.3)?2:1,rows=count>cols?2:1;
+    const double dx=pw/cols,dy=ph/rows;
+    const double x=w*a.x+(index%cols)*dx,y=h*a.y+(index/cols)*dy;
+    return {x,y,x+(count==3 && index==2?pw:dx),y+dy};
+}
+struct PanelArea {
+    double x,y,scale,columns;
+    gui::Rect box;
+};
+inline PanelArea PanelFor(int seat,const gui::Rect& area,double w,double h,double reserve) {
+    const auto unit=(std::min)({w/1120.,h/650.,1.45});
+    const double l=area.x1+5*unit,r=area.x2-5*unit;
+    const double top=area.y1+(area.y1<1?reserve:6*unit);
+    const double bottom=area.y2-(area.y2>h-1?64*unit:6*unit);
+    const double available=(std::min)(.375*w,r-l);
+    const double scale=(std::min)({available/436.,(bottom-top)/420.,1.4});
+    // Use spare horizontal room to increase type by up to 22%. The
+    // underlying lists reserve 22-30 units per line, including leading.
+    const double columns=(std::min)({available/436.,scale*1.22,1.4});
+    const double x=seat%2?l:r-432*columns,y=(top+bottom-414*scale)*.5;
+    return {x-columns*(seat==1?24.:544.),y-123*scale,scale,columns,{x,y,x+432*columns,y+414*scale}};
+}
+#endif
 constexpr int badgeInk=gui::Rgb(15,24,42);
 // Keep player IDs readable over torches, power plants and white effects,
 // even if the two players choose identical colours.
@@ -40,7 +77,7 @@ inline Lane Feedback(double w,double h,bool stacked,int player,bool panel,bool w
 inline void DecisionMeter(const Lane& lane,const std::string& action,int owner,int held,int limit,
                           int color,double scale){
     if(held<=0 || held>=limit || !(scale>0 && lane.width>0)) return;
-    const auto text=std::string(owner==1?"p1  ":"p2  ")+action;
+    const auto text="p"+std::to_string(owner)+"  "+action;
     const double units=16.*text.size()+28;
     const double s=(std::min)(scale,lane.width/units);
     const double x=lane.x,y=lane.y,r=units*s*.5;

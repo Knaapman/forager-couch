@@ -1,0 +1,233 @@
+// Exercise production GUI and party HUD against an in-memory draw sink.
+// Does not load the game or look up a single asset from disk.
+#include "yyc.h"
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+#include <algorithm>
+#include <cmath>
+#define CHECK(e) do { if(!(e)) { std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#e); std::exit(1); } } while(false)
+namespace yyc {
+struct CInstance {};
+RValue* __cdecl Stub(CInstance*,CInstance*,RValue* r,int,RValue**){return r;}
+template<> ScriptFn At<ScriptFn>(uint32_t){return Stub;}
+}
+#include "gui.cpp"
+#include "couch_home.cpp"
+namespace fake {
+double w=1280,h=720;
+std::vector<std::string> labels;
+std::map<std::string,std::pair<double,double>> positions;
+std::string value;
+yyc::CInstance world;
+bool open[5]{};
+int draws[5]{};
+int hearts=0,partial=0,dirty=0,travel=0,service=0,receipts=0;
+bool Has(const std::string& str) {
+    for(const auto& text:labels) if(text.find(str)!=std::string::npos) return true;
+    return false;
+}
+void Check(double x,double y){
+    CHECK(x>=-.001 && x<=w+.001 && y>=-.001 && y<=h+.001);
+    if(auto* panel=coop::gui::PanelTransform::current) {
+        const auto bounds=coop::home::vitals::SeatArea(panel->seat,w,h);
+        CHECK(x>=bounds.x1 && x<=bounds.x2 && y>=bounds.y1 && y<=bounds.y2);
+    }
+}
+}
+namespace yyc {
+using namespace fake;
+RValue Real(double d){RValue n{};n.real=d;return n;}
+RValue String(const char* s){value=s;return {};}
+std::string ToString(const RValue&){return {};}
+bool IsNumber(const RValue&){return true;}
+double ToReal(const RValue& r){return r.real;}
+void Free(RValue*){}
+bool GetVar(int,int,RValue*){return false;}
+bool GetBuiltinVar(CInstance*,uint32_t,RValue*){return false;}
+void SetBuiltinVar(CInstance*,uint32_t,RValue*){}
+double GetBuiltinReal(CInstance*,uint32_t key){return key==va::YYVar_room?kRoomGame:1.;}
+CInstance* FindInstance(int){return &world;}
+double CallReal(CInstance*,const char*,std::initializer_list<double>){return 0;}
+bool CallBuiltin(const char* fn,CInstance*,int argc,RValue* a,RValue* r) {
+    const std::string name(fn);
+    if(name=="display_get_gui_width") *r=Real(w);
+    else if(name=="display_get_gui_height") *r=Real(h);
+    else if(name=="draw_text_transformed") {
+        CHECK(argc==6 && a[3].real>0 && a[3].real==a[4].real);
+        Check(a[0].real,a[1].real);
+        labels.push_back(value);
+        positions[value]={a[0].real,a[1].real};
+    } else if(name=="draw_rectangle") {
+        CHECK(argc==5 && a[0].real<=a[2].real && a[1].real<=a[3].real);
+        Check(a[0].real,a[1].real);Check(a[2].real,a[3].real);
+    } else if(name=="draw_sprite_part_ext") {
+        CHECK(argc==12);
+        Check(a[6].real,a[7].real);
+        Check(a[6].real+a[4].real*a[8].real,a[7].real+a[5].real*a[9].real);
+        if(a[0].real==105) CHECK(a[8].real==a[9].real);
+        if(a[0].real==1269) {
+            if(a[4].real<36) ++partial;
+            else ++hearts;
+        }
+    } else if(name=="sprite_get_width" || name=="sprite_get_height") *r=Real(64);
+    return true;
+}
+}
+namespace coop {void Log(const char*,...){}}
+namespace coop::home {
+Settings& Config(){static Settings c;return c;}
+Partner& Data(int seat){static Partner p[5];CHECK(seat>=2 && seat<=4);return p[seat];}
+Partner& Data(){return Data(party::Seat());}
+void Dirty(int seat){fake::dirty|=party::Bit(seat);}
+void Dirty(){Dirty(party::Seat());}
+void SaveSettings(){}
+std::string Translate(const std::string& s){return s;}
+}
+namespace coop::couch {
+bool Active(){return true;}
+bool P1Down(){return party::Down(1);}
+bool NativeDeathActive(){return false;}
+const char* ToolName(){return "pickaxe";}
+RescueMeter RescueState(){return {};}
+}
+namespace coop::couch_items {
+bool BagOpen(int n){return fake::open[party::Owner(n)];}
+void DrawBag(yyc::CInstance*,bool bottom,int lane) {
+    const int seat=party::Owner(lane);
+    CHECK(fake::open[seat] && !bottom && gui::PanelTransform::current->seat==seat);
+    CHECK(gui::GuiWidth()==1000 && gui::GuiHeight()==660);
+    const double x=seat==1?24.:544.;
+    gui::PersonalPanel({x,123,x+432,537},1.);
+    gui::SpritePart(105,0,0,0,36,36,x+14,171,1,1);
+    const auto& map=*gui::PanelTransform::current;
+    CHECK(map.columns>=map.scale && map.columns<=map.scale*1.221);
+    if(fake::w==1280 && fake::h==720) CHECK(map.columns>.67);
+    const auto& c=home::Config();
+    const int tint=home::Color(lane==2?c.color2:c.color1);
+    CHECK(tint==home::Color(party::ColorIndex(seat,c.color1,c.color2)));
+    gui::Text(x+27,142,lane==1?"p1 pack":"p2 pack",1.,tint);
+    ++fake::draws[seat];
+}
+void DrawIcon(yyc::CInstance*,int,double,double,double){}
+void CloseBag(int){}
+void CancelOffer(){}
+bool BorrowedMenu(){return false;}
+bool NativeUI(yyc::CInstance*){return false;}
+bool SideOpen(int){return false;}
+bool FullScreenMenu(yyc::CInstance*){return false;}
+void DrawSide(yyc::CInstance*,double,int){}
+int TravelProgress(){return fake::travel;}
+std::string Confirmation(){
+    if(fake::travel && party::Seat()==fake::service) {
+        ++fake::receipts;return "p1  hold a   shrine";
+    }
+    return {};
+}
+std::string Prompt(){return {};}
+}
+namespace coop::couch_place {bool Active(int){return false;}void Draw(int,bool){}}
+namespace coop::couch_craft {std::string Progress(int,unsigned){return {};}}
+namespace coop::couch_build {std::string Progress(int,unsigned){return {};}}
+namespace couch_input {
+Pad connected{true};
+const Pad& Primary(){return connected;}
+const Pad& Extra(int){return connected;}
+bool SharedMenu(){return false;}
+void SetSharedMenu(bool,bool){}
+void Vibrate(int,float,int){}
+void Personal(bool,bool){}
+void Inspect(bool){}
+}
+int main(){
+    using namespace fake;
+    using namespace coop;
+    using namespace coop::home;
+    auto draw=[](int view=1){
+        labels.clear();positions.clear();hearts=partial=0;
+        gui::Begin(&world);
+        Draw(&world,view);
+        CHECK(!gui::PanelTransform::current && party::Seat()==2);
+        gui::End();
+    };
+    for(int s=1;s<=4;++s){
+        party::Bind(s,s-1);fake::open[s]=true;
+        if(s>1) {Data(s).hpMax=float(2+s);Data(s).hp=2.5f;}
+    }
+    for(auto bounds: {std::pair<int,int>{1280,720},{1365,767},{2560,1080},{1024,768},{3840,2160},{640,360}}){
+        w=bounds.first;h=bounds.second;
+        for(int mode=0;mode<5;++mode){
+            for(int s=1;s<=4;++s){
+                const int i=s-1;
+                if(mode==0) party::SetPane(s,1,0,0,1,1);
+                if(mode==1) party::SetPane(s,i%2+1,(i%2)*.5,0,.5,1);
+                if(mode==2) party::SetPane(s,i/2+1,0,(i/2)*.5,1,.5);
+                if(mode==3) party::SetPane(s,i<2?s:3,i<2?i*.5:0,(i/2)*.5,i<2?.5:1,.5);
+                if(mode==4) party::SetPane(s,s,(i%2)*.5,(i/2)*.5,.5,.5);
+            }
+            draw();
+            CHECK(hearts==15 && partial==3);
+            for(int s=1;s<=4;++s) CHECK(Has("p"+std::to_string(s)+" pack"));
+        }
+    }
+    puts("PASS party HUD, fractional hearts, four independent scaled panel frames across six resolutions and five camera layouts");
+    w=1280;h=720;
+    BeginDecisionFrame();
+    for(int s=1;s<=4;++s) party::As(s,[&]{CHECK(Decision(party::Lane(s),"learn skill",1,60));});
+    draw();
+    for(int s=1;s<=4;++s) CHECK(Has("p"+std::to_string(s)+"  learn skill") && decisions[s-1].shownAt);
+    BeginDecisionFrame();
+    for(int s=1;s<=4;++s) party::As(s,[&]{CHECK(Decision(party::Lane(s),"learn skill",2,60,1));});
+    {gui::ContextHints hidden(false);draw();}
+    for(auto& d:decisions) CHECK(!d.shownAt);
+    BeginDecisionFrame();
+    for(int s=1;s<=4;++s) party::As(s,[&]{CHECK(!Decision(party::Lane(s),"learn skill",3,60,2));});
+    party::As(4,[&]{CHECK(Decision(2,"summoning boss",74,75));});
+    party::game.vote.caller=4;
+    draw();
+    CHECK(Has("boss   p4 hold a") && decisions[3].shownAt);
+    BeginDecisionFrame();
+    party::As(4,[&]{CHECK(Decision(2,"summoning boss",75,75,74));});
+    party::Knock(3);draw();
+    CHECK(Has("p3 down 12s") && Has("hold a nearby"));
+    puts("PASS independent warning receipts, hidden hold interruption, P4 boss vote and P3 rescue countdown");
+    party::game={};
+    for(int s=2;s<=4;++s){
+        Data(s).personalXP=3*s;Data(s).personalLevel=2*s;
+        Data(s).xp=88;Data(s).level=21;
+    }
+    ui.row=Level;Change(1);
+    CHECK(!Config().progression && dirty==14);
+    for(int s=2;s<=4;++s){
+        CHECK(Data(s).level==2*s && Data(s).xp==3*s);
+        Data(s).xp=s;
+    }
+    Change(1);CHECK(Config().progression);
+    for(int s=2;s<=4;++s) CHECK(Data(s).personalXP==s);
+    party::Leave(2);
+    service=3;travel=28;
+    {gui::ContextHints hidden(false);draw();CHECK(!receipts && !Has("hold a   shrine"));}
+    draw();
+    CHECK(receipts==1 && Has("hold a   shrine") && Has("p3 pack") && Has("p4 pack"));
+    travel=0;party::As(3,[]{Notify("p2 joined");});fake::open[3]=false;draw();
+    CHECK(Has("p3 joined") && !Has("p2 pack"));
+    for(int s=1;s<=4;++s) fake::open[s]=false;
+    party::Leave(3);party::Leave(4);party::Bind(2,1);
+    for(int view:{2,3}) {
+        const double x=view==2?.5:0.,y=view==3?.5:0.;
+        party::SetPane(1,2,x,y,1-x,1-y);
+        party::SetPane(2,1,0,0,1-x,1-y);
+        Notify("first",1);Notify("second",2);draw(view);
+        CHECK(Has("first") && Has("second"));
+        const auto lane=[&](const std::string& text){
+            return view==2?positions.at(text).first/w:positions.at(text).second/h;
+        };
+        CHECK(lane("first")>.5 && lane("second")<.5);
+        party::Knock(1);draw(view);
+        CHECK(lane("p1 down   p2 hold a   0s")<.5);
+        party::game={};Data(2).hp=0;draw(view);
+        CHECK(lane("p2 down   p1 hold a   0s")>.5);
+        Data(2).hp=3;
+    }
+    puts("PASS scoped notices, absent P2, personal progress and reversed duo feedback and rescue lanes");
+}

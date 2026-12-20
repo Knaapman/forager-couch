@@ -85,7 +85,7 @@ void __cdecl Strike(CInstance* target,CInstance* other,int n) {
     const double before=Hp(id);
     if(!(before>0) || !std::isfinite(before)) return original(target,other,n);
     const bool scale=fight.enabled && couch::Active() && !couch::P1Down() &&
-        home::Data().hp>0 && fight.room==int(GetBuiltinReal(first,va::YYVar_room)) &&
+        (party::Extended() || home::Data().hp>0) && fight.room==int(GetBuiltinReal(first,va::YYVar_room)) &&
         fight.Extra(1,id,kind,target)>0;
     RValue saved{};
     bool changed=false;
@@ -131,10 +131,20 @@ void Frame(yyc::CInstance* first) {
     if(hostId && (hostId!=id || fight.room!=room || (coop!=meter.joined && meter.running))) End();
     hostId=id;
     mining::tags.Begin(room==kRoomGame?rate:0,room==kRoomGame && c.measure!=0);
+#ifdef COUCH_FOUR
+    static auto lastParty=party::revision;
+    if(lastParty!=party::revision){fight.Clear();lastParty=party::revision;}
+    int standing=(!couch::P1Down())?1:0;
+    for(int i=2;i<=4;++i) if(party::Joined(i) && home::Data(i).hp>0 &&
+        puppet::Instance(net::PeerId(i-1))) ++standing;
+    fight.Begin(c.combat,room,coop && standing>=2);
+    meter.Step(c.measure!=0,coop,c.xpPace,c.combat,party::Mask());
+#else
     const bool up=coop && !couch::P1Down() && home::Data().hp>0 &&
                   puppet::Instance(couch::kPeer);
     fight.Begin(c.combat,room,up);
     meter.Step(c.measure!=0,coop,c.xpPace,c.combat);
+#endif
 }
 bool Install() {
     ready=MH_CreateHook(yyc::At<void*>(eventUser),reinterpret_cast<void*>(&Strike),

@@ -9,7 +9,7 @@ struct Projection {
     bool edge=false;
 };
 // Clip a ray toward the target against an inset viewport. The inset is
-// independent of presentation resolution and never extends into P2's view.
+// independent of presentation resolution and never extends into an adjacent view.
 inline Projection Project(gui::Rect box,double u,double v,double s,int half=0) {
     const double w=box.x2-box.x1,h=box.y2-box.y1;
     const double cx=box.x1+w*.5,cy=box.y1+h*.5;
@@ -54,6 +54,6 @@ inline void Draw(const Projection& p,double s,int color,int number,bool pin,bool
         box(-11,-7,-9,7,accent);
         box(-9,-7,-3,-1,accent);
         gui::Text(x+6*s,y-1*s,std::to_string(number),s*.61,accent,gui::kAlignCenter);
-    } else gui::Text(x,y-1*s,number==1?"p1":"p2",s*.66,accent,gui::kAlignCenter);
+    } else gui::Text(x,y-1*s,"p"+std::to_string(number),s*.66,accent,gui::kAlignCenter);
 }
 } // namespace coop::compass

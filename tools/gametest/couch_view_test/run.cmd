@@ -12,6 +12,10 @@ cl /nologo /W4 /EHsc /std:c++17 /DWIN32_LEAN_AND_MEAN /I"..\..\..\native\src" /I
 if not "%errorlevel%"=="0" goto :failure
 build\test.exe
 if not "%errorlevel%"=="0" goto :failure
+cl /nologo /W4 /EHsc /std:c++17 /DWIN32_LEAN_AND_MEAN /DCOUCH_FOUR /I"..\..\..\native\src" /I"..\..\..\native\third_party\minhook\include" /Fo:build\party.obj /Fe:build\party.exe test.cpp
+if not "%errorlevel%"=="0" goto :failure
+build\party.exe
+if not "%errorlevel%"=="0" goto :failure
 popd
 exit /b 0
 :missing

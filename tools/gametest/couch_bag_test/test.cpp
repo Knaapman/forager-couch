@@ -666,6 +666,9 @@ bool Purchase(yyc::CInstance* first,int skill,int owner) {
 // collision, payment and completion events require an actual game runtime.
 namespace coop::couch_place {
 bool Active(int owner) { return fake::byOwner(owner)!=nullptr; }
+#ifdef COUCH_FOUR
+int Count() { return int(Active(1))+int(Active(2)); }
+#endif
 void Begin(yyc::CInstance* first,int id,int structure,int owner) {
     CHECK(first && !Active(owner) && (owner==1 || owner==2));
     auto* p=fake::byId(id);
@@ -718,7 +721,13 @@ void FocusSign(yyc::CInstance* first) {
 }
 
 namespace coop::home {
+#ifdef COUCH_FOUR
+Partner& Data(int seat){static std::array<Partner,3> records{};return records.at(seat-2);}
+Partner& Data(){return Data(party::Seat());}
+void Dirty(int seat){CHECK(seat>=2 && seat<=4);++fake::dirty;}
+#else
 Partner& Data() { static Partner p; return p; }
+#endif
 Settings& Config() { static Settings s; return s; }
 #ifndef COUCH_MENU_INTEGRATION
 int Color(int) { return 0; }
@@ -755,7 +764,7 @@ bool HostCueHidden(){return fake::guestView;}
 bool GuestCueAllowed(yyc::CInstance*) {return true;}
 }
 namespace coop::puppet {
-yyc::CInstance* Instance(net::PeerId id) { CHECK(id==couch::kPeer); return fake::guest; }
+yyc::CInstance* Instance(net::PeerId id) { CHECK(id==couch::GuestPeer()); return fake::guest; }
 void BeginActing(net::PeerId peer) { CHECK(peer==couch::kPeer && !fake::acting);fake::acting=true; }
 void EndActing() { CHECK(fake::acting);fake::acting=false; }
 }

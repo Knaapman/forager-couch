@@ -11,6 +11,12 @@
 #define CHECK(e) do { if(!(e)) { std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#e); std::exit(1); } } while(false)
 namespace yyc {
 struct CInstance {int id; double x,y; int object=22;};
+#ifdef COUCH_FOUR
+inline int viewCurrent=0;
+template<> const int* At<const int*>(uint32_t addr) {
+    CHECK(addr==0x01b8e118);return &viewCurrent;
+}
+#endif
 template<> ScriptFn At<ScriptFn>(uint32_t);
 template<> EventFn At<EventFn>(uint32_t);
 using Element=RValue*(__cdecl*)(RValue*,int);
@@ -27,12 +33,17 @@ struct Cam {
     bool visible=false;
     int surface=-1;
 };
-Cam cameras[3];
+#ifdef COUCH_FOUR
+yyc::CInstance three{5,673,672},four{6,674,672};
+bool aim3=false;
+int ids[]={100,101,102,103,104};
+#endif
+Cam cameras[5];
 int room=yyc::kRoomGame,mode=0;
 int mainId=100,portraits=0,hearts=0,partials=0,frames=0;
 double spriteWidth=32;
 double width=1280,height=720;
-bool browsing[2]{},missing=false,shared=false,settings=false,aim=false,firstAim=false;
+bool browsing[4]{},missing=false,shared=false,settings=false,aim=false,firstAim=false;
 bool menu=false,death=false,hints=true;
 int covering=-1,originalPasses=0,hudPasses=0,beginPasses=0,endPasses=0,assetQueries=0;
 std::string scriptText;
@@ -225,9 +236,13 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     const int id=int(a[0]);
     const bool cam=name.rfind("camera_",0)==0;
     const int i=cam?(id==sim::mainId?0:id-100):id;
-    CHECK(i>=0 && i<3);
+    CHECK(i>=0 && i<5);
     auto& c=sim::cameras[i];
+#ifdef COUCH_FOUR
+    if(name=="view_get_camera") return i?sim::ids[i]:sim::mainId;
+#else
     if(name=="view_get_camera") return i?100+i:sim::mainId;
+#endif
     if(name=="view_get_visible") return c.visible;
     if(name=="view_get_surface_id") return c.surface;
     if(name=="camera_get_view_width") return c.w;
@@ -252,16 +267,33 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
 }
 extern "C" MH_STATUS WINAPI MH_CreateHook(LPVOID,LPVOID,LPVOID*){CHECK(false);return MH_UNKNOWN;}
 namespace coop {void Log(const char*,...){}}
+#ifdef COUCH_FOUR
+namespace coop::puppet {
+yyc::CInstance* Instance(net::PeerId p) {
+    CHECK(p>=1 && p<=3);
+    return p==3?&sim::four:p==2?&sim::three:&sim::two;
+}
+}
+#else
 namespace coop::puppet {yyc::CInstance* Instance(net::PeerId){return &sim::two;}}
+#endif
 namespace coop::couch {bool Active(){return true;} bool P1Down(){return false;} bool NativeDeathActive(){return sim::death;}}
 namespace coop::couch_place {
 yyc::CInstance* Focus(int i){
+#ifdef COUCH_FOUR
+    if(i==2 && party::Seat()>2) return party::Seat()==3 && sim::aim3?&sim::preview:nullptr;
+#endif
     if(i==1 && sim::firstAim) return &sim::firstPreview;
     return i==2 && sim::aim?&sim::preview:nullptr;
 }
 }
 namespace coop::couch_items {
-bool BagOpen(int n){return sim::browsing[n-1];}
+bool BagOpen(int n){
+#ifdef COUCH_FOUR
+    if(n==2) n=party::Seat();
+#endif
+    return sim::browsing[n-1];
+}
 bool FullScreenMenu(yyc::CInstance* first) {return first && sim::menu;}
 }
 namespace couch_input {
@@ -314,6 +346,9 @@ void SpritePart(int sprite,int frame,double,double,double w,double h,double x,do
     ++sim::portraits;
 }
 }
+#ifdef COUCH_FOUR
+#include "party.inc"
+#else
 int main() {
     using namespace sim;
     using namespace coop;
@@ -915,3 +950,4 @@ int main() {
     }
     puts("PASS shared confirmation blocks missing, stale, mismatched and covered sigil warnings for either owner");
 }
+#endif

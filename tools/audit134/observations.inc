@@ -156,14 +156,14 @@
         puts("P01 P1 native edge before Tick can publish its first sample before charging");
         for(int variant:{0,1,2,3,4,5,6,7}) {
             setup(132);yyc::puzzle.x=first.x;
-            auto held=report(confirm);held.pressed=0;
+            auto heldConfirm=report(confirm);heldConfirm.pressed=0;
             if(variant==7)DelayDoor(); // A travel cooldown only applies to doors.
-            fake::primary=variant==0?report(0):variant==2?held:report(confirm);
+            fake::primary=variant==0?report(0):variant==2?heldConfirm:report(confirm);
             BeginInteractionFrame();
             CHECK(HostStation(&yyc::puzzle));
             if(variant==3)BeginInteractionFrame();
             if(variant==4)fake::charge=15;
-            fake::primary=variant==0?report(confirm):held;
+            fake::primary=variant==0?report(confirm):heldConfirm;
             if(variant==5)fake::primary.slot=3;
             HostStep(&first);Tick(&first,&second,report(0));
             if(variant>=2 && variant<=5) {CHECK(!TravelProgress());continue;}
@@ -171,7 +171,7 @@
             for(int i=1;i<=59;++i) {
                 if(variant!=6) CHECK(!Confirmation().empty());
                 BeginInteractionFrame();
-                fake::primary=held;HostStep(&first);Tick(&first,&second,report(0));
+                fake::primary=heldConfirm;HostStep(&first);Tick(&first,&second,report(0));
             }
             CHECK(fake::wallet==(variant==6?100:89) && !TravelProgress());
         }

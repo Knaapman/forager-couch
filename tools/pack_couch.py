@@ -6,7 +6,7 @@ import sys
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-version = 'couch-1.3.6-dev'
+version = 'couch-2.0.0-alpha.1-dev'
 names = set("""
 COUCH.md START.md TESTS.md Deploy.ps1 Install.cmd Uninstall.cmd Rollback.cmd LICENSE
 tools/gametest/deploy_test/run.ps1 tools/gametest/deploy_test/README.md tools/gametest/deploy_test/package_test.py
@@ -14,12 +14,17 @@ tools/gametest/couch_save_test/Recover.ps1
 native/build.ps1 native/build/version.dll native/build/version.dll.sha256 native/build/version.dll.manifest
 native/third_party/minhook/LICENSE.txt tools/pack_couch.py
 tools/gametest/offline.ps1
+tools/gametest/couch_craft_test/tabs.inc tools/gametest/couch_input_test/four.inc
+tools/gametest/couch_meals_test/party.inc tools/gametest/couch_place_test/four.inc
+tools/gametest/couch_save_test/party.inc tools/gametest/couch_view_test/party.inc
+tools/gametest/couch_view_test/hud.cmd tools/gametest/couch_view_test/hud.cpp
+tools/gametest/couch_view_test/actions.cpp tools/gametest/couch_view_test/service.cpp
 tools/audit134/continuity.py tools/audit134/flow.inc tools/audit134/inventory.py
 tools/audit134/land.py tools/audit134/observations.inc tools/audit134/probes.inc
 tools/audit134/prompts.py tools/audit134/run.py
 tools/catalogue/README.md tools/catalogue/audit.py tools/catalogue/test_audit.py tools/catalogue/routes.csv
 BALANCE.md BUFFS.md MEASURE.md SPAWNING.md
-tools/balance_report/report.py tools/balance_report/test_report.py
+tools/balance_report/report.py tools/balance_report/test_report.py tools/balance_report/test_sample.cpp
 tools/GamepadCheck/ControllerCheck.cs tools/GamepadCheck/ControllerCheck.exe
 tools/GamepadCheck/Build.cmd tools/GamepadCheck/README.md
 """.split())
@@ -61,7 +66,7 @@ for pattern in ('native/third_party/minhook/include/**/*',
 for folder in ('couch_input_test','couch_backup_test','couch_bag_test','couch_save_test',
                'couch_actor_test','couch_view_test','couch_craft_test','couch_place_test',
                'couch_learn_test','couch_xp_test','couch_dig_test','couch_meals_test',
-               'couch_spawn_test','couch_buffs_test','couch_combat_test','couch_trade_test'):
+               'couch_spawn_test','couch_buffs_test','couch_combat_test','couch_trade_test','couch_party_test'):
     if folder == 'couch_trade_test' and not (root/'tools/gametest'/folder).exists():
         if re.search(r"""['"]trade['"]""", (root/'tools/gametest/offline.ps1').read_text(encoding='utf-8-sig')):
             raise ValueError('offline checks require the trade suite')
@@ -129,4 +134,4 @@ def pack(output):
     print('ZIP SHA256',sha256(output.read_bytes()))
 
 if __name__ == '__main__':
-    pack(Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-1.3.6-dev.zip')
+    pack(Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-2.0.0-alpha.1-dev.zip')

@@ -1,6 +1,8 @@
+#include "party_seats.h"
 #include "couch_stations.h"
 // Independent station panels. Only Y invokes the global native menu.
 #include "couch_craft.h"
+#include "couch_filter.h"
 #include "couch.h"
 #include "puppet.h"
 #include "couch_home.h"
@@ -94,16 +96,12 @@ struct Panel {
     bool batchChanged=false;
     std::string name;
     std::vector<Recipe> recipes;
+    catalogue::Tabs tabs;
     Job job;
     Book book;
 };
 Panel hostPanel, panel;
 Panel& ForOwner(int owner) { return owner==1 ? hostPanel : panel; }
-bool PartnerQueued(int owner,int id) {
-    const auto& partner=ForOwner(3-owner);
-    return partner.phase==Phase::Waiting && partner.target.id==id;
-}
-
 // Keep only plain numbers, strings and copied costs. No borrowed GML values
 // or instance pointers may survive the frame. Never persist observed recipes.
 struct Reminder {
@@ -117,6 +115,45 @@ struct ReturnPoint {
     int item=-1;
 };
 ReturnPoint bookmarks[2];
+#ifdef COUCH_FOUR
+// lists[2] is a single team shopping list. All other guest state, including
+// the tab positions inside each panel, follows the selected actor.
+party::GuestBank couch_craftgoalsSeats(goals[1],lists[1],combined[1],panel,reminders[1],bookmarks[1]);
+#endif
+// A cross-seat lookup must not switch banks during a draw or payment.
+// While P3 or P4 is live, its backing cell holds P2. References returned
+// here are confined to this game-thread scope.
+template<class T> T& AtSeat(T& live,int who) {
+#ifdef COUCH_FOUR
+    const int current=party::Seat();
+    if(who!=current) return std::get<T>(couch_craftgoalsSeats.stored[(who==2?current:who)-3]);
+#else
+    (void)who;
+#endif
+    return live;
+}
+int LastSeat() {
+#ifdef COUCH_FOUR
+    if(party::Extended()) return 4;
+#endif
+    return 2;
+}
+bool Included(int who) {return LastSeat()==2 || party::Joined(who);}
+Plan& GoalFor(int who){return who==1?goals[0]:AtSeat(goals[1],who);}
+Panel& StationFor(int who){return who==1?hostPanel:AtSeat(panel,who);}
+bool AnyGoals() {
+    for(int who=1;who<=LastSeat();++who)
+        if(Included(who) && !GoalFor(who).recipe.cost.empty()) return true;
+    return false;
+}
+bool PartnerQueued(int owner,int id) {
+    for(int who=1;who<=LastSeat();++who) {
+        if(who==party::Owner(owner) || !Included(who)) continue;
+        const auto& partner=StationFor(who);
+        if(partner.phase==Phase::Waiting && partner.target.id==id) return true;
+    }
+    return false;
+}
 unsigned polling=0;
 using Counts=std::map<int,int>;
 struct Observation {
@@ -393,19 +430,19 @@ double JobProgress(int id) {
     return ratio;
 }
 
-bool Tracking(const Panel& ui,int owner) {
-    const auto& reminder=reminders[owner-1];
+bool Tracked(const Panel& ui,const Reminder& reminder) {
     return reminder.target.id==ui.target.id && reminder.target.object==ui.target.object &&
            reminder.target.x==ui.target.x && reminder.target.y==ui.target.y && reminder.item==ui.job.item;
 }
 
+bool Tracking(const Panel& ui,int owner) { return Tracked(ui,reminders[owner-1]); }
 void PollReminders(CInstance* first) {
     // Nothing here writes a queue or gives rewards. An empty queue could mean
     // cancellation, so announce only that the station is free.
-    for(int i=0;i<2;++i) {
-        auto& r=reminders[i];
-        if(r.item<0) continue;
-        if(Active(i+1) && Tracking(ForOwner(i+1),i+1)) continue;
+    for(int who=1;who<=LastSeat();++who) {
+        if(!Included(who)) continue;
+        auto& r=who==1?reminders[0]:AtSeat(reminders[1],who);
+        if(r.item<0 || Tracked(StationFor(who),r)) continue;
         auto* station=FindInstance(r.target.id);
         if(station && IsDeactivated(station)) {r.status.clear();continue;}
         if(!Same(station,r.target)) { r={}; continue; }
@@ -418,7 +455,7 @@ void PollReminders(CInstance* first) {
             if(part>=0) r.status+="   "+std::to_string(int(part*100))+"%";
             continue;
         }
-        if(Idle(first,r.target.id)) home::Notify(r.label+"   station free",i+1);
+        if(Idle(first,r.target.id)) home::Notify(r.label+"   station free",who);
         r={};
     }
 }
@@ -525,10 +562,12 @@ bool Valid(CInstance* first,const Recipe& recipe) {
            (!recipe.expectedDuration || Read(first,kItemGet,recipe.item,7)==recipe.expectedDuration);
 }
 
-void Refresh(CInstance* first,Panel& ui) {
-    if(ui.recipes.empty()) return;
-    const int start=ui.row/kRows*kRows;
-    for(int i=start;i<(std::min)(start+kRows,int(ui.recipes.size()));++i) {
+bool Refresh(CInstance* first,Panel& ui) {
+    if(ui.recipes.empty()) {ui.tabs.rows.clear();return false;}
+    const bool filtered=ui.tabs.mode!=catalogue::Tabs::All;
+    const int start=filtered?0:ui.row/kRows*kRows;
+    const int end=filtered?int(ui.recipes.size()):(std::min)(start+kRows,int(ui.recipes.size()));
+    for(int i=start;i<end;++i) {
         auto& recipe=ui.recipes[i];
         if(Valid(first,recipe)) recipe.available=Available(first,recipe,&recipe.stock);
         else {
@@ -536,12 +575,21 @@ void Refresh(CInstance* first,Panel& ui) {
             recipe.stock.assign(recipe.cost.size(),-1);
         }
     }
+    const bool changed=ui.tabs.Update(int(ui.recipes.size()),ui.row,[&](int i){
+        return ui.recipes[i].available>0;
+    });
+    if(changed && filtered) {
+        ui.previewed=ui.warning=0;
+        ui.quantity=1;
+        ui.batchChanged=false;
+    }
     const int limit=(std::max)(1,ui.recipes[ui.row].available);
     // Keep an oversized request intact until the owner deliberately edits
     // it. A partner spending materials must not silently reduce an order.
     if(ui.quantity>kMaxBatch) {
         if(ui.quantity>limit) ui.previewed=0;
     } else ui.quantity=std::clamp(ui.quantity,1,limit);
+    return filtered && changed;
 }
 
 void Collect(CInstance* first,Panel& ui,bool planning,bool trace=false) {
@@ -563,6 +611,10 @@ void Collect(CInstance* first,Panel& ui,bool planning,bool trace=false) {
 
 void ListRecipes(CInstance* first,Panel& ui) {
     ui.recipes.clear();
+    ui.tabs={};
+    // A held aim when entering a station (including RT repeat) belongs
+    // to the world. The next deliberate flick starts at the centre.
+    ui.tabs.tilted=true;
     ui.row=0;
     ui.quantity=1;
     ui.previewed=0;
@@ -686,18 +738,22 @@ int Short(const Plan& p,size_t index) {
 // stack that covers either request alone might not cover both together.
 void UpdateGoals(CInstance* first) {
     Counts stock;
-    for(auto& p:goals)
+    for(int who=1;who<=LastSeat();++who) if(Included(who)) {
+        auto& p=GoalFor(who);
         if(!p.recipe.cost.empty() && !ReadPlan(first,p,&stock)) p={};
-    for(int view=0;view<3;++view) {
-        auto& list=lists[view];
+    }
+    for(int view=0;view<=LastSeat();++view) {
+        if(view && !Included(view)) continue;
+        auto& list=view==0?lists[2]:view==1?lists[0]:AtSeat(lists[1],view);
         list={};
         std::string prefix="team   ";
         bool locked=false,unknown=false;
-        for(int i=0;i<2;++i) {
-            const auto& p=goals[i];
+        for(int who=1;who<=LastSeat();++who) {
+            if(!Included(who) || (view && view!=who)) continue;
+            const auto& p=GoalFor(who);
             const auto& r=p.recipe;
-            if((view!=2 && view!=i) || r.cost.empty()) continue;
-            if(view!=2) prefix=r.name+" x"+std::to_string(p.quantity)+"   ";
+            if(r.cost.empty()) continue;
+            if(view) prefix=r.name+" x"+std::to_string(p.quantity)+"   ";
             locked|=!p.unlocked;
             for(size_t j=0;j<r.cost.size();++j) {
                 auto [id,per]=r.cost[j];
@@ -782,7 +838,7 @@ void OpenBook(CInstance* first,Panel& ui,int owner) {
     book.entries=std::move(catalog.recipes);
     ui.previewed=0;
     if(book.entries.empty()) return;
-    const int item=ui.recipes.empty()?ui.job.item:ui.recipes[ui.row].item;
+    const int item=ui.recipes.empty() || ui.tabs.Empty()?ui.job.item:ui.recipes[ui.row].item;
     for(int i=0;i<int(book.entries.size());++i)
         if(book.entries[i].item==item) book.row=i;
     SelectPage(first,book,owner,ui.quantity);
@@ -809,6 +865,7 @@ void BookStep(CInstance* first,Panel& ui,const couch_input::Pad& pad,int owner) 
     }
     if((pad.pressed & XINPUT_GAMEPAD_B) || pad.pressed==XINPUT_GAMEPAD_START) {
         book={};
+        ui.tabs.tilted=true;
         const int shown=ui.quantity;
         if(ui.phase==Phase::Status || !RefreshCatalog(first,ui)) Refresh(first,ui);
         ui.batchChanged|=shown!=ui.quantity;
@@ -1107,10 +1164,13 @@ void Observe(CInstance* first,CInstance* second,bool menu) {
         // A new puppet or host ID is normal after a room change. Resolve
         // each current actor, then rebuild display data from the catalog.
         // No station, order or observation is restored from a recipe pin.
-        if(!goals[0].recipe.cost.empty() || !goals[1].recipe.cost.empty()) {
+        if(AnyGoals()) {
             for(auto* p:{first,second})
                 if(!LivePlayer(p,Integer(GetBuiltinReal(p,va::YYVar_id)))) return;
-            for(auto& p:goals) if(!p.recipe.cost.empty()) {
+            for(int who=1;who<=LastSeat();++who) {
+                if(!Included(who)) continue;
+                auto& p=GoalFor(who);
+                if(p.recipe.cost.empty()) continue;
                 auto name=couch_items::Label(first,p.recipe.item);
                 if(p.recipe.recognized)
                     for(auto& c:name) if(c>='A' && c<='Z') c=char(c+('a'-'A'));
@@ -1125,15 +1185,15 @@ void Observe(CInstance* first,CInstance* second,bool menu) {
         if(observation.menu || (observation.requested>0 && --observation.timeout<=0)) observation={};
         if(++polling%20==0) {
             PollReminders(first);
-            if(!goals[0].recipe.cost.empty() || !goals[1].recipe.cost.empty()) UpdateGoals(first);
+            if(AnyGoals() || !lists[2].rows.empty()) UpdateGoals(first);
         }
         return;
     }
     // Never let an order survive a shared screen, even for an interaction
     // that did not pass through the usual bookmark and restore path.
-    for(int owner:{1,2}) if(ForOwner(owner).phase==Phase::Waiting) {
-        Close(owner);
-        home::Notify("next batch cancelled",owner);
+    for(int who=1;who<=LastSeat();++who) if(Included(who) && StationFor(who).phase==Phase::Waiting) {
+        StationFor(who)={};
+        home::Notify("next batch cancelled",who);
     }
     // The global menu flag can precede creation of the crafting UI.
     if(!observation.menu) { observation.menu=true; observation.probe=12; }
@@ -1165,7 +1225,7 @@ static bool Show(CInstance* first,CInstance* station,int owner,bool inspect) {
     auto target=Identify(station);
     const int id=target.id;
     if(id<=0 || FindInstance(id)!=station ||
-       !InReach(first,owner==1?first:puppet::Instance(couch::kPeer),target)) return false;
+       !InReach(first,owner==1?first:puppet::Instance(couch::GuestPeer()),target)) return false;
     if (!Idle(first,id)) {
         int item=0,runs=0;
         if(Running(first,id,item,runs)) {
@@ -1202,7 +1262,7 @@ bool Active(int owner) { return (owner==1 || owner==2) && ForOwner(owner).target
 int Bookmark(int owner) {
     if(!Active(owner)) return -1;
     const auto& ui=ForOwner(owner);
-    bookmarks[owner-1]={ui.target,ui.recipes.empty()?-1:ui.recipes[ui.row].item};
+    bookmarks[owner-1]={ui.target,ui.recipes.empty() || ui.tabs.Empty()?-1:ui.recipes[ui.row].item};
     return ui.target.id;
 }
 bool Resume(CInstance* first,CInstance* actor,int owner,int id) {
@@ -1268,6 +1328,10 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         ui.book.axis=pad.y<-.6?-1:pad.y>.6?1:0;
         return false;
     }
+    if(party::Owner(owner)>2 && alone(XINPUT_GAMEPAD_Y)) {
+        home::Notify("p1 opens full menu",owner);
+        return false;
+    }
     const bool taken=PartnerQueued(owner,id);
     if(ui.phase!=Phase::Browse) {
         int item=0,runs=0;
@@ -1328,6 +1392,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
                         [item](const Recipe& r){return r.item==item;});
                     if(match==ui.recipes.end()) {
                         ui.recipes.clear();
+                        ui.tabs={};
                         home::Notify("no quick repeat",owner);
                         return false;
                     }
@@ -1358,6 +1423,14 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     if((++ui.catalogTicks>=30 || alone(XINPUT_GAMEPAD_A)) && RefreshCatalog(first,ui))
         return false;
     if(ui.recipes.empty()) return false;
+    if(ui.tabs.Flick(pad.rx,ui.recipes[ui.row].item)) {
+        ui.tabs.Restore(ui.recipes,ui.row,[](const Recipe& r){return r.item;});
+        ui.quantity=1;
+        ui.warning=ui.previewed=0;
+        ui.batchChanged=false;
+        Refresh(first,ui);
+        return false;
+    }
     constexpr unsigned chord=couch_input::kRT|XINPUT_GAMEPAD_X;
     // Track both halves until the last release, even if stock was too
     // low for a large preview. A fresh A must be a separate gesture.
@@ -1367,18 +1440,19 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     const bool confirm=alone(XINPUT_GAMEPAD_A) && !releasingChord;
     // Confirm only a quantity the player has already seen. A simultaneous
     // inventory change must not turn a requested batch into a smaller purchase.
-    if (++ui.tick%12==0 && !confirm) {
+    if ((++ui.tick%12==0 && !confirm) || (confirm && ui.tabs.mode!=catalogue::Tabs::All)) {
         const int shown=ui.quantity;
-        Refresh(first,ui);
+        if(Refresh(first,ui)) return false;
         if(shown!=ui.quantity) ui.batchChanged=true;
     }
+    if(ui.tabs.Empty()) return false;
     if (ui.warning) --ui.warning;
     const int axis=pad.y<-.6?-1:pad.y>.6?1:0;
     int delta=axis!=ui.axis?axis:0;
     ui.axis=axis;
     if (pad.pressed & XINPUT_GAMEPAD_DPAD_UP) delta=-1;
     if (pad.pressed & XINPUT_GAMEPAD_DPAD_DOWN) delta=1;
-    const int n=int(ui.recipes.size());
+    const int n=ui.tabs.Size();
     const int page=int(bool(pad.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER))-
                    int(bool(pad.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER));
     if (delta || page) {
@@ -1386,11 +1460,13 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         ui.batchChanged=false;
         ui.quantity=1;
         ui.previewed=0;
+        int pos=ui.tabs.position;
         if(page) {
             const int pages=(n+kRows-1)/kRows;
-            ui.row=(std::min)(n-1,((ui.row/kRows+pages+page)%pages)*kRows+ui.row%kRows);
-        } else ui.row=(ui.row+n+delta)%n;
-        Refresh(first,ui);
+            pos=(std::min)(n-1,((pos/kRows+pages+page)%pages)*kRows+pos%kRows);
+        } else pos=(pos+n+delta)%n;
+        ui.row=ui.tabs.rows[pos];
+        if(Refresh(first,ui)) return false;
     }
     const int adjust=int(bool(pad.pressed & XINPUT_GAMEPAD_DPAD_RIGHT))-
                      int(bool(pad.pressed & XINPUT_GAMEPAD_DPAD_LEFT));
@@ -1401,7 +1477,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         if(delta || page || (pad.down&chord)!=chord || (pad.down&~(chord|couch_input::kLT)) ||
            (pad.pressed&~(chord|couch_input::kLT))) return false;
         const int shown=ui.quantity;
-        Refresh(first,ui);
+        if(Refresh(first,ui)) return false;
         ui.batchChanged|=shown!=ui.quantity;
         const auto& r=ui.recipes[ui.row];
         if(LargeAllowed(ui.target,r) && r.available>kMaxBatch) {
@@ -1415,7 +1491,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     if (adjust || changeBatch) {
         ui.batchChanged=false;
         ui.previewed=0;
-        Refresh(first,ui);
+        if(Refresh(first,ui)) return false;
         const int cap=ui.recipes[ui.row].available;
         const int normal=std::clamp(cap,1,kMaxBatch);
         if(changeBatch) ui.quantity=ui.quantity==1?normal:1;
@@ -1462,19 +1538,34 @@ void Draw(CInstance* world,bool bottom,int owner) {
     const double y=h*(bottom ? (owner==1 ? .25 : .75) : .5)-207*s;
     const int accent=home::Color(owner==1 ? home::Config().color1 : home::Config().color2);
     const int gold=gui::Rgb(255,230,151), white=gui::kWhite;
+    catalogue::Compact panelSize{224,330};
+    if(!ui.book.open && ui.phase!=Phase::Waiting && ui.phase!=Phase::Status && !ui.recipes.empty()){
+        if(ui.tabs.Empty()) panelSize.unusedCosts=110;
+        else {
+            const int start=ui.tabs.position/kRows*kRows;
+            const int visible=(std::min)(kRows,ui.tabs.Size()-start);
+            panelSize.unusedRows=(kRows-visible)*29;
+            panelSize.unusedCosts=32;
+            for(int i=start;i<start+visible;++i)
+                if(ui.recipes[ui.tabs.rows[i]].cost.size()>2) panelSize.unusedCosts=0;
+        }
+    }
     auto text=[&](double dx,double dy,const std::string& str,double scale,int colour,int align=gui::kAlignLeft){
-        gui::Text(x+dx*s,y+dy*s,str,scale*s,colour,align);
+        gui::Text(x+dx*s,y+panelSize.Y(dy)*s,str,scale*s,colour,align);
     };
     auto band=[&](double dy,double height,int colour) {
+        dy=panelSize.Y(dy);
         gui::Fill({x+10*s,y+dy*s,x+422*s,y+(dy+height)*s},colour,.97);
     };
-    gui::PersonalPanel({x,y,x+432*s,y+414*s},s);
+    gui::PersonalPanel({x,y,x+432*s,y+panelSize.Height()*s},s);
     const auto& source=ui.book.selection.station;
     const auto heading=std::string(owner==1?"p1 ":"p2 ")+
         (ui.book.list?(combined[owner-1]?"team list":"my list"):source.empty()?ui.name:source);
     text(18,30,heading,(std::min)(1.04,(ui.book.open?11.:13.)/heading.size()),accent);
     const bool waiting=ui.phase==Phase::Waiting;
     const bool taken=PartnerQueued(owner,ui.target.id);
+    const bool extra=party::Owner(owner)>2;
+    const char* full=extra?"p1 opens full menu":party::Extended()?"hold y   full menu pauses all":"hold y   full menu pauses both";
     if(ui.book.open) {
         const auto& book=ui.book;
         const int red=gui::Rgb(255,154,151);
@@ -1490,13 +1581,16 @@ void Draw(CInstance* world,bool bottom,int owner) {
                 text(18,137,"no recipes pinned",.9,gold);
                 text(18,182,"r3 in the book to pin",.76,white);
             } else {
-                for(int i=0;i<2;++i) {
-                    if(!team && owner!=i+1) continue;
-                    const auto& pin=goals[i];
+                const bool compact=team && LastSeat()>2;
+                for(int who=1;who<=LastSeat();++who) {
+                    if(!Included(who) || (!team && party::Owner(owner)!=who)) continue;
+                    const auto& pin=GoalFor(who);
                     const auto& r=pin.recipe;
-                    const auto caption=std::string(i?"p2  ":"p1  ")+(r.cost.empty()?"no pin":
+                    const auto prefix=compact?std::to_string(who)+"  ":"p"+std::to_string(who)+"  ";
+                    const auto caption=prefix+(r.cost.empty()?"no pin":
                         r.name+" x"+std::to_string(pin.quantity)+(pin.unlocked?"":"  locked"));
-                    text(18,team?70+i*26:83,caption,(std::min)(.78,21./caption.size()),gold);
+                    const int col=compact?(who-1)%2:0, row=compact?(who-1)/2:who-1;
+                    text(18+col*202,team?70+row*26:83,caption,(std::min)(.78,(compact?10.:21.)/caption.size()),gold);
                 }
                 band(114,27,gui::Rgb(37,76,101));
                 text(20,127,"material",.68,white);
@@ -1607,35 +1701,42 @@ void Draw(CInstance* world,bool bottom,int owner) {
         if(!taken) text(412,309,"rt repeat",.78,gold,gui::kAlignRight);
         text(18,344,Tracking(ui,owner)?"x stop reminder":"x alert when free",.8,accent);
         text(18,378,"start book",.73,accent);
-        if(!taken) text(412,378,"hold y may pause",.70,white,gui::kAlignRight);
+        if(!taken) text(412,378,extra?"p1 full menu":"hold y may pause",.70,white,gui::kAlignRight);
         return;
     }
     if(ui.recipes.empty()) {
         text(18,89,"repeat a recipe",.94,gold);
-        text(18,136,"hold y for full menu",.8,white);
+        text(18,136,extra?"p1 opens full menu":"hold y for full menu",.8,white);
         text(18,173,"craft 2 at once from your bag",.73,white);
         text(18,210,"then use lt+a here again",.8,white);
         text(18,270,"only matching recipes",.8,white);
         text(18,300,"appear for this session",.8,white);
         text(18,340,"start   recipe book",.8,accent);
-        text(18,380,"hold y   full menu pauses both",.77,gold);
+        text(18,380,full,.71,gold);
         return;
     }
-    const int start=ui.row/kRows*kRows;
-    const auto pages=(ui.recipes.size()+kRows-1)/kRows;
-    text(18,68,pages>1?"lb rb  "+std::to_string(start/kRows+1)+"/"+std::to_string(pages):"recipe",.82,white);
-    text(228,68,"start book",.72,accent,gui::kAlignCenter);
-    text(412,68,"can make",.82,gold,gui::kAlignRight);
-    for (int i=start;i<(std::min)(start+kRows,int(ui.recipes.size()));++i) {
-        const auto& row=ui.recipes[i];
-        const int cy=100+(i-start)*34;
-        if (i==ui.row) band(cy-15,31,gui::Rgb(37,76,101));
-        couch_items::DrawIcon(world,row.item,x+29*s,y+cy*s,27*s);
-        text(54,cy,row.name,(std::min)(.93,14./row.name.size()),white);
-        text(412,cy,std::to_string(row.available),.91,row.available?gold:gui::Rgb(242,146,153),gui::kAlignRight);
+    const bool dutch=home::Config().dutch!=0;
+    ui.tabs.Draw(x,y,s,accent,dutch);
+    const int start=ui.tabs.position/kRows*kRows;
+    const int pages=(ui.tabs.Size()+kRows-1)/kRows;
+    text(18,90,pages>1?"lb rb  "+std::to_string(start/kRows+1)+"/"+std::to_string(pages):"recipe",.69,white);
+    text(228,90,"start book",.67,accent,gui::kAlignCenter);
+    text(412,90,"can make",.70,gold,gui::kAlignRight);
+    if(ui.tabs.Empty()) {
+        text(216,185,ui.tabs.mode==catalogue::Tabs::Ready?"nothing ready":"all recipes ready",.89,white,gui::kAlignCenter);
+        text(216,231,"move right stick to switch",.72,accent,gui::kAlignCenter);
+        text(216,276,"start   recipe book",.74,gold,gui::kAlignCenter);
+        return;
+    }
+    for (int i=start;i<(std::min)(start+kRows,ui.tabs.Size());++i) {
+        const auto& row=ui.recipes[ui.tabs.rows[i]];
+        const int cy=116+(i-start)*29;
+        if (i==ui.tabs.position) band(cy-13,27,gui::Rgb(37,76,101));
+        couch_items::DrawIcon(world,row.item,x+29*s,y+cy*s,24*s);
+        text(54,cy,row.name,(std::min)(.86,14./row.name.size()),white);
+        text(412,cy,std::to_string(row.available),.84,row.available?gold:gui::Rgb(242,146,153),gui::kAlignRight);
     }
     band(224,2,gui::Rgb(46,66,92));
-    const bool dutch=home::Config().dutch!=0;
     const auto& recipe=ui.recipes[ui.row];
     const bool large=ui.quantity>kMaxBatch;
     const bool shortfall=large && recipe.available<ui.quantity;
@@ -1653,9 +1754,16 @@ void Draw(CInstance* world,bool bottom,int owner) {
         const auto ingredient=recipe.cost[i];
         const double left=24+418.*(i%columns)/columns,dy=275+32.*(i/columns);
         const int have=recipe.stock[i], need=TotalCost(ingredient.second,ui.quantity);
-        couch_items::DrawIcon(world,ingredient.first,x+left*s,y+dy*s,23*s);
+        couch_items::DrawIcon(world,ingredient.first,x+left*s,y+panelSize.Y(dy)*s,23*s);
         auto label=(have<0?std::string("?"):std::to_string(have))+" / "+std::to_string(need);
-        text(left+18,dy,label,(std::min)(.79,(columns==2?8.:5.)/label.size()),have<need?gui::Rgb(250,148,148):white);
+        const bool shortItem=have>=0 && have<need;
+        const auto red=gui::Rgb(250,148,148);
+        const double cell=418./columns;
+        const auto deficit=shortItem?"-"+std::to_string(need-have):std::string{};
+        const double room=cell-34;
+        const double scale=(std::min)(.78,(room-(shortItem?10:0))/(18.*(label.size()+deficit.size())));
+        text(left+18,dy,label,scale,have<need?red:white);
+        if(shortItem) text(left+cell-16,dy,deficit,scale,red,gui::kAlignRight);
     }
     band(330,2,gui::Rgb(46,66,92));
     const bool next=ui.phase==Phase::Next;
@@ -1670,7 +1778,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
     text(412,352,dutch?"l/r aantal":"left/right qty",.72,gold,gui::kAlignRight);
     if(taken) text(18,389,"partner queued a batch",.75,gold);
     else if(next) text(18,389,"starts when free   "+std::to_string(ui.job.runs)+" left",.73,gold);
-    else text(18,389,"hold y   full menu pauses both",.75,gold);
+    else text(18,389,full,.70,gold);
     if(large && !shortfall && !taken) {
         ui.previewed=ui.quantity;
         ui.previewEpoch=couch_input::FocusEpoch();

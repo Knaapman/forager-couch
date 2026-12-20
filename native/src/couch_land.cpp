@@ -1,3 +1,4 @@
+#include "party_seats.h"
 // Each player reviews a separate quote against the same world and wallet.
 #include "couch_land.h"
 #include "couch_hold.h"
@@ -38,7 +39,7 @@ struct Panel {
     int tile=24, direction=0, repeat=0, warning=0, ticks=0;
     Notice notice=Notice::None;
     Quote quote{};
-    int players[2]={-1,-1};
+    int players[4]={-1,-1,-1,-1};
     double money=-1;
     std::array<bool,count> owned{};
 };
@@ -47,7 +48,10 @@ std::array<Price,count> prices{};
 bool purchasing=false;
 int pending=-1;
 struct Pin { int tile=-1; ULONGLONG until=0; };
-Pin pins[2];
+Pin pins[4];
+#ifdef COUCH_FOUR
+party::GuestBank couch_landpanelsSeats(panels[1]);
+#endif
 bool Valid(int owner) { return owner==1 || owner==2; }
 bool World(CInstance* p) { return p && GetBuiltinReal(p,va::YYVar_room)==kRoomGame; }
 int InstanceId(double value) {
@@ -95,6 +99,8 @@ bool Adjacent(const Panel& ui,int i) {
 void Refresh(CInstance* p,Panel& ui) {
     ui.players[0]=Tile(p);
     ui.players[1]=Tile(puppet::Instance(couch::kPeer));
+    if(party::Extended()) for(int i=2;i<=4;++i)
+        ui.players[i-1]=party::Joined(i)?Tile(puppet::Instance(net::PeerId(i-1))):-1;
     const int player=InstanceId(GetBuiltinReal(p,va::YYVar_id));
     ui.money=player>0 && FindInstance(player)==p ? Read(player,coins) : -1;
     for (int i=0;i<count;++i) ui.owned[i]=Check(p,hasIsland,i);
@@ -320,15 +326,17 @@ std::string Amount(double n) {
 
 bool Active(int owner) { return Valid(owner) && panels[owner-1].open; }
 void Close(int owner) { if (Valid(owner)) panels[owner-1]={}; }
-void Reset() { Close(1); Close(2); prices={}; pending=-1; pins[0]=pins[1]={}; }
-int Marker(int owner) {
-    if(!Valid(owner)) return -1;
-    const auto& pin=pins[owner-1];
+void Reset() { Close(1); Close(2); prices={}; pending=-1; for(auto& pin:pins) pin={}; }
+static int PinAt(int seat) {
+    const auto& pin=pins[seat-1];
     return GetTickCount64()<pin.until ? pin.tile : -1;
+}
+int Marker(int owner) {
+    return Valid(owner)?PinAt(party::Owner(owner)):-1;
 }
 bool ToggleMarker(int owner,int tile) {
     if(!Valid(owner) || tile<0 || tile>=count) return false;
-    auto& pin=pins[owner-1];
+    auto& pin=pins[party::Owner(owner)-1];
     if(Marker(owner)==tile) pin={};
     else {
         pin={tile,GetTickCount64()+30000};
@@ -352,7 +360,7 @@ bool Open(CInstance* first,int owner) {
     if (!ui.owned[24]) return false;
     Offers(first).Get(-1);
     ui.open=true;
-    if (ui.players[owner-1]>=0) ui.tile=ui.players[owner-1];
+    if (ui.players[party::Owner(owner)-1]>=0) ui.tile=ui.players[party::Owner(owner)-1];
     Log("couch: P%d land preview at %d,%d",owner,ui.tile%side,ui.tile/side);
     return true;
 }
@@ -507,6 +515,21 @@ void Draw(int owner,bool bottom) {
             box(left+2,top+2,26,26,gui::Rgb(7,15,28));
             box(left+6,top+6,18,18,colour);
         }
+        if(party::Extended()){
+            for(int n=0;n<4;++n) if(party::Joined(n+1)) {
+                const int tint=home::Color(party::ColorIndex(n+1,cfg.color1,cfg.color2));
+                const int pos=left+1+7*n;
+                if(PinAt(n+1)==i){
+                    box(pos,top+22,7,7,gui::Rgb(7,15,28));
+                    box(pos+1,top+23,5,5,tint);
+                }
+                if(ui.players[n]==i){
+                    box(pos,top+7,7,13,gui::Rgb(9,24,43));
+                    box(pos+1,top+9,5,9,tint);
+                }
+            }
+            continue;
+        }
         for(int n=0;n<2;++n) if(Marker(n+1)==i) {
             box(left+1+14*n,top+22,14,7,gui::Rgb(7,15,28));
             box(left+3+14*n,top+23,10,5,home::Color(n?cfg.color2:cfg.color1));
@@ -524,8 +547,15 @@ void Draw(int owner,bool bottom) {
     key(116,land,nl?"in bezit":"owned");
     key(149,edge,nl?"grens":"adjacent");
     key(182,sea,nl?"te ver":"distant");
-    text(271,219,"p1",.85,home::Color(cfg.color1));
-    text(344,219,"p2",.85,home::Color(cfg.color2));
+    if(party::Extended()){
+        for(int n=0;n<4;++n) if(party::Joined(n+1)){
+            const std::string number(1,char('1'+n));
+            text(271+n*36,219,number,.88,home::Color(party::ColorIndex(n+1,cfg.color1,cfg.color2)));
+        }
+    } else {
+        text(271,219,"p1",.85,home::Color(cfg.color1));
+        text(344,219,"p2",.85,home::Color(cfg.color2));
+    }
     box(271,241,140,2,gui::Rgb(46,66,92));
     const bool offer=Adjacent(ui,ui.tile);
     const double price=review ? ui.quote.price.value : prices[ui.tile].value;
@@ -544,7 +574,7 @@ void Draw(int owner,bool bottom) {
     if(review && ui.quote.held>0) box(12,348,408*ui.quote.held/60,5,accent);
     text(18,372,(review?(nl?"houd a koop ":"hold a buy "):(nl?"a bekijk ":"a review "))+square,.82,
          offer?accent:ui.warning?red:soft);
-    text(414,372,nl?"houd y kaart":"hold y map",.8,white,gui::kAlignRight);
+    if(party::Owner(owner)<3) text(414,372,nl?"houd y kaart":"hold y map",.8,white,gui::kAlignRight);
     const char* message=nullptr;
     switch (ui.notice) {
     case Notice::Locked: message=nl?"land niet beschikbaar":"land unavailable"; break;
