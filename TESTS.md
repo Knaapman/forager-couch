@@ -2,7 +2,7 @@
 
 Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md).
 
-**Offline coverage.** All 23 runs passed with 808 group results. They cover both the older two-player behavior and the new four-seat paths, including simulated game objects, input reports, filesystem recovery and a mock Steam library. Other checks cover 46 numbered regression cases, balance reports, object catalogue validation and package integrity.
+**Offline coverage.** All 23 runs passed with 840 group results. They cover both the older two-player behavior and the new four-seat paths, including simulated game objects, input reports, filesystem recovery and a mock Steam library. Other checks cover 46 numbered regression cases, balance reports, object catalogue validation and package integrity.
 
 - Join two guests on one frame. Disconnect P2 or P4 and keep the remaining seats stable. Rejoin, use different tools and take damage independently.
 - Split north and then east, cross for an extended period, merge and split again. Check panels, cursors and hints against different viewport sizes.
@@ -11,13 +11,31 @@ Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build
 - Simulate the input picker. Only a neutral first test pad gets Right. The runner must poll Right and a release before receiving one A. Check late connection, loss of focus, no release, manual input and capability queries.
 - Save and restore synthetic party records. Exercise direct upgrade, rollback and removal against temporary files.
 
+## Alpha 4 movement and split-screen tests
+
+The production camera and HUD code ran against simulated GameMaker calls without launching the game. The [route runner](tools/gametest/couch_view_test/README.md) checked **2,496 scenarios across 1,008,825 frames** at five display sizes from 1024 × 768 to 2560 × 1080. The main checks were pane ownership, visible actors and cursors, culling coverage, menu placement, stable sides and recovery.
+
+| Cases | What we exercised |
+| ---: | --- |
+| 760 | Every seat takes a trip in eight directions across all seven local party combinations with P1. Each route splits once and reunites once. |
+| 480 | One player crosses a trio, then a teammate leaves the trio to join them. Half of the runs temporarily return the display to the native camera. |
+| 80 | Each of four explorers leaves in each cardinal direction. The remaining players and explorer open and close backpacks in all 16 combinations. |
+| 496 | Every assignment of the active players to four corners. This includes 1,152 guest disconnects and rejoins. |
+| 80 | One to four borrowed cameras become unavailable, then return. No writes to reserved surface cameras during the outage. |
+| 280 | Repeatable mixed movement, personal menus, simultaneous placement, changing display size, late updates, missing actors and 560 overlay interruptions. |
+| 320 | One or three teammates already have a backpack open when someone leaves in any of eight directions. |
+
+A separate 16-second replay at 1280 × 720 follows P4 east. P3 checks a backpack and P2 catches up with P4. Giving P2 a temporary view on the destination side reduced the measured final handoff from roughly 400 to 33 GUI pixels. P1 and P3 stayed in place at that handoff. The largest single step for P2 was 81 pixels when the third view opened. Some repositioning remains visible.
+
+The extended HUD checks cover clipped menus and simultaneous spending warnings. A card still outside the player's pane cannot authorize a purchase or summon. A separate rescue test covers an unplugged P2 at timer expiry, held input during defeat and a fresh join after simulated respawn.
+
 ## Alpha 2 teammate healing
 
 - The item tests cover all 12 sender and recipient combinations with four seats. They execute the production picker and payment code using simulated controllers, GameMaker calls and inventory. They cover capped healing and energy, shared Gluttony XP, the final serving, failed removal, cancellation, stale selection and an unspawned character.
 - The combat tests run the gesture against simulated characters and a substitute payment handler. They check interrupted holds, ties, full health, disconnects, one target receiving overlapping requests and two separate pairs healing at once. The item tests exercise the real mod payment handler separately with simulated inventory.
 - The two test paths still need a live check together. On a disposable world, test both directions with two pads, then a group of four. Record the stock and all four sets of vitals before and after each use. Verify that split panels show the intended seat, an early release cancels, and Down alone still eats.
 
-### Alpha 3 camera checks
+## Alpha 3 camera checks
 
 Both the regular and diagnostic x86 DLLs compiled. The 808 results include 40 camera and interface groups, eight motion groups, eight HUD and action groups, and 32 placement groups. Different builds can run the same checks. These are simulated results.
 

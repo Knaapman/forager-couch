@@ -269,6 +269,328 @@ static void Resume() {
     puts("PASS overlay resume keeps feasible topology, drops stale dwell and checks changed positions and seats");
 }
 
+static unsigned Group(const Plan& p,int i) {return p.members[Index(p,i)];}
+static bool Overlap(Rect a,Rect b) {
+    return a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h;
+}
+static void Hold(Tracker& t,const Frame& f,int n=60) {
+    for(int tick=0;tick<n;++tick) Step(t,f);
+}
+static void Stable(const Plan& before,const Plan& after,int seat,const Frame& f) {
+    if(Overlap(Tile(before,seat),Tile(after,seat))) return;
+    std::fprintf(stderr,"Seat %d moved when shape %d (%x,%x,%x,%x) became %d (%x,%x,%x,%x) at",
+        seat+1,before.shape,before.members[0],before.members[1],before.members[2],before.members[3],
+        after.shape,after.members[0],after.members[1],after.members[2],after.members[3]);
+    for(auto a:f.actor) std::fprintf(stderr," (%.2f,%.2f)",a.x,a.y);
+    std::fprintf(stderr,"\n");
+    CHECK(false);
+}
+// Rotate and mirror a path. Test screen-space symmetry separately from
+// membership; a tall or wide pane can be the better fit on different axes.
+static Position Axis(int orientation,double x,double y=0) {
+    if(orientation&1) x=-x;
+    if(orientation&2) y=-y;
+    return orientation&4?Position{y,x}:Position{x,y};
+}
+static void Departures() {
+    int runs=0;
+    for(unsigned mask=1;mask<16;++mask) if(Size(mask)>1)
+        for(int i=0;i<4;++i) if(mask&(1u<<i))
+            for(int x=-1;x<=1;++x) for(int y=-1;y<=1;++y) if(x || y)
+                for(int width:{240,320,420}) {
+                    Frame f{mask};
+                    f.width=width;
+                    Tracker t;
+                    int changes=0;
+                    for(int tick=0;tick<=210;++tick) {
+                        const double d=4.*(std::max)(0,72-std::abs(72-tick));
+                        f.actor[i]={x*d,y*d};
+                        const auto prior=t.current;
+                        const auto p=Step(t,f);
+                        if(tick && !(p==prior)) ++changes;
+                        if(tick==72) CHECK(p.Count()==2);
+                        if(p.Count()==1) continue;
+                        CHECK(p.Count()==2 && Group(p,i)==(1u<<i));
+                        const auto r=Tile(p,i);
+                        if(p.shape==1) CHECK((x<0 && r.x==0) || (x>0 && r.x>0));
+                        if(p.shape==2) CHECK((y<0 && r.y==0) || (y>0 && r.y>0));
+                    }
+                    CHECK(t.current.Count()==1 && changes==2);
+                    ++runs;
+                }
+    CHECK(runs==672);
+    puts("PASS 672 round trips covering every seat, edge, diagonal and sparse multi-seat roster at three widths");
+}
+
+static void Trios(int a,int b,int c,int dir) {
+    Frame f{(1u<<a)|(1u<<b)|(1u<<c)};
+    Tracker t;
+    f.actor[a]=Axis(dir,-220);
+    f.actor[b]=f.actor[c]=Axis(dir,220);
+    const auto columns=Step(t,f);
+    CHECK(columns.Count()==2 && Group(columns,a)==(1u<<a));
+    for(int tick=0;tick<=70;++tick) {
+        f.actor[b]=Axis(dir,220,-3.*tick);
+        const auto p=Step(t,f);
+        Stable(columns,p,a,f);
+        Stable(columns,p,c,f);
+    }
+    const auto tee=t.current;
+    CHECK(tee.Count()==3);
+    for(int tick=0;tick<=110;++tick) {
+        f.actor[b]=Axis(dir,220.-4.*tick,-210.);
+        const auto p=Step(t,f);
+        CHECK(p==tee);
+    }
+    for(int tick=0;tick<=70;++tick) {
+        f.actor[b]=Axis(dir,-220,-210.+3.*tick);
+        const auto p=Step(t,f);
+        Stable(tee,p,a,f);Stable(tee,p,c,f);
+    }
+    Hold(t,f);
+    CHECK(t.current.Count()==2 && Group(t.current,a)==Group(t.current,b));
+    Stable(columns,t.current,a,f);Stable(columns,t.current,c,f);
+    f.actor[c]=f.actor[a];
+    Hold(t,f);
+    CHECK(t.current.Count()==1);
+}
+
+static void Branches() {
+    int order[]={0,1,2,3};
+    do {
+        const int a=order[0],b=order[1],c=order[2],d=order[3];
+        for(int dir=0;dir<8;++dir) {
+            Trios(a,b,c,dir);
+            Frame f{15};
+            Tracker t;
+            for(int tick=0;tick<=60;++tick) {
+                f.actor[a]=f.actor[b]=Axis(dir,-4.*tick);
+                f.actor[c]=f.actor[d]=Axis(dir,4.*tick);
+                Step(t,f);
+            }
+            const auto halves=t.current;
+            CHECK(halves.Count()==2 && Group(halves,a)==((1u<<a)|(1u<<b)));
+            for(int tick=0;tick<=60;++tick) {
+                f.actor[a]=Axis(dir,-240,-4.*tick);
+                const auto p=Step(t,f);
+                CHECK(Group(p,c)==Group(halves,c));
+                for(int i=0;i<4;++i) Stable(halves,p,i,f);
+            }
+            const auto tee=t.current;
+            CHECK(tee.Count()==3 && Group(tee,a)==(1u<<a) && Group(tee,b)==(1u<<b));
+            for(int tick=0;tick<=60;++tick) {
+                f.actor[d]=Axis(dir,240,4.*tick);
+                const auto p=Step(t,f);
+                for(int i=0;i<4;++i) Stable(tee,p,i,f);
+            }
+            CHECK(t.current.Count()==4);
+            f.actor[b]=f.actor[a];f.actor[c]=f.actor[d];
+            Hold(t,f);
+            CHECK(t.current==halves);
+        }
+    } while(std::next_permutation(order,order+4));
+    puts("PASS 192 sparse triplet transfers and 192 pair splits through both T axes, four corners and reunions");
+}
+
+static void Transfers() {
+    int order[]={0,1,2,3};
+    do {
+        const int solo=order[0],visitor=order[1],a=order[2],b=order[3];
+        for(int dir:{0,1,4,5}) {
+            Frame f{15};
+            Tracker t;
+            for(int tick=0;tick<=120;++tick) {
+                const double x=180.-3.*tick;
+                f.actor[solo]=Axis(dir,x);
+                f.actor[visitor]=Axis(dir,-x);
+                f.actor[a]=Axis(dir,-x,-6);f.actor[b]=Axis(dir,-x,6);
+                const auto prior=t.current;
+                const auto p=Step(t,f);
+                CHECK(p.Count()==2 && Group(p,solo)==(1u<<solo));
+                if(tick) CHECK(p==prior);
+            }
+            const auto crossed=t.current;
+            // The lone player and the two stationary teammates have
+            // crossed. A fourth player changes teams via a temporary pane.
+            for(int tick=0;tick<160;++tick) {
+                f.actor[visitor]=Axis(dir,(std::max)(-180.,180.-4.*tick));
+                const auto p=Step(t,f);
+                Stable(crossed,p,solo,f);
+                Stable(crossed,p,a,f);
+                Stable(crossed,p,b,f);
+                CHECK(Group(p,a)==Group(p,b));
+            }
+            CHECK(t.current.Count()==2 && Group(t.current,solo)==((1u<<solo)|(1u<<visitor)));
+            f.actor[solo]=f.actor[visitor]=f.actor[a];
+            Hold(t,f);
+            CHECK(t.current.Count()==1);
+        }
+    } while(std::next_permutation(order,order+4));
+    puts("PASS 96 crossed 3+1 groups, moving partner transfers and complete reunions");
+}
+
+static void Staggered() {
+    const Position goals[]={{-247,-214},{209,-179},{-173,221},{239,185}};
+    int order[]={0,1,2,3};
+    do {
+        for(int dir=0;dir<8;++dir) {
+            Tracker t;
+            Frame f{15};
+            for(int stage=0;stage<4;++stage) {
+                const int seat=order[stage];
+                const auto target=goals[seat];
+                for(int n=0;n<=76;++n) {
+                    const double u=n/76.;
+                    f.actor[seat]=Axis(dir,u*target.x,u*target.y);
+                    const auto prior=t.current;
+                    const auto p=Step(t,f);
+                    for(int j=0;j<stage;++j) {
+                        const int parked=order[j];
+                        CHECK(Group(p,parked)==(1u<<parked));
+                        Stable(prior,p,parked,f);
+                    }
+                }
+                CHECK(t.current.Count()==(std::min)(4,stage+2));
+            }
+            const auto settled=t.current;
+            Hold(t,f,30);
+            CHECK(t.current==settled);
+        }
+    } while(std::next_permutation(order,order+4));
+    puts("PASS 192 asymmetric four-corner departure orders keep parked solo panes anchored");
+}
+
+static void Joins() {
+    int order[]={0,1,2,3};
+    do {
+        const int a=order[0],b=order[1],c=order[2],d=order[3];
+        for(int dir=0;dir<8;++dir) {
+            Tracker t;
+            Frame f{(1u<<a)|(1u<<b)};
+            f.actor[a]=Axis(dir,-200,-45);
+            f.actor[b]=Axis(dir,200,45);
+            const auto first=Step(t,f);
+            std::swap(f.actor[a],f.actor[b]);
+            CHECK(Step(t,f)==first);
+            f.actor[c]=f.actor[a];
+            f.active|=1u<<c;
+            auto p=Step(t,f);
+            CHECK(p.Count()==2 && Group(p,a)==Group(p,c));
+            Stable(first,p,a,f);Stable(first,p,b,f);
+            f.actor[d]=f.actor[b];
+            f.active=15;
+            p=Step(t,f);
+            CHECK(p.Count()==2 && Group(p,a)==Group(p,c) && Group(p,b)==Group(p,d));
+            Stable(first,p,a,f);Stable(first,p,b,f);
+            // The original controllers leave in sequence. New seats
+            // should keep the same panes when playing alone.
+            f.active^=1u<<a;
+            p=Step(t,f);
+            CHECK(p.Count()==2);
+            Stable(first,p,b,f);
+            CHECK(Overlap(Tile(first,a),Tile(p,c)));
+            f.active^=1u<<b;
+            const auto remaining=Step(t,f);
+            CHECK(remaining.Count()==2);
+            Stable(p,remaining,c,f);Stable(p,remaining,d,f);
+            f.active=15;
+            CHECK(Step(t,f).Count()==2);
+            Stable(remaining,t.current,c,f);Stable(remaining,t.current,d,f);
+        }
+    } while(std::next_permutation(order,order+4));
+    puts("PASS 192 crossed hot joins, replacement of original seats and simultaneous returns");
+}
+
+static void Shuffled() {
+    const Position goals[]={{-234,-214},{209,-179},{-193,219},{237,181}};
+    int order[]={0,1,2,3};
+    do {
+        for(int dir=0;dir<8;++dir) {
+            const int a=order[0],b=order[1],c=order[2],d=order[3];
+            Frame f{15};
+            Tracker t;
+            for(int i=0;i<4;++i) f.actor[i]=Axis(dir,goals[i].x,goals[i].y);
+            const auto grid=Step(t,f);
+            CHECK(grid.Count()==4);
+            f.actor[b]=f.actor[a];
+            Hold(t,f);
+            CHECK(t.current.Count()==3 && Group(t.current,a)==Group(t.current,b));
+            Stable(grid,t.current,c,f);Stable(grid,t.current,d,f);
+            const auto tee=t.current;
+            f.actor[d]=f.actor[c];
+            Hold(t,f);
+            CHECK(t.current.Count()==2 && Group(t.current,a)==Group(t.current,b) && Group(t.current,c)==Group(t.current,d));
+            Stable(tee,t.current,a,f);Stable(tee,t.current,c,f);
+            f.actor[b]=f.actor[c];
+            Hold(t,f);
+            CHECK(t.current.Count()==2 && Group(t.current,a)==(1u<<a));
+            f.actor[a]=f.actor[c];
+            Hold(t,f);
+            CHECK(t.current.Count()==1);
+        }
+    } while(std::next_permutation(order,order+4));
+    puts("PASS 192 asymmetric adjacent and diagonal pairings followed by triple and full regrouping");
+}
+
+static void Scarcity() {
+    Frame f{3,0,{{-200,0},{200,0}}};
+    double angle=1;
+    f.context=&angle;
+    f.pressure=[](unsigned mask,Rect tile,void* context) {
+        if(mask==3) return 2.;
+        if(mask==2) return 0.;
+        const double a=*static_cast<double*>(context);
+        return a==0?(tile.w==1.?0.:1.02):1.02+(tile.w==1.?a:-a)*.0004;
+    };
+    Tracker t;
+    const auto columns=Step(t,f);
+    CHECK(columns.shape==1);
+    for(int tick=0;tick<120;++tick) {
+        angle=tick%2?1.:-1.;
+        CHECK(Step(t,f)==columns);
+    }
+    angle=0;
+    CHECK(Step(t,f).shape==2);
+    puts("PASS distant builder cursor jitter does not rotate equally overloaded panes, a safe pane wins immediately");
+}
+
+static void ExtendedReunions() {
+    // At 320x180, these separations fit the full dimension for a
+    // reunion, but do not fit the equivalent half-width/height pane.
+    int order[]={0,1,2,3};
+    do {
+        const int a=order[0],b=order[1],c=order[2],d=order[3];
+        for(int dir:{0,1,4,5}) for(bool triple:{false,true}) {
+            Frame f{15};
+            Tracker t;
+            const bool tall=(dir&4)!=0;
+            const double radius=tall?30.:50.;
+            f.actor[a]=Axis(dir,-220,-180);f.actor[b]=Axis(dir,-220,180);
+            f.actor[c]=Axis(dir,220,-180);f.actor[d]=Axis(dir,220,180);
+            CHECK(Step(t,f).Count()==4);
+            f.actor[a]=Axis(dir,-220-radius);f.actor[b]=Axis(dir,-220+radius);
+            Hold(t,f);
+            CHECK(t.current.Count()==3 && Group(t.current,a)==Group(t.current,b));
+            CHECK((tall?Tile(t.current,a).h:Tile(t.current,a).w)==1.);
+            f.actor[c]=Axis(dir,triple?-220:220-radius);
+            f.actor[d]=Axis(dir,triple?220:220+radius);
+            Hold(t,f);
+            const auto halves=t.current;
+            CHECK(halves.shape==(tall?1:2));
+            CHECK(Group(halves,a)==Group(halves,b) && Group(halves,a)!=Group(halves,d));
+            CHECK(Group(halves,c)==Group(halves,triple?a:d));
+            Hold(t,f);
+            CHECK(t.current==halves);
+            f.actor[d]=Axis(dir,-220+radius*.5);
+            f.actor[c]=Axis(dir,-220-radius*.5);
+            Hold(t,f);
+            CHECK(t.current.Count()==1);
+        }
+    } while(std::next_permutation(order,order+4));
+    puts("PASS 192 extended reunions needing the long arm of a T, then full-width or full-height pair and trio panes");
+}
+
 int main() {
     Rosters();Crossings();Clocks();Families();Partners();Ratio();Panels();Resume();
+    Departures();Branches();Transfers();Staggered();Joins();Shuffled();Scarcity();ExtendedReunions();
 }

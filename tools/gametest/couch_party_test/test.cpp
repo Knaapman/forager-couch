@@ -5,6 +5,176 @@
 #include "intro.h"
 #undef COUCH_INPUT_TEST
 
+// Exercise actual co-op movement and rescue steps. The native host,
+// inventory panels, XInput reports and world objects remain simulated.
+static void WanderTests(){
+    using namespace sim;
+    using namespace coop;
+    using namespace coop::couch;
+    constexpr unsigned start=XINPUT_GAMEPAD_START,revive=XINPUT_GAMEPAD_A;
+    constexpr unsigned recall=couch_input::kLT|XINPUT_GAMEPAD_B;
+    auto fresh=[&](int count){
+        Reset();home::Config()={};
+        camera=lostViews=trackHeld=false;slot=3;room=yyc::kRoomGame;
+        one={1,660,640,3};privateSeat=activeBoss=0;
+        resource=target=live=hostBag=bag=menu=false;
+        fps=60;barrier=0;
+        for(int i=2;i<=4;++i){
+            home::Data(i)={};created[i]=false;guestPad[i]={};held[i]=0;
+        }
+        trackHeld=true;step();
+        for(int i=3;i<=count;++i) guestPad[i]={true,i-1,0,0,0,0,start};
+        step(1,start);
+        for(int i=3;i<=count;++i) guestPad[i]={true,i-1};
+        step(2);
+        CHECK(live && party::Count()==count && party::game.online==party::Mask());
+    };
+    auto drive=[](int seat,int n,float x=0,float y=0,unsigned key=0,bool connected=true){
+        if(seat==2) step(n,key,x,y,connected);
+        else {
+            guestPad[seat]={connected,seat-1,x,y,0,0,key};
+            step(n);
+            guestPad[seat]={connected,seat-1};
+        }
+    };
+    for(int count:{3,4}) for(int seat=2;seat<=count;++seat){
+        fresh(count);
+        auto& self=*actorAt(seat);
+        const auto ox=self.x,oy=self.y;
+        const int observer=seat==2?3:2;
+        const auto other=*actorAt(observer);
+        const auto resting=home::Data(observer).energy;
+        privateSeat=observer;
+        drive(seat,155,1);
+        CHECK(self.x>one.x+260 && self.y==oy && home::Data(seat).x==self.x);
+        CHECK(actorAt(observer)->x==other.x && actorAt(observer)->y==other.y);
+        CHECK(home::Data(observer).energy==resting && home::Data(seat).energy<resting);
+        const auto beach=self.x;
+        privateSeat=seat;
+        drive(seat,20,-1,0,couch_input::kRT);
+        CHECK(self.x==beach && !party::Voting());
+        privateSeat=0;hostBag=true;
+        const int priorHits=hits,priorHarvest=harvested;
+        rock={4,self.x+14,self.y,2};resource=true;step();
+        party::As(seat,[&]{CHECK(actor::preview.target==rock.id && actor::preview.cx==rock.x);});
+        party::As(observer,[&]{CHECK(actor::preview.target!=rock.id);});
+        drive(seat,1,0,0,couch_input::kRT);
+        CHECK(hits==priorHits+1 && harvested==priorHarvest+1 && rock.hp<=0 && depth==0);
+        resource=hostBag=false;
+        drive(seat,155,-1);
+        CHECK(std::hypot(self.x-ox,self.y-oy)<.1 && home::Data(seat).x==self.x);
+        CHECK(!Reviving() && !party::Voting() && party::Count()==count);
+    }
+    puts("PASS all guest seats walk away, browse independently, aim and harvest on a distant island, then walk back");
+
+    for(int count:{3,4}) for(int seat=2;seat<=count;++seat){
+        fresh(count);
+        auto& self=*actorAt(seat);
+        drive(seat,132,0,-1);
+        const auto farY=self.y;
+        CHECK(one.y-farY>220);
+        activeBoss=45;camera=lostViews=true;
+        home::Data(seat).hp=0;step();
+        const int started=party::game.falls[seat].left;
+        CHECK(party::Seconds(seat)==12 && combatLock);
+        drive(seat,60,0,0,recall);
+        party::As(seat,[&]{CHECK(g.recall==60*unit);});
+        drive(seat,57,0,0,0,false);
+        CHECK(party::Down(seat) && party::Count()==count && self.y==farY);
+        CHECK(!(party::game.online&party::Bit(seat)) && party::game.falls[seat].left==started-117*unit);
+        party::As(seat,[&]{CHECK(!g.recall);});
+        if(seat>2){
+            guestPad[seat]={true,0,0,0,0,0,recall};step(4);
+            CHECK(!(party::game.online&party::Bit(seat)));
+            party::As(seat,[&]{CHECK(!g.recall);});
+        }
+        drive(seat,1);CHECK(party::game.online==party::Mask());
+        drive(seat,89,0,0,recall);
+        CHECK(party::Down(seat) && self.y==farY && !party::HelpPercent(seat));
+        drive(seat,1,0,0,recall);
+        CHECK(party::Down(seat) && std::hypot(self.x-one.x,self.y-one.y)<=16.1);
+        CHECK(!party::HelpPercent(seat) && party::Seconds(seat)<=9);
+        step();lead(89,revive);CHECK(party::Down(seat) && party::HelpPercent(seat)==98);
+        lead(1,revive);CHECK(!Reviving() && home::Data(seat).hp>0 && party::Count()==count);
+    }
+    puts("PASS every distant guest KO keeps the seat and clock through unplug, wrong-slot input, fresh recall and nearby rescue");
+
+    for(int seat:{2,3,4}){
+        fresh(4);
+        drive(seat,148,-1);
+        const auto original=*actorAt(seat);
+        home::Data(seat).hp=0;step();camera=lostViews=true;
+        const int remaining=party::game.falls[seat].left;
+        drive(seat,remaining/int(unit)-1,0,0,0,false);
+        CHECK(party::game.falls[seat].left==unit && !party::game.failed);
+        CHECK(actorAt(seat)->x==original.x && !home::Data(seat).hp);
+        drive(seat,1,0,0,0,false);
+        CHECK(NativeDeathActive() && one.hp==0);
+        one.hp=1;drive(seat,5,0,0,0,false);
+        CHECK(!NativeDeathActive() && !Reviving() && !party::Joined(seat));
+        drive(seat,1,0,0,start);drive(seat,1);
+        CHECK(home::Data(seat).hp==1 && party::Joined(seat));
+        CHECK(party::Count()==4 && std::hypot(actorAt(seat)->x-one.x,actorAt(seat)->y-one.y)<=16.1);
+    }
+    puts("PASS every disconnected guest can time out at distance, native defeat and a verified respawn regroup all four");
+
+    for(int count:{3,4}){
+        fresh(count);
+        const auto p2=two,p3=third,p4=fourth;
+        privateSeat=3;
+        for(int i=0;i<190;++i){
+            one.x-=1;one.y+=1;
+            camera=i%2==0;lostViews=i>45;
+            step();
+            CHECK(two.x==p2.x && two.y==p2.y && third.x==p3.x && third.y==p3.y);
+            CHECK(count==3 || (fourth.x==p4.x && fourth.y==p4.y));
+        }
+        privateSeat=0;camera=lostViews=true;
+        CHECK(!party::Gathered(3));
+        one.hp=0;step();CHECK(P1Down());
+        drive(3,30,0,0,revive);CHECK(!party::HelpPercent(1));
+        drive(3,135,-1,1,revive);
+        CHECK(std::hypot(third.x-one.x,third.y-one.y)<26 && !party::HelpPercent(1));
+        step();drive(3,90,0,0,revive);
+        CHECK(!Reviving() && one.hp>=1 && two.x==p2.x && two.y==p2.y);
+    }
+    puts("PASS P1 walks away from browsing and idle guests, P3 returns under camera loss and rescues with a fresh hold");
+    fresh(4);
+    guestPad[3].x=-1;guestPad[4].y=1;step(148,0,1);
+    const auto east=two.x;
+    CHECK(east>one.x+260 && third.x<one.x-260 && fourth.y>one.y+260);
+    camera=lostViews=true;guestPad[3]={};guestPad[4]={};step();
+    CHECK(party::Mask()==3 && !created[3] && !created[4] && live);
+    step(30,0,1);CHECK(two.x==east && home::Data(2).x==east);
+    for(int i:{3,4})guestPad[i]={true,i-1,0,0,0,0,start};
+    step();for(int i:{3,4})guestPad[i]={true,i-1};
+    step();CHECK(party::Mask()==15 && two.x==east);
+    CHECK(std::abs(third.x-one.x)<=16 && std::abs(fourth.y-one.y)<=16);
+    lostViews=false;step(4,0,1);CHECK(two.x>east);
+    puts("PASS distant P2 retains position while P3 and P4 leave and rejoin together under camera shortage");
+
+    fresh(4);
+    guestPad[3].x=guestPad[4].x=-1;step(175);
+    guestPad[3].x=guestPad[4].x=0;
+    step(2,0,0,0,false);
+    CHECK(party::Mask()==13 && !live && one.x-third.x>300 && one.x-fourth.x>300);
+    const auto west=third.x;
+    home::Data(3).hp=0;step(2,0,0,0,false);
+    barrier=(third.x+fourth.x)*.5;
+    guestPad[4].down=revive;step(45,0,0,0,false);
+    CHECK(!party::HelpPercent(3));
+    barrier=0;step(10,0,0,0,false);CHECK(!party::HelpPercent(3));
+    guestPad[4].down=0;step(1,0,0,0,false);
+    guestPad[4].down=revive;step(89,0,0,0,false);
+    CHECK(party::HelpPercent(3)==98 && party::game.falls[3].helper==4);
+    step(1,0,0,0,false);guestPad[4].down=0;
+    CHECK(!Reviving() && !party::Joined(2) && home::Data(3).hp>0 && third.x==west);
+    step(1,start);step();
+    CHECK(party::Mask()==15 && third.x==west && one.x==660);
+    puts("PASS sparse P3 and P4 pair rescues far from P1, rejects blocked and stale holds, stays in place on P2 rejoin");
+    Reset();trackHeld=false;
+}
+
 int main(){
     {
         using namespace coop::lab;
@@ -267,5 +437,6 @@ int main(){
     CHECK(fight.Amount(7,0,8,27,&dummyBoss)==7 && fight.Amount(7,5,8,27,&dummyBoss)==7);
     puts("PASS two guests can jointly pressure a boss without counting their own repeat attacks");
     Reset();CHECK(party::Count()==1 && !Active() && !protectedA);
+    WanderTests();
     return 0;
 }

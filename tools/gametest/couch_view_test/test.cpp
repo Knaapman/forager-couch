@@ -36,6 +36,7 @@ struct Cam {
 #ifdef COUCH_FOUR
 yyc::CInstance three{5,673,672},four{6,674,672};
 bool aim3=false;
+yyc::CInstance* ghostFor[4]{};
 yyc::CInstance boss{55,840,570,27};
 bool bossHere=false;
 int ids[]={100,101,102,103,104};
@@ -275,7 +276,10 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     return 0;
 }
 }
-extern "C" MH_STATUS WINAPI MH_CreateHook(LPVOID,LPVOID,LPVOID*){CHECK(false);return MH_UNKNOWN;}
+// A fixture can never install a hook. Treat any attempt as a failure.
+extern "C" MH_STATUS WINAPI MH_CreateHook(LPVOID target,LPVOID,LPVOID*){
+    CHECK(!target);return MH_UNKNOWN;
+}
 namespace coop {void Log(const char*,...){}}
 #ifdef COUCH_FOUR
 namespace coop::puppet {
@@ -291,6 +295,7 @@ namespace coop::couch {bool Active(){return true;} bool P1Down(){return false;} 
 namespace coop::couch_place {
 yyc::CInstance* Focus(int i){
 #ifdef COUCH_FOUR
+    if(auto* preview=sim::ghostFor[party::Owner(i)-1]) return preview;
     if(i==2 && party::Seat()>2) return party::Seat()==3 && sim::aim3?&sim::preview:nullptr;
 #endif
     if(i==1 && sim::firstAim) return &sim::firstPreview;

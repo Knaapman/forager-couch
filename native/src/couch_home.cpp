@@ -487,7 +487,13 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
     const bool duo=!party::Extended();
     const double row=vitals::WarningRow(w,h);
     const double badge=(std::min)({1.,w/960.,h/540.});
-    const double corner=duo?(std::max)(166*badge,(std::min)(114.,w*.19)+46*badge):6*u;
+    // Native stamina and the active buff occupy the upper-left corner.
+    // The guest meters end above this strip. Only the duo's mirrored
+    // tags also reach the strip from the right.
+    const double leftGuard=(std::max)(166*badge,(std::min)(114.,w*.19)+46*badge);
+    const double rightGuard=duo?leftGuard:6*u;
+    const double strip=w-leftGuard-rightGuard;
+    const double teamX=leftGuard+strip*.5;
     unsigned panels=0,painted=0;
     for(int s=1;s<=4;++s) if(party::Joined(s)) party::As(s,[&]{
         const int lane=party::Lane(s);
@@ -547,7 +553,12 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
             else {
                 const gui::PanelTransform map(panel.x,panel.y,panel.scale,panel.columns,seat);
                 couch_items::DrawBag(world,false,lane);
-                painted|=party::Bit(seat);
+                // The opening animation can render a card outside the
+                // viewport. Keep drawing it, but never renew a shared
+                // spend or summon until the whole choice is visible.
+                if(b.x1>=pane.x*w-.01 && b.x2<=(pane.x+pane.w)*w+.01 &&
+                   b.y1>=pane.y*h-.01 && b.y2<=(pane.y+pane.h)*h+.01)
+                    painted|=party::Bit(seat);
             }
             if(hit && !settings) message(name+" hit",colors[2],edge-15*u);
         }
@@ -563,10 +574,10 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
         if(travel && seat>1 && (!duo || !open || !(panels&1))) {
             const auto confirm=couch_items::Confirmation();
             if(!confirm.empty()) {
-                const double size=(std::min)(u,(w-2*corner)/(16*Translate(confirm).size()+28));
-                Label(w*.5,row,confirm,colors[4],size,gui::kAlignCenter);
+                const double size=(std::min)(u,strip/(16*Translate(confirm).size()+28));
+                Label(teamX,row,confirm,colors[4],size,gui::kAlignCenter);
                 const double radius=92*size;
-                gui::Fill({w*.5-radius,row+16*size,w*.5-radius+2*radius*travel/60.,row+20*size},colors[4]);
+                gui::Fill({teamX-radius,row+16*size,teamX-radius+2*radius*travel/60.,row+20*size},colors[4]);
             }
             continue;
         }
@@ -598,10 +609,10 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
     if(!showHints) return;
     if(warn) {
         int position=0;
-        const double slot=w/warnings;
+        const double slot=strip/warnings;
         for(int seat=1;seat<=4;++seat) if(party::Joined(seat) && decisions[seat-1].held) {
             if(painted&party::Bit(seat)) {
-                vitals::Lane lane{slot*(position+.5),row,slot-12*u};
+                vitals::Lane lane{leftGuard+slot*(position+.5),row,slot-12*u};
                 if(duo) {
                     // In a duo the partner sees the spend warning. Keep
                     // that lane on their side through camera crossings.
@@ -615,7 +626,7 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
                     } else {
                         const bool half=p.w<.99 || p.h>.99;
                         const double x=half?(p.w<.99?p.x:(observer-1)*.5):0.;
-                        const double l=(std::max)(w*x+5*u,corner),r=(std::min)(w*(x+(half?.5:1.))-5*u,w-corner);
+                        const double l=(std::max)(w*x+5*u,leftGuard),r=(std::min)(w*(x+(half?.5:1.))-5*u,w-rightGuard);
                         lane={(l+r)*.5,row,r-l};
                     }
                 }
@@ -640,7 +651,8 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
             text+="p"+std::to_string(seat)+(!party::Gathered(seat)?" near p1":party::Approved(seat)?" ok":" tap a")+"   ";
         text+="b cancel";
     } else if(!couch_input::Primary().connected) text="p1 disconnected";
-    if(!text.empty()) Label(w*.5,row,text,colors[4],(std::min)(u,w*.94/(16*text.size()+28)),gui::kAlignCenter);
+    if(!text.empty()) Label(teamX,row,text,colors[4],
+                           (std::min)(u,strip/(16*Translate(text).size()+28)),gui::kAlignCenter);
     // The full-party vote replaces the initial warning for the final
     // held step. Only that caller's still-visible boss card may renew it.
     if(vote && !down && party::Joined(party::Caller())) {

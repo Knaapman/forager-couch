@@ -1,4 +1,7 @@
 // Repeat the real WorldControl and GUI paths with simulated room cameras.
+static int routeCase=0,routeTick=0;
+#undef CHECK
+#define CHECK(e) do { if(!(e)) { std::fprintf(stderr,"FAIL line %d %s route %d tick %d: %s\n",__LINE__,__FILE__,routeCase,routeTick,#e);std::exit(1); } } while(false)
 int main(int argc,char** argv) {
     using namespace sim;
     using namespace coop;
@@ -17,11 +20,11 @@ int main(int argc,char** argv) {
             if(!layout.active) continue;
             CHECK(!cameras[0].visible);
             double area=0;
-            for(int i=1;i<=4;++i) if(cameras[i].visible) {
+            for(int i=1;i<=4;++i) if(cameras[i].visible && cameras[i].surface<0) {
                 const auto& c=cameras[i];
                 CHECK(c.pw>0 && c.ph>0 && c.px>=0 && c.py>=0);
                 CHECK(c.px+c.pw<=cameras[0].pw && c.py+c.ph<=cameras[0].ph);
-                for(int j=1;j<i;++j) if(cameras[j].visible) {
+                for(int j=1;j<i;++j) if(cameras[j].visible && cameras[j].surface<0) {
                     const auto& other=cameras[j];
                     CHECK(c.px>=other.px+other.pw || c.py>=other.py+other.ph ||
                           c.px+c.pw<=other.px || c.py+c.ph<=other.py);
@@ -37,7 +40,7 @@ int main(int argc,char** argv) {
                 const auto& pane=roster[s].pane;
                 CHECK(pane.view>=1 && pane.view<=4);
                 const auto& c=cameras[pane.view];
-                CHECK(c.visible && c.w>0 && c.h>0);
+                CHECK(c.visible && c.surface<0 && c.w>0 && c.h>0);
                 CHECK(std::abs(c.px-pane.x*cameras[0].pw)<.001 && std::abs(c.py-pane.y*cameras[0].ph)<.001);
                 CHECK(std::abs(c.pw-pane.w*cameras[0].pw)<.001 && std::abs(c.ph-pane.h*cameras[0].ph)<.001);
                 auto* a=actors[s-1];
@@ -72,7 +75,70 @@ int main(int argc,char** argv) {
     };
     auto panes=[](){return layout.displayed.Count();};
     auto put=[](yyc::CInstance& a,double x,double y){a.x=672+x;a.y=672+y;};
+    if(argc==2 && std::string(argv[1])=="--routes") {
+#include "routes.inc"
+    }
     party::Bind(2,1);party::Bind(3,2);party::Bind(4,3);
+    const auto record=[&]() {
+        std::printf("[[");
+        for(int i=0;i<4;++i)
+            std::printf("%s%.2f,%.2f",i?",":"",actors[i]->x,actors[i]->y-6);
+        std::printf("],[");
+        for(int i=0;i<panes();++i) {
+            const auto& eye=layout.lens[i];
+            const auto& c=cameras[eye.port];
+            std::printf("%s[%u,%.0f,%.0f,%.0f,%.0f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f]",
+                i?",":"",layout.displayed.members[i],c.px,c.py,c.pw,c.ph,
+                c.x,c.y,c.w,c.h,Ease(eye.seamX),Ease(eye.seamY));
+        }
+        std::printf("],[");
+        if(browsing[2]) {
+            const auto box=home::vitals::CurrentPanels(3,width,height)->panel[3].box;
+            std::printf("%.1f,%.1f,%.1f,%.1f",box.x1,box.y1,box.x2,box.y2);
+        }
+        std::puts("]]");
+    };
+    // A group of three stays behind, checks supplies and sends one
+    // teammate after the explorer. Both pairs then walk home together.
+    if(argc==1 || std::string(argv[1])=="--wander") {
+        const bool exporting=argc==2;
+        home::Config().view=0;
+        const unsigned expected[][4]={{15},{7,8},{5,2,8},{5,10},{15}};
+        int previous=0,stage=0;
+        double px[4]{},py[4]{};
+        for(int tick=0;tick<960;++tick) {
+            const double t=tick/60.;
+            const auto leg=[&](double start,double stop){return std::clamp((t-start)/(stop-start),0.,1.);};
+            const double homeward=leg(11.25,14.4);
+            const double scout=350.*(leg(.6,3.8)-homeward);
+            const double helper=350.*(leg(6.,9.2)-homeward);
+            put(one,-21,-16);put(two,21+helper,-16);
+            put(three,-21,16);put(four,21+scout,16);
+            browsing[2]=t>=4.2 && t<5.4;
+            frame();
+            if(previous!=panes()) {
+                previous=panes();
+                CHECK(stage<5 && std::equal(expected[stage],expected[stage]+4,layout.displayed.members));
+                if(stage==1) CHECK(roster[1].pane.w==.6 && roster[4].pane.x==.6);
+                ++stage;
+            }
+            for(int i=0;i<4;++i) {
+                const auto& c=cameras[roster[i+1].pane.view];
+                const double x=c.px+(actors[i]->x-c.x)*c.pw/c.w;
+                const double y=c.py+(actors[i]->y-6-c.y)*c.ph/c.h;
+                // A helper joining the explorer should already be on the
+                // receiving side before the temporary third pane closes.
+                if(tick) CHECK(std::hypot(x-px[i],y-py[i])<(t>9. && t<10.?40.:85.));
+                px[i]=x;py[i]=y;
+            }
+            if(exporting) record();
+        }
+        CHECK(stage==5);
+        if(exporting) return 0;
+        StopViews(&one);
+        put(one,0,0);put(two,18,0);put(three,1,0);put(four,2,0);
+        puts("PASS lone explorer, camp backpack, one helper catches up and both pairs return");
+    }
     // A repeatable family route, also available for frame-by-frame
     // inspection. Export only simulated positions and actual camera crops.
     {
@@ -108,23 +174,7 @@ int main(int argc,char** argv) {
                 previousX[i]=xPos;previousY[i]=yPos;
             }
             if(!exportFrames) continue;
-            std::printf("[[");
-            for(int i=0;i<4;++i)
-                std::printf("%s%.2f,%.2f",i?",":"",actors[i]->x,actors[i]->y-6);
-            std::printf("],[");
-            for(int i=0;i<panes();++i) {
-                const auto& eye=layout.lens[i];
-                const auto& c=cameras[eye.port];
-                std::printf("%s[%u,%.0f,%.0f,%.0f,%.0f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f]",
-                    i?",":"",layout.displayed.members[i],c.px,c.py,c.pw,c.ph,
-                    c.x,c.y,c.w,c.h,Ease(eye.seamX),Ease(eye.seamY));
-            }
-            std::printf("],[");
-            if(browsing[2]) {
-                const auto box=home::vitals::CurrentPanels(3,width,height)->panel[3].box;
-                std::printf("%.1f,%.1f,%.1f,%.1f",box.x1,box.y1,box.x2,box.y2);
-            }
-            std::puts("]]");
+            record();
         }
         CHECK(changes==7);
         if(exportFrames) return 0;

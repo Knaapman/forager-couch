@@ -40,6 +40,9 @@ struct Plan {
     // First pane in tenths. Shape numbers stay compatible with the
     // renderer. Only a three-person group opposite a single gets 60%.
     int first=5;
+    // For a temporary T, remember the previous two-way cut even if
+    // a reward takes over the screen. This does not change the tiles.
+    int previousAxis=0;
     int Count() const { return patterns[shape].count; }
     Rect Tile(int i) const {
         if(first==5 || Count()!=2) return patterns[shape].tile[i];
@@ -63,7 +66,7 @@ struct Solver {
     Plan best{};
     const Plan* anchors=nullptr;
     Cost cost{};
-    bool found=false;
+    bool found=false,lockOrientation=false,actorBounds=false;
     // The same partial group in one of 17 rectangles occurs repeatedly.
     // Avoid re-running the caller's GUI and cursor geometry for every plan.
     mutable double checks[17][16]{};
@@ -133,6 +136,27 @@ struct Solver {
                 const double overlap=(std::max)(0.,overlapX)*(std::max)(0.,overlapY);
                 const double loss=1.-overlap/(std::min)(a.w*a.h,old.w*old.h);
                 c.score+=loss*(2.2*common+(m==before?6.:0.));
+                // A visitor can cross from one arm of a T to the long
+                // pane. Expand that pane on its original side instead of
+                // moving the two stationary groups to a different axis.
+                if(anchors->Count()==2 && p.Count()==3 &&
+                   ((old.w==1 && a.h==1) || (old.h==1 && a.w==1)))
+                    c.score+=9.;
+                // A scout leaving camp to catch up with the other party
+                // should get the half they are walking toward. Otherwise
+                // their camera must cross the whole divider at reunion.
+                if(anchors->Count()==2 && p.Count()==3 && g.count==1 &&
+                   group[before].count>=2 && a.w<1. && a.h<1.) {
+                    const auto& camp=group[before^m];
+                    const auto& other=group[anchors->members[1-j]];
+                    const bool column=anchors->shape==1;
+                    const double sign=(column?old.x:old.y)>0?-1.:1.;
+                    const double progress=sign*(column?g.X()-camp.X():g.Y()-camp.Y());
+                    const double remaining=sign*(column?other.X()-g.X():other.Y()-g.Y());
+                    const double cross=column?g.Y()-camp.Y():g.X()-camp.X();
+                    if((column?a.x:a.y)==(sign>0?.5:0.) && progress>32. &&
+                       progress>std::abs(cross)*1.25 && remaining>=0.) c.score-=4.;
+                }
                 if(m==before && a.x==old.x && a.y==old.y && a.w==old.w && a.h==old.h)
                     c.score-=.25;
             }
@@ -140,10 +164,19 @@ struct Solver {
             // separate, tightly clustered pair from reuniting.
             if(!intact) c.merging=(std::max)({c.merging,dx,dy});
         }
+        // Preserve the original dividing line through a temporary third
+        // pane. A T formed from a four-way grid has no preferred axis.
+        if(anchors && anchors->previousAxis && p.Count()==2 && p.shape!=anchors->previousAxis) c.score+=9.;
         c.pressure=(std::max)(c.distance,c.panel);
         return c;
     }
     void Consider(const Plan& p,double limit) {
+        // A growing gap inside one group is not a request to rotate
+        // everybody else. Subdivide that group before turning a stationary
+        // player's column into a row or moving them to the opposite corner.
+        if(lockOrientation && anchors && p.Count()==anchors->Count() &&
+           (p.shape!=anchors->shape || !std::equal(p.members,p.members+p.Count(),anchors->members)) &&
+           std::is_permutation(p.members,p.members+p.Count(),anchors->members)) return;
         const auto next=Rate(p);
         if(found) {
             if(next.conflict!=cost.conflict) {
@@ -249,7 +282,11 @@ struct Tracker {
         if(active && current.Count()>1) s.anchors=&current;
         active=f.active;solo=f.solo;
         auto keep=[&]{age=together=0.;return current;};
-        auto commit=[&]{current=s.best;preferredCut=s.Cut(current);return keep();};
+        auto commit=[&]{
+            if(s.best.Count()==3)
+                s.best.previousAxis=current.Count()==2?current.shape:current.previousAxis;
+            current=s.best;preferredCut=s.Cut(current);return keep();
+        };
         if(changed) {s.Solve(1.);return commit();}
         // Re-evaluate the divider only when a base dimension crosses
         // its size threshold. A moving cursor that needed equal halves
@@ -267,6 +304,7 @@ struct Tracker {
         if(safe && current.Count()==1) {s.best=current;s.cost=prior;s.found=true;return keep();}
         // A safe layout can only merge. Skip the more expensive
         // permutations of the same or a larger number of panes.
+        s.lockOrientation=(prior.panel<=1. || s.actorBounds) && current.Count()<s.capacity;
         if(safe) s.Solve(.76,current.Count()-1);
         else s.Solve(1.);
         if(s.best==current) return keep();

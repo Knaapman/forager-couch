@@ -1,8 +1,8 @@
-# Forager Couch · 2.0.0-alpha.3-dev
+# Forager Couch · 2.0.0-alpha.4-dev
 
 **Windows · Steam Forager 4.1.9 · Build 6160665 · Two to four XInput controllers**
 
-**Alpha 3 is experimental.** Start on a fresh Classic island. The camera and controls have been checked in simulation. A four-controller playthrough is still pending.
+**Alpha 4 is experimental.** Start on a fresh Classic island. The camera and controls have been checked in simulation. A four-controller playthrough is still pending.
 
 ## Start a party
 
@@ -62,7 +62,7 @@ Personal panels leave the world running. Enemies and hunger stay active. For the
 
 **Automatic view** keeps nearby players together. Head north to split off at the top. Brief detours near the edge usually keep the shared view. A split starts with a crop of your current view and eases into place over about **0.3 seconds**. If three players stay together and one heads off, the trio gets **60%** of the screen when space allows.
 
-Crossing paths or browsing your backpack keeps you on your side. Stay close for a moment to merge. With just two players, P2 can click **R3** in the overworld outside boss fights to cycle through dynamic, shared, vertical and horizontal views.
+If someone follows the explorer, a temporary third view can open while they catch up. The team at home can keep browsing, building or gathering. Crossing paths or browsing your backpack keeps you on your side. Stay close for a moment to merge. With just two players, P2 can click **R3** in the overworld outside boss fights to cycle through dynamic, shared, vertical and horizontal views.
 
 If Forager runs out of spare cameras, a distant guest can be offscreen. Walk back toward P1 or use **LT + B** to regroup. Losing a camera alone won't teleport you. Dungeons and interiors still keep everyone within the original camera's reach.
 

@@ -67,7 +67,7 @@ void edges(couch_input::Pad& pad,int seat){
     pad.released=held[seat] & ~pad.down;
     held[seat]=pad.connected?pad.down:0;
 }
-int hostSteps=0,steps[5]{};
+int hostSteps=0,steps[5]{},privateSeat=0;
 yyc::CInstance* actorAt(int seat){return seat==3?&third:seat==4?&fourth:&two;}
 #endif
 double leadEnergy=72;
@@ -439,7 +439,12 @@ bool TryFairy(yyc::CInstance* first){
 int cueDraws=0;
 void Draw(yyc::CInstance*){++cueDraws;}
 bool NativeUI(yyc::CInstance*){return sim::menu;}
-bool BagOpen(int n){return n==2?sim::bag:n==1 && sim::hostBag;}
+bool BagOpen(int n){
+#ifdef COUCH_FOUR
+    if(n==2 && sim::privateSeat==party::Seat()) return true;
+#endif
+    return n==2?sim::bag:n==1 && sim::hostBag;
+}
 void CloseBag(int){sim::bag=false;}
 void ClosePersonal(){sim::bag=sim::hostBag=false;}
 bool pinned=false;
@@ -455,7 +460,7 @@ bool Tick(yyc::CInstance*,yyc::CInstance*,const couch_input::Pad&){
     ++sim::steps[party::Seat()];
 #endif
     if(sim::removeActor==2) {sim::live=false;return true;}
-    return sim::bag||sim::menu||sim::holdingAction;
+    return BagOpen(2)||sim::menu||sim::holdingAction;
 }
 void Harvest(double,double){++sim::harvested;}
 bool ConsumeArrow(yyc::CInstance*){++sim::checks;if(!sim::ammo)return false;--sim::ammo;return true;}
@@ -1497,6 +1502,67 @@ int main(){
     step(4,0,-1);CHECK(two.x<atEdge-2);
     camera=lostViews=false;
     puts("PASS native camera fallback eases outward walking, blocks escaping rolls and lets the guest turn back");
+
+    // P1 is moved by the native game. Supply sampled coordinates while
+    // running the real co-op tick, movement, collision and rescue logic.
+    for(int dx=-1;dx<=1;++dx) for(int dy=-1;dy<=1;++dy) if(dx || dy){
+        fresh();
+        const auto ox=two.x,oy=two.y;
+        hostBag=true;step(128,0,float(dx),float(dy));hostBag=false;
+        CHECK(std::hypot(two.x-ox,two.y-oy)>200 && one.x==660 && one.y==640);
+        const auto farX=two.x,farY=two.y;
+        bag=true;
+        for(int tick=0;tick<96;++tick){
+            one.x-=dx;one.y-=dy;
+            camera=tick%3!=0;lostViews=tick%5!=0;
+            step(1,rt,float(-dx),float(-dy));
+            CHECK(two.x==farX && two.y==farY && two.x==p.x && two.y==p.y);
+        }
+        bag=false;camera=lostViews=true;
+        step(12,0,float(dx),float(dy));CHECK(two.x==farX && two.y==farY);
+        step(16,0,float(-dx),float(-dy));
+        CHECK(std::hypot(two.x-ox,two.y-oy)<std::hypot(farX-ox,farY-oy)-25);
+        camera=lostViews=false;
+        for(int tick=0;tick<96;++tick){one.x+=dx;one.y+=dy;step();}
+        step(112,0,float(-dx),float(-dy));
+        CHECK(std::hypot(two.x-ox,two.y-oy)<.1 && one.x==660 && one.y==640);
+        CHECK(Active() && live && !Reviving());
+    }
+    puts("PASS eight P2 departures, P1 travels during private browsing, repeated camera drops and walked reunions");
+
+    fresh();step(150,0,-1);
+    const auto coast=two.x;
+    CHECK(one.x-coast>260);
+    camera=lostViews=true;
+    p.hp=0;step();CHECK(P2Down() && RescueState().seconds==12);
+    step(40,recall);CHECK(g.recall==40*unit);
+    step(45,0,0,0,false);CHECK(g.rescue.missing && !g.recall && two.x==coast);
+    CHECK(g.rescue.remaining==(720-85)*unit && !p.hp);
+    step();step(89,recall);CHECK(two.x==coast && g.recall==89*unit);
+    step(1,recall);CHECK(P2Down() && !p.hp && !g.rescue.progress && std::abs(one.x-two.x)<=16);
+    step();lead(90,a);CHECK(!Reviving() && p.hp>0);
+    puts("PASS lost camera and unplug during distant P2 knockout preserve the countdown and require fresh recall and rescue");
+
+    camera=lostViews=false;fresh();step(170,0,1);
+    one.hp=0;step();CHECK(P1Down());
+    step(120,a,0,0);CHECK(!g.rescue.progress && std::abs(two.x-one.x)>300);
+    camera=lostViews=true;
+    step(170,a,-1,0);CHECK(P1Down() && std::abs(two.x-one.x)<26 && !g.rescue.progress);
+    step();step(89,a);CHECK(P1Down());step(1,a);
+    CHECK(!Reviving() && one.hp>0 && two.x==p.x);
+    puts("PASS P2 walks back to a fallen host through a camera outage, held distant A cannot auto-revive");
+
+    camera=lostViews=false;fresh();step(160,0,1);
+    p.hp=0;step();
+    step(30,0,0,0,false);CHECK(P2Down() && g.rescue.missing);
+    step(689,0,0,0,false);CHECK(P2Down() && g.rescue.remaining==unit);
+    step(1,0,0,0,false);CHECK(NativeDeathActive() && !one.hp);
+    step(8,start|rt,1);CHECK(NativeDeathActive() && !one.hp && !p.hp);
+    one.hp=1;step(5,0,0,0,false);CHECK(!Active() && !live);
+    step(1,start);step();
+    CHECK(Active() && live && !NativeDeathActive() && !Reviving() && p.hp==1);
+    CHECK(std::hypot(one.x-two.x,one.y-two.y)<=16.1);
+    puts("PASS disconnected P2 expires in twelve seconds, stays blocked through defeat and rejoins after a verified respawn");
 }
 
 #endif

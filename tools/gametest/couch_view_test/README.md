@@ -14,14 +14,23 @@ The second command sends the production HUD through a simulated GameMaker draw A
 
 The third command checks the layout solver in isolation. It covers sparse rosters, diagonal departures, paired groups, changes of partner, short detours, crossings at 30 to 144 Hz, available screen space and returning from a full-screen menu.
 
-## Inspect the camera path
+## Repeat the route suite
 
-After running the first command, use the following command in Command Prompt to export the 16-second synthetic family route.
+The first command also runs the longer scenario sweep. To rerun it without compiling, use the following command.
+
+    tools\gametest\couch_view_test\build\party.exe --routes
+
+It reports the route and tick on failure. The seven sampled party configurations include P1 and any non-empty subset of P2, P3 and P4. The display cases are 1024 × 768 at 30 Hz, 1280 × 720 and 1365 × 767 at 60 Hz, 1920 × 1080 at 60 Hz with a taller base camera, and 2560 × 1080 at 120 Hz. The mixed routes repeat from fixed seeds. Check [the full test matrix](../../../TESTS.md#alpha-4-movement-and-split-screen-tests) for coverage and limits.
+
+## Inspect the camera paths
+
+After running the first command, use the following commands in Command Prompt to export either 16-second synthetic family route.
 
     tools\gametest\couch_view_test\build\party.exe --replay > camera.jsonl
+    tools\gametest\couch_view_test\build\party.exe --wander > wander.jsonl
 
 Each of the 960 lines is one frame at 60 Hz. The three arrays are the four pairs of world positions in seat order, the camera crops, and the optional P3 menu bounds. Each crop gives the seat bitmask, viewport x, y, width and height in 1280 x 720 GUI pixels, the same four values in world coordinates and the left and top divider opacities. Menu bounds are left, top, right and bottom. An opening card can start partially outside the display.
 
-The northern pair separates first. P2 goes east, then P4 leaves the southern pair. P3 checks a backpack and the groups reunite in stages. The normal test command checks this route without writing a trace.
+In the first replay the northern pair separates first. P2 goes east, then P4 leaves the southern pair. P3 checks a backpack and the groups reunite in stages. In the second replay, P4 heads east and P3 checks a backpack at home. P2 heads east as well, gets a temporary camera and catches up with P4. The two pairs reunite. The normal test command checks both without writing traces.
 
 These tests do not start Steam or Forager, use game assets or read any save. Frame timing, actual game camera availability, text readability on a TV/monitor, and physical controllers still require a live playtest.

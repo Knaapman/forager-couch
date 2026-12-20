@@ -1356,6 +1356,10 @@ static void TickPair(CInstance* p1) {
         if(active || g.world>=0) Reset();
         if(active || world<0) return;
     }
+    // A failed rescue belongs to the native defeat screen until Begin
+    // Step sees a living host. A missing pad or a held leave chord cannot
+    // tear down the seat or clear that guard in the intervening frames.
+    if(g.joined && g.rescue.failed && IsPartyRoom(room) && world==g.world) return;
     // A fatal hit can occur after Begin Step and before this input sample.
     // Keep the seat until the next Begin Step starts the real rescue. An
     // unplug on that exact frame must not turn a fall into a fresh join.

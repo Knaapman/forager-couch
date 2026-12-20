@@ -664,7 +664,7 @@ PanelPlan OpeningPanels(spatial::Rect tile,unsigned mask) {
         const bool west=b.x1-l<r-b.x2;
         const bool outer=west?l<.5:r>layout.guiW-.5;
         const double full=west?live.left:live.right;
-        const double open=outer?Ease(layout.sinceOpen[s-1]/.18):1.;
+        const double open=outer && !(live.fixed&party::Bit(s))?Ease(layout.sinceOpen[s-1]/.18):1.;
         const double move=full*pw*(1.-open)*(west?-1.:1.);
         b.x1+=move;b.x2+=move;area.x+=move;
         auto& inset=west?left:right;
@@ -810,9 +810,13 @@ Origin Reproject(const Lens* previous,const spatial::Plan& old,unsigned mask,spa
         const int weight=Members(old.members[j]&mask);
         const auto& from=previous[j];
         if(!weight || !from.shown || !(from.appliedHeight>0 && from.tile.h>0 && from.tile.w>0)) continue;
-        // Project the centre of the new pane back through each contributing
-        // old view. A split begins as a crop. A merge treats both sides fairly.
+        // Project the new centre through the old crops that actually
+        // covered it. A visitor arriving from another column must not
+        // drag a stationary player toward the off-screen continuation of
+        // that column. Both halves still contribute to a full reunion.
         const auto& r=from.tile;
+        if(r.x+r.w<=tile.x+.00001 || tile.x+tile.w<=r.x+.00001 ||
+           r.y+r.h<=tile.y+.00001 || tile.y+tile.h<=r.y+.00001) continue;
         const double u=(tile.x+tile.w*.5-r.x)/r.w,v=(tile.y+tile.h*.5-r.y)/r.h;
         o.x+=weight*(from.left+from.appliedWidth*u);
         o.y+=weight*(from.top+from.appliedHeight*v);
@@ -918,6 +922,9 @@ void SpatialFrame(CInstance* self,int room) {
     }
     Bosses(self);
     spatial::Solver solver(frame,layout.capacity);
+    // With no overlays, pressure comes solely from actors moving apart.
+    // Prefer a new subdivision over rotating everyone's active windows.
+    solver.actorBounds=!layout.panels && !layout.placing;
     solver.frame.pressure=CheckPane;
     solver.frame.context=&solver;
     if(!layout.initialized && suspended.room==room && suspended.player==host &&

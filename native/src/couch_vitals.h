@@ -29,6 +29,7 @@ struct PanelPlan {
     double left=0,right=0;
     bool readable=true;
     unsigned members=0,panels=0;
+    unsigned fixed=0; // adjacent docks must not slide across each other
     PanelArea panel[5]{};
     gui::Rect free{};
     double width=0,height=0;
@@ -53,7 +54,13 @@ inline PanelPlan PlanPanels(spatial::Rect tile,double w,double h,unsigned member
     if(!out.panels) return out;
     int count=0;
     for(int s=1;s<=4;++s) if(out.members&party::Bit(s)) ++count;
-    const bool outer=tile.w<.99 && (count==1 || (count==2 && tile.h>.99));
+    // On a narrow full-height side (notably 4:3), opposite docks
+    // would each fit fewer than a legible line. Stack a compact trio
+    // down the outside edge if that makes their smallest card larger.
+    const double twoAcross=(pw*.365-2*gutter)/436.;
+    const double threeHigh=((bottom-top-2*gutter)/3.)/420.;
+    const bool tall=count==3 && tile.h>.99 && twoAcross<.55*u && threeHigh*1.22>twoAcross;
+    const bool outer=tile.w<.99 && (count==1 || (count==2 && tile.h>.99) || tall);
     int dock[5]{},rows[2]{},rank=0;
     for(int s=1;s<=4;++s) if(out.members&party::Bit(s)) {
         const int edge=outer?int(tile.x>.25):count==1?int(s%2==0):rank%2;
@@ -63,21 +70,32 @@ inline PanelPlan PlanPanels(spatial::Rect tile,double w,double h,unsigned member
     }
     // Leave at least a quarter of the pane for the actors. Limit the
     // panel to a familiar width even when a wide lens has a single user.
-    const double cap=rows[0] && rows[1]?.365:.72;
+    // A short, wide pane has the inverse problem. Put the two readers
+    // on one edge shoulder to shoulder, leaving the other edge for the
+    // third reader. The inner card never crosses the middle of the pane.
+    const double twoHigh=(bottom-top-gutter)/840.;
+    const bool across=count==3 && tile.w>.99 && tile.h<.99 &&
+        (rows[0]>1 || rows[1]>1) && twoHigh*1.22<.55*u;
+    const double cap=across?.73/3.:(rows[0] && rows[1]?.365:.72);
     const double span=(std::max)(0.,(std::min)(.365*w,pw*cap)-2*gutter);
     int ordinal[2]{};
     for(int s=1;s<=4;++s) if(out.panels&party::Bit(s)) {
         const int side=dock[s];
-        const double cell=(bottom-top+gutter)/rows[side];
+        const int index=ordinal[side]++;
+        const double cell=(bottom-top+gutter)/(across?1:rows[side]);
+        if(across && rows[side]>1) out.fixed|=party::Bit(s);
         const double avail=cell-gutter;
         const double scale=(std::max)(0.,(std::min)({span/436.,avail/420.,1.4}));
         const double columns=(std::min)({span/436.,scale*1.22,1.4});
-        const double x=side?l+pw-gutter-432*columns:l+gutter;
-        const double y=top+cell*ordinal[side]+++(avail-414*scale)*.5;
+        // A short row on an ultrawide display can be height-limited.
+        // Keep adjacent cards together instead of reserving unused space.
+        const double shift=across?index*(432*columns+2*gutter):0.;
+        const double x=side?l+pw-gutter-432*columns-shift:l+gutter+shift;
+        const double y=top+(across?0.:cell*index)+(avail-414*scale)*.5;
         out.panel[s]={x-columns*(s==1?24.:544.),y-123*scale,scale,columns,
                       {x,y,x+432*columns,y+414*scale}};
         auto& inset=side?out.right:out.left;
-        inset=(std::max)(inset,(std::min)(cap,(2*gutter+432*columns)/pw));
+        inset=(std::max)(inset,shift/pw+(std::min)(cap,(2*gutter+432*columns)/pw));
         if(columns<.55*u || scale<.45*u) out.readable=false;
     }
     out.free.x1+=pw*out.left;

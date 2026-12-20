@@ -23,7 +23,7 @@ def fixture(folder):
     dll = folder / 'native/build/version.dll'
     dll.parent.mkdir()
     dll.write_bytes(b'fixture couch hooks %s GetFileVersionInfoByHandle couch: local event hook failed: '
-                    b'couch: stats mode= p1BossDamage= couch: build %s couch-2.0.0-alpha.3-dev')
+                    b'couch: stats mode= p1BossDamage= couch: build %s couch-2.0.0-alpha.4-dev')
     checksum = dll.with_suffix('.dll.sha256')
     digest = source['sha256'](dll.read_bytes())
     checksum.write_text(digest, encoding='ascii')
@@ -31,7 +31,7 @@ def fixture(folder):
         ['powershell.exe', '-NoProfile', '-File', str(folder / 'native/build.ps1'), '-SourceManifestOnly'],
         encoding='ascii').splitlines()
     manifest = dll.with_suffix('.dll.manifest')
-    lines = ['couch-manifest-v1  couch-2.0.0-alpha.3-dev', digest + '  native/build/version.dll', *native]
+    lines = ['couch-manifest-v1  couch-2.0.0-alpha.4-dev', digest + '  native/build/version.dll', *native]
     manifest.write_text('\n'.join(lines), encoding='ascii')
     # Model a source checkout with an optional trade suite and unrelated
     # local files. The archive must leave unrelated files behind.
@@ -50,10 +50,10 @@ def fixture(folder):
         assert 'tools/gametest/couch_trade_test/test.cpp' in z.namelist()
         assert 'tools/balance_report/test_sample.cpp' in z.namelist()
         for variant in ('dev','lab','study'):
-            assert f'couch-2.0.0-alpha.3-{variant}'.encode() in z.read('native/build.ps1')
+            assert f'couch-2.0.0-alpha.4-{variant}'.encode() in z.read('native/build.ps1')
         for suite,files in {
             'party': ('run.cmd','test.cpp'), 'input': ('four.inc',),
-            'view': ('party.inc','motion.cmd','motion.cpp','hud.cmd','hud.cpp','actions.cpp','service.cpp'), 'save': ('party.inc','Recover.ps1'),
+            'view': ('party.inc','routes.inc','motion.cmd','motion.cpp','hud.cmd','hud.cpp','actions.cpp','service.cpp'), 'save': ('party.inc','Recover.ps1'),
             'craft': ('tabs.inc',), 'meals': ('party.inc',), 'place': ('four.inc',)
         }.items():
             for filename in files:
@@ -64,7 +64,7 @@ def fixture(folder):
         assert not {'local.log', 'native/src/unused.cpp'} & set(z.namelist())
         assert z.read('native/build/version.dll.manifest') == manifest.read_bytes()
         assert set(z.namelist()) == p['names']
-    print('PASS native inventory matches the ZIP, offline guide, trade, camera motion and four-seat fixtures included')
+    print('PASS native inventory matches the ZIP, offline guide, trade, camera motion, routes and four-seat fixtures included')
 
     def refused(message):
         output = folder / 'rejected.zip'
