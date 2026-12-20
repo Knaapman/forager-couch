@@ -220,6 +220,7 @@ void Test() {
 } // namespace sigils
 
 int main() {
+    coop::home::requireDecisionDraw=false; // No GUI in this fixture. flow.cpp tests live holds.
     using namespace fake;
     CHECK(coop::couch_meals::Install());
     yyc::CInstance first{},second{};
@@ -304,7 +305,15 @@ int main() {
     grid[1]={1,1};
     CHECK(!Select(1) && debits==3);
     tree[42]=2;
-    CHECK(Select(1) && debits==4 && p.energy==82 && mealXp==24);
+    for(bool owner2:{false,true}) {
+        shared=owner2;
+        CHECK(!Select(1) && notice=="lt twice in supplies" && debits==3 && grid[1].amount==1);
+        for(int id:{237,238,240,317})
+            CHECK(!Select(id) && notice=="hold a in your pack" && debits==3);
+    }
+    std::puts("PASS full-screen Items cannot bypass mineral confirmation or the boss warning for either controller");
+    CHECK(std::string(coop::couch_items::SupplyAction(host,2,1,1,0,couch_input::kLT))=="ate food");
+    CHECK(debits==4 && p.energy==82 && mealXp==24);
     CHECK(natives==8 && hostHp==2 && hostEnergy==45);
     std::puts("PASS shared bag, Gluttony and mineral unlock reach P2");
     grid[1]={88,2};mealHp=4;mealEnergy=230;p.hp=1;p.energy=10;

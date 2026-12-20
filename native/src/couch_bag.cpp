@@ -229,7 +229,9 @@ void DrawIcon(CInstance* world,int item,double x,double y,double size) {
         x-info.width*scale*.5,y-info.height*scale*.5,scale,scale);
 }
 
-bool Eat(CInstance* first) { return Consume(first,{54,55,56,64,69,82,83}); }
+// Eggs (60) are the last resort when the ordinary quick foods run out.
+static constexpr std::initializer_list<int> quickFoods={54,55,56,64,69,82,83,60};
+bool Eat(CInstance* first) { return Consume(first,quickFoods); }
 // In this Steam build UseConsume obtains hearts and energy from fields
 // 4 and 5 of the installed item table. Its Gluttony award is based on
 // the full boosted energy, before capping at the player's maximum.
@@ -310,7 +312,7 @@ namespace {
 void MealXp(CInstance* first,const MealEffect& meal) {
     if(meal.xp>0) CallItem(first,kGainXp,meal.xp); // normal team pace and bonuses
 }
-// Quick meals keep the original short list. Never eat a mineral, a gem
+// Quick meals use a short list. Never eat a mineral, a gem
 // or a prepared meal automatically. Skip food that cannot help right now.
 bool PayForMeal(CInstance* first,int owner,int chosen,double missingHp,double missingEnergy,MealEffect& meal) {
     Counts stock;
@@ -328,7 +330,7 @@ bool PayForMeal(CInstance* first,int owner,int chosen,double missingHp,double mi
     if(missingHp>0) {
         for(int id:{82,83,69}) if(tryOne(id) && meal.hearts>0) return Consume(first,{id},owner);
     }
-    for(int id:{54,55,56,64,69,82,83}) if(tryOne(id)) return Consume(first,{id},owner);
+    for(int id:quickFoods) if(tryOne(id)) return Consume(first,{id},owner);
     return false;
 }
 }
@@ -439,14 +441,14 @@ const char* SupplyAction(CInstance* first,int owner,int item,int total,int secon
     if(!first || (owner!=1 && owner!=2) || total<1 || (item!=84 && !Food(first,item)) ||
        !Snapshot(first,bag) || Amount(bag,item)!=total || second!=Amount(home::Data().items,item) ||
        second<0 || second>total) return "stock changed";
-    if(action==couch_input::kLT || (action==XINPUT_GAMEPAD_A && owner==2))
+    if(action==couch_input::kLT || action==XINPUT_GAMEPAD_A)
         return item==84?"arrows for the bow":owner==1?HostMeal(first,item):EatSelected(first,item);
     if(!home::Config().bags) return "one shared bag";
     if(action==couch_input::kRT) {
         SetShare(item,total/2+((total%2) && second>total/2));
         return "split evenly";
     }
-    if(action!=XINPUT_GAMEPAD_X && action!=XINPUT_GAMEPAD_A) return "choose one action";
+    if(action!=XINPUT_GAMEPAD_X) return "choose one action";
     if(owner==1?second==total:second==0) return "none to give";
     SetShare(item,second+(owner==1?1:-1));
     if(owner==1) home::Notify("p1 sent "+Label(first,item),2);
@@ -529,10 +531,6 @@ std::vector<std::string> ItemLines(const std::string& data,int id) {
     }
     return lines;
 }
-bool BossSigil(int item) {
-    // The four sigils handled by the installed version's native UseSigil.
-    return item==237 || item==238 || item==240 || item==317;
-}
 constexpr int kSummonSteps=75;
 const char* CanSummon(CInstance* first,int owner,int total,int second,bool split) {
     if(!couch::Active() || couch::P1Down() || home::Data().hp<=0) return "revive your partner";
@@ -607,8 +605,12 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         }
         d.flash=0;
         if(start) d.summon=0;
-        d.summon=d.summonClock.Step(d.summon,kSummonSteps);
-        home::Decision(owner,"summoning boss",d.summon,kSummonSteps);
+        const int before=d.summon;
+        d.summon=d.summonClock.Step(before,kSummonSteps);
+        if(!home::Decision(owner,"summoning boss",d.summon,kSummonSteps,before)) {
+            d.summon=0;
+            return;
+        }
         if(d.summon>=kSummonSteps) {
             d.summon=0;
             Summon(first,owner,item,total,second,split);
@@ -1021,7 +1023,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     auto bar=[&](double dy,double height,int colour) {
         gui::Fill({x+10*s,y+dy*s,x+418*s,y+(dy+height)*s},colour,.96);
     };
-    gui::Box9(1266,5,{x,y,x+428*s,y+414*s},8,1.5*s);
+    gui::PersonalPanel({x,y,x+428*s,y+414*s},s);
     if(panels[owner-1].open) {
         couch_loadout::Draw(panels[owner-1],world,owner,x,y,s,aqua,bar,text);
         return;

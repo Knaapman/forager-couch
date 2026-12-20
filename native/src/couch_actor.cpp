@@ -64,7 +64,7 @@ void FriendlyHit(CInstance* p1) {
     // Don't end the world with an accidental team hit.
     const int id = static_cast<int>(GetBuiltinReal(p1, va::YYVar_id));
     const double hp = Health(id);
-    if (hp <= 1) return;
+    if (hp < 2) return; // Native defeat starts below one full heart.
     RValue dmg = Real(1), result{};
     RValue* args[] = {&dmg};
     At<ScriptFn>(kDmgPlayer)(p1,p1,&result,1,args);
@@ -214,7 +214,8 @@ struct Preview {
     float x=0, y=0, ax=0, ay=0;
     double cx=0, cy=0;
     ULONGLONG updated=0;
-    bool danger=false,explicitAim=false;
+    bool danger=false,explicitAim=false,checkAlly=false;
+    double allyX=0,allyY=0;
     int parent=0;
     CInstance* resource=nullptr; // identity only. Never dereference this cached address.
 };
@@ -450,6 +451,24 @@ Impact Trace(CInstance* p2,double x,double y,double ax,double ay,Flight* path=nu
     }
     return {x+144*ax,y+144*ay-5,145.,0,false};
 }
+// The warning and actual volley share the same spread and hit test.
+// Only trace an extra lane in the preview when P1 lies on that ray.
+int LaneCount(bool ballistics) {
+    return (Rod(current.kind) ? current.tier>1 : ballistics) ? 3 : 1;
+}
+struct Direction { double u,v; };
+Direction Lane(double ax,double ay,int i) {
+    if(!i) return {ax,ay};
+    const double angle=i==1?-.2617993878:.2617993878;
+    return {ax*std::cos(angle)-ay*std::sin(angle),ay*std::cos(angle)+ax*std::sin(angle)};
+}
+bool Intercepts(CInstance* p2,double x,double y,double u,double v,double dx,double dy,
+                double limit,bool ranged) {
+    const double along=u*dx+v*dy;
+    const double lift=ranged?5:2;
+    return along>0 && along<limit && std::abs(u*dy-v*dx)<7 &&
+           Clear(p2,x,y-lift,x+dx,y+dy-lift,0,ranged);
+}
 bool ShowAim() {
     return home::Data().hp>0 && !couch::P1Down() &&
            !home::SettingsOpen() && !couch_items::BagOpen() && !couch_input::SharedMenu();
@@ -531,6 +550,10 @@ void Equip(CInstance* p1, int direction) {
         const int kinds=int(available.size());
         do { index=(index+(direction<0?kinds-1:1))%kinds; } while (!available[index].tier);
     }
+    if(available[index].kind==Shovel && available[index].id!=current.id) {
+        // Dig reads the puppet's gear, which otherwise mirrors only once a second.
+        if(auto* second=puppet::Instance(couch::kPeer)) couch_items::SyncGear(p1,second);
+    }
     current = available[index];
     if (p.tool != current.id) {
         p.tool = current.id;
@@ -548,7 +571,7 @@ void FriendlySwing(CInstance* p1, float dx, float dy) {
     if (!swinging && now && dx*swing.facing >= 0 && std::hypot(dx,dy) < 23 &&
         Clear(p1,x,y,x+dx,y+dy)) {
         const auto hp=home::Data().hp;
-        couch::Hurt(0, nullptr);
+        couch::FriendlyHurt();
         Log("couch: friendly hit P1 -> P2 hp %.1f -> %.1f",hp,home::Data().hp);
     }
     swinging = now;
@@ -677,24 +700,38 @@ void Aim(CInstance* p2,float x,float y,float ax,float ay,bool enabled,bool expli
         preview.cx=std::floor(x/16.)*16.+8.;
         preview.cy=std::floor(y/16.)*16.+8.;
     } else if (current.kind==Bow || Rod(current.kind)) {
-        if(refresh || std::abs(ax-preview.ax)+std::abs(ay-preview.ay)>.12f) {
+        auto* first=home::Config().friendly && host>0 ? FindInstance(host) : nullptr;
+        const double allyX=first?GetBuiltinReal(first,va::YYVar_x):0;
+        const double allyY=first?GetBuiltinReal(first,va::YYVar_y):0;
+        const bool changed=preview.checkAlly!=(first!=nullptr) ||
+            (first && (allyX!=preview.allyX || allyY!=preview.allyY ||
+                       x!=preview.x || y!=preview.y || ax!=preview.ax || ay!=preview.ay));
+        if(refresh || changed || std::abs(ax-preview.ax)+std::abs(ay-preview.ay)>.12f) {
             const auto hit=Trace(p2,x,y,ax,ay);
+            preview.checkAlly=first!=nullptr;
+            preview.allyX=allyX;preview.allyY=allyY;
             preview.delay=6;
             preview.x=x;preview.y=y;preview.ax=ax;preview.ay=ay;
             preview.target=hit.target;
             preview.danger=hit.blocked;
             preview.cx=hit.target || hit.blocked ? hit.x:x+42.*ax;
             preview.cy=hit.target || hit.blocked ? hit.y:y+42.*ay-5;
-            if(home::Config().friendly && host>0) {
-                if(auto* first=FindInstance(host)) {
-                    const double dx=GetBuiltinReal(first,va::YYVar_x)-x,dy=GetBuiltinReal(first,va::YYVar_y)-y;
-                    const double along=ax*dx+ay*dy;
-                    if(along>0 && along<hit.distance && std::abs(ax*dy-ay*dx)<7 &&
-                       Clear(p2,x,y-5,x+dx,y+dy-5,0,true)) {
-                        preview.target=0;
-                        preview.danger=true;
-                        preview.cx=x+dx;preview.cy=y+dy-5;
-                    }
+            if(first) {
+                const double dx=allyX-x,dy=allyY-y;
+                const int count=LaneCount(current.kind==Bow && Skills(first).ballistics);
+                for(int i=0;i<count;++i) {
+                    const auto [u,v]=Lane(ax,ay,i);
+                    if(!Intercepts(p2,x,y,u,v,dx,dy,145.,true)) continue;
+                    Flight lane{};
+                    lane.pierce=current.id==287;
+                    // Keep the first enemy as the central sight. A piercing
+                    // arrow may still reach P1 after crossing that enemy.
+                    const auto stop=i || lane.pierce ? Trace(p2,x,y,u,v,&lane) : hit;
+                    if(u*dx+v*dy>=stop.distance) continue;
+                    preview.target=0;
+                    preview.danger=true;
+                    preview.cx=allyX;preview.cy=allyY-5;
+                    break;
                 }
             }
         }
@@ -715,9 +752,7 @@ void Aim(CInstance* p2,float x,float y,float ax,float ay,bool enabled,bool expli
         if (home::Config().friendly && host>0) {
             if (auto* p1=FindInstance(host)) {
                 const double dx=GetBuiltinReal(p1,va::YYVar_x)-x, dy=GetBuiltinReal(p1,va::YYVar_y)-y;
-                const double along=ax*dx+ay*dy;
-                if (along>0 && along<23 && std::abs(ax*dy-ay*dx)<7 &&
-                    Clear(p2,x,y-2,x+dx,y+dy-2)) {
+                if (Intercepts(p2,x,y,ax,ay,dx,dy,23,false)) {
                     preview.target=0;
                     preview.delay=0;
                     preview.danger=true;
@@ -846,6 +881,15 @@ static bool CastingRoom(CInstance* actor) {
     return room==kRoomGame || (room>=14 && room<=21 && room==std::floor(room));
 }
 bool AttackReady(CInstance* p1) {
+    if(current.kind==Shovel) {
+        if(!p1 || IsDeactivated(p1) || couch_items::NativeUI(p1) || !(home::Data().hp>0)) return false;
+        if(GetBuiltinReal(p1,va::YYVar_room)!=kRoomGame) {
+            if(!warning) {home::Notify("dig in the overworld",2);warning=90;}
+            return false;
+        }
+        if(couch_tools::Read(p1,false).best[Shovel].id!=current.id) {Equip(p1,0);return false;}
+        return true;
+    }
     if(Rod(current.kind)) {
         if(!CastingRoom(p1) || couch_items::NativeUI(p1) || !(home::Data().hp>0)) return false;
         if(!std::isfinite(home::Data().energy) || !(home::Data().energy>=AttackEnergy())) {
@@ -913,15 +957,9 @@ void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) 
     };
     const bool friendly=home::Config().friendly && !couch::P1Down();
     const double dx=GetBuiltinReal(p1,va::YYVar_x)-x,dy=GetBuiltinReal(p1,va::YYVar_y)-y;
-    auto intercepted=[&](double u,double v,double limit){
-        const double along=u*dx+v*dy;
-        const double lift=ranged?5:2;
-        return friendly && along>0 && along<limit && std::abs(u*dy-v*dx)<7 &&
-               Clear(p2,x,y-lift,x+dx,y+dy-lift,0,ranged);
-    };
     if(!ranged) {
         if(sword) arc={x,y,ax,ay,5};
-        if(intercepted(ax,ay,23)) { FriendlyHit(p1); return; }
+        if(friendly && Intercepts(p2,x,y,ax,ay,dx,dy,23,false)) { FriendlyHit(p1); return; }
         const auto hits=MeleeTargets(p2,x,y,ax,ay);
         for(int i=0;i<hits.count;++i) {
             if(i && !active()) return;
@@ -936,17 +974,15 @@ void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) 
     flanks={};
     Flight lanes[3]{};
     bool teamHit=false;
-    const int count=(rod ? current.tier>1 : perks.ballistics)?3:1;
+    const int count=LaneCount(perks.ballistics);
     for(int i=0;i<count;++i) {
-        const double angle=i==0?0:(i==1?-.2617993878:.2617993878);
-        const double u=ax*std::cos(angle)-ay*std::sin(angle);
-        const double v=ay*std::cos(angle)+ax*std::sin(angle);
+        const auto [u,v]=Lane(ax,ay,i);
         auto& lane=lanes[i];
         lane.pierce=current.id==287;
         const auto hit=Trace(p2,x,y,u,v,&lane);
         auto& arrow=i?flanks[i-1]:shot;
         arrow={x,y-6.,hit.x,hit.y,6,current.kind};
-        if(intercepted(u,v,hit.distance)) {
+        if(friendly && Intercepts(p2,x,y,u,v,dx,dy,hit.distance,true)) {
             const double along=u*dx+v*dy;
             while(lane.count && lane.hits[lane.count-1].score>=along) --lane.count;
             arrow.tx=x+dx;arrow.ty=y+dy-5;

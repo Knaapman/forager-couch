@@ -1,12 +1,14 @@
 // Synthetic instances and bounded YYC arrays. No write APIs, hooks or game.
 #include "couch_trade.h"
+#include "couch.h"
+#include "puppet.h"
+#include <limits>
 #include "couch_home.h"
 #include "couch_items.h"
 #include "gui.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <limits>
 #include <map>
 #include <set>
 #include <vector>
@@ -17,6 +19,7 @@ struct CInstance { int id,kind; double x; bool asleep=false; };
 }
 namespace sim {
 using namespace yyc;
+double hit[2]={-4,-4};
 using coop::couch_trade::Supports;
 using coop::couch_trade::Inspect;
 using coop::couch_trade::Active;
@@ -44,6 +47,9 @@ coop::gui::Rect rect{};
 std::map<int,double> ends;
 }
 
+namespace coop::puppet {
+yyc::CInstance* Instance(net::PeerId id) {CHECK(id==couch::kPeer);return &sim::p2;}
+}
 namespace yyc {
 CInstance* FindInstance(int id) {
     for(auto* obj:{&sim::p1,&sim::p2,&sim::vault,&sim::market,&sim::bank})
@@ -52,6 +58,10 @@ CInstance* FindInstance(int id) {
     return it==sim::remote.end()?nullptr:&it->second;
 }
 double CallReal(CInstance* first,const char* name,std::initializer_list<double> args) {
+    if(std::string(name)=="collision_line") {
+        CHECK(args.size()==7 && args.begin()[4]==271 && args.begin()[0]==first->x);
+        return sim::hit[first==&sim::p1?0:1];
+    }
     CHECK(first==&sim::p1 && args.size() && *args.begin()==114);
     if(std::string(name)=="instance_number") return double(sim::active.size());
     CHECK(std::string(name)=="instance_find" && args.size()==2);
@@ -152,12 +162,21 @@ void DrawIcon(yyc::CInstance*,int item,double x,double y,double size) {
 namespace coop::gui {
 double GuiWidth(){return sim::w;}
 double GuiHeight(){return sim::h;}
+Rect backing{};
 void Box9(int,int,const Rect& r,double,double,int) {
+    CHECK(backing.x1>r.x1 && backing.y1>r.y1 && backing.x2<r.x2 && backing.y2<r.y2);
+    CHECK(backing.x2-backing.x1>(r.x2-r.x1)*.95 && backing.y2-backing.y1>(r.y2-r.y1)*.95);
+    backing={};
     CHECK(r.x1>=0 && r.y1>=0 && r.x2<=sim::w && r.y2<=sim::h);
     sim::rect=r;
     sim::ends.clear();
 }
-void Fill(const Rect& r,int,double) {
+void Fill(const Rect& r,int color,double alpha) {
+    if(color==Rgb(19,31,54) && alpha==.78) {
+        CHECK(!backing.x2);
+        backing=r;
+        return;
+    }
     CHECK(r.x1>=sim::rect.x1 && r.y1>=sim::rect.y1 && r.x2<=sim::rect.x2 && r.y2<=sim::rect.y2);
 }
 void Text(double x,double y,const std::string& str,double scale,int,int align) {
@@ -180,6 +199,7 @@ constexpr unsigned a=XINPUT_GAMEPAD_A,b=XINPUT_GAMEPAD_B,y=XINPUT_GAMEPAD_Y;
 void Reset() {
     coop::couch_trade::Reset();
     remote.clear();contents.clear();active={10};
+    hit[0]=hit[1]=-4;
     p1={1,22,0};p2={2,22,18};vault={10,114,10};market={11,128,20};
     native=borrowed=brokenBag=badType=false;
     room=kRoomGame;wallet=450;opens=last=reads=0;
@@ -203,6 +223,18 @@ void Paint(int owner,bool bottom=false) {
 }
 int main() {
     using namespace sim;
+    for(int owner:{1,2}) for(auto* target:{&vault,&market}) {
+        Reset();
+        auto& wall=hit[owner-1];
+        wall=77;CHECK(!Inspect(&p1,target,owner));
+        wall=target->id;CHECK(Inspect(&p1,target,owner));
+        const int id=Bookmark(owner);Close(owner);
+        wall=77;CHECK(!Resume(&p1,owner==1?&p1:&p2,owner,id));
+        wall=-4;CHECK(Inspect(&p1,target,owner));
+        wall=77;CHECK(!Key(owner,y) && !Active(owner) && !opens);
+        wall=std::numeric_limits<double>::quiet_NaN();CHECK(!Inspect(&p1,target,owner));
+    }
+    std::puts("PASS both owners recheck the path on vault and market open, resume and full menu handoff");
     Reset();
     CHECK(Supports(&vault) && Supports(&market) && !Supports(&bank) && !Supports(nullptr));
     CHECK(!Inspect(&p1,&bank,1) && !Inspect(&p1,&market,0) && !Inspect(nullptr,&market,1));

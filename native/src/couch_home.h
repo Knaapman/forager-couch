@@ -4,6 +4,7 @@
 #include "couch_input.h"
 #include <map>
 #include <string>
+#include <utility>
 namespace coop::home {
 struct Settings {
     int enabled=1, view=0, bags=1, color1=0, color2=1;
@@ -40,15 +41,38 @@ inline bool nativeOverlayHidden=false;
 struct PendingDecision {
     std::string action;
     int held=0,limit=0;
+    ULONGLONG shownAt=0;
 };
-inline PendingDecision decisions[2];
-inline void CancelDecision(int owner) {
-    if(owner==1 || owner==2) decisions[owner-1]={};
+inline PendingDecision decisions[2],previousDecisions[2];
+// Only isolated panel tests without a GUI opt out of draw verification.
+inline bool requireDecisionDraw=true;
+inline void BeginDecisionFrame() {
+    for(int i=0;i<2;++i) {
+        previousDecisions[i]=std::move(decisions[i]);
+        decisions[i]={};
+    }
 }
-inline void Decision(int owner,const std::string& action,int held,int limit) {
+inline void CancelDecision(int owner) {
     if(owner!=1 && owner!=2) return;
-    if(action.empty() || held<=0 || held>=limit) {CancelDecision(owner);return;}
-    decisions[owner-1]={action,held,limit};
+    decisions[owner-1]={};
+    previousDecisions[owner-1]={};
+}
+// Input precedes Draw GUI. Permit the first sample to publish its warning,
+// then require the exact preceding sample to have reached the other seat.
+// Never use a receipt from a different action, skipped draw or long stall.
+inline bool Decision(int owner,const std::string& action,int held,int limit,int before=0) {
+    if(owner!=1 && owner!=2) return false;
+    const auto& prior=previousDecisions[owner-1];
+    const bool seen=prior.shownAt && GetTickCount64()-prior.shownAt<=250 &&
+        prior.held==before && prior.action==action && prior.limit==limit;
+    if(action.empty() || held<=0 || limit<=1 || held>limit || (!before && held==limit) ||
+       (requireDecisionDraw && (nativeOverlayHidden || (before && !seen)))) {
+        CancelDecision(owner);
+        return false;
+    }
+    if(held==limit) CancelDecision(owner);
+    else decisions[owner-1]={action,held,limit};
+    return true;
 }
 bool SettingsOpen();
 bool Testing();

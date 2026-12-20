@@ -1,7 +1,19 @@
 #pragma once
+#include "yyc.h"
+#include <cmath>
 #include <string>
 
 namespace coop::stations {
+// The player or a wall may have moved since the panel opened. The
+// station itself can be the first solid. Unknown results fail closed.
+inline bool Reachable(yyc::CInstance* actor,int id,double tx,double ty) {
+    using namespace yyc;
+    if(!actor || IsDeactivated(actor) || GetBuiltinReal(actor,va::YYVar_room)!=kRoomGame) return false;
+    const double x=GetBuiltinReal(actor,va::YYVar_x), y=GetBuiltinReal(actor,va::YYVar_y);
+    if(!(std::hypot(x-tx,y-ty)<=38.)) return false;
+    const double hit=CallReal(actor,"collision_line",{x,y-2,tx,ty,271,1,1});
+    return hit==kNoOne || hit==id;
+}
 // The display name, private recipe whitelist and native dispatch must
 // agree. IDs and names refer to the supported 4.1.9 Windows catalogue.
 enum class Route { Craft, Trade, Native, Collect, Hold, Talk };

@@ -189,7 +189,10 @@ bool InstallLocal() {
 #ifdef COUCH_GROWTH_STUDY
     growth::Install();
 #endif
-    if(!balance::Install()) Log("couch: optional melee and sampling features unavailable");
+    if(!balance::Install()) {
+        Log("couch: required interaction hook unavailable");
+        return false;
+    }
     if(MH_CreateHook(yyc::At<void*>(menuGui),reinterpret_cast<void*>(&MenuDraw),
                      reinterpret_cast<void**>(&originalMenuDraw))!=MH_OK)
         Log("couch: optional title status unavailable");

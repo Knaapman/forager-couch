@@ -377,16 +377,17 @@ bool Step(CInstance* first,const couch_input::Pad& pad,int owner) {
         purchasing=true;
         Review(first,owner,ui);
         purchasing=false;
-        if(q.tile>=0) q.held=q.clock.Step(0);
-        return false;
-    }
-    if(!q.shown || q.tile!=ui.tile || (!q.held && !a)) return false;
+        if(q.tile<0) return false;
+    } else if(!q.shown || q.tile!=ui.tile || (!q.held && !a)) return false;
     if(a) q.held=0;
     const int before=q.held;
     q.held=q.clock.Step(before);
     if(q.held>0) {
         const std::string square={char('a'+q.tile%side),char('1'+q.tile/side)};
-        home::Decision(owner,"land "+square+"  "+Amount(q.price.value)+" coins",q.held,60);
+        if(!home::Decision(owner,"land "+square+"  "+Amount(q.price.value)+" coins",q.held,60,before)) {
+            q.held=0;
+            return false;
+        }
     }
     if(q.held>=60) {
         purchasing=true;
@@ -437,7 +438,7 @@ void Draw(int owner,bool bottom) {
     auto text=[&](int dx,int dy,const std::string& str,double scale,int colour,int align=gui::kAlignLeft) {
         gui::Text(x+dx*s,y+dy*s,str,scale*s,colour,align);
     };
-    gui::Box9(1266,5,{x,y,x+432*s,y+414*s},8,1.5*s);
+    gui::PersonalPanel({x,y,x+432*s,y+414*s},s);
     text(18,27,std::string(owner==1?"p1 ":"p2 ")+(nl?"land kopen":"buy land"),1.,accent);
     const bool review=ui.quote.tile==ui.tile;
     text(414,27,review?(nl?"b annuleren":"b cancel"):(nl?"b terug":"b back"),.8,white,gui::kAlignRight);

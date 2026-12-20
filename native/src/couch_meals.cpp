@@ -35,6 +35,16 @@ Outcome Deny(int who,const std::string& reason) {
 }
 Outcome Meal(int item,bool second) {
     const int who=second?2:1;
+    // The full-screen Use button has no partner warning or second LT
+    // confirmation. Route high-value actions through the guarded cards.
+    if(couch_items::BossSigil(item)) return Deny(who,"hold a in your pack");
+    if((item>=78 && item<=81) || (item>=1 && item<=4) || item==16 || (item>=31 && item<=34)) {
+        auto* guest=puppet::Instance(couch::kPeer);
+        auto* first=guest?couch_items::SharedCollector(guest):nullptr;
+        couch_items::MealEffect effect;
+        if(first && !IsDeactivated(first) && couch_items::Food(first,item,&effect) && effect.ConfirmTwice())
+            return Deny(who,"lt twice in supplies");
+    }
     if(!second && !home::Config().bags) return Outcome::Native;
     auto* guest=puppet::Instance(couch::kPeer);
     auto* first=guest?couch_items::SharedCollector(guest):nullptr;
@@ -85,7 +95,7 @@ RValue* Dispatch(void* caller,CInstance* self,CInstance* other,RValue* result,in
     const bool second=couch_input::SharedMenu();
     const double value=argc==1 && args && args[0] && IsNumber(*args[0])?ToReal(*args[0]):-1.;
     const int item=value>=0 && value<65536 && value==std::floor(value)?int(value):-1;
-    const auto outcome=item<0?Outcome::Blocked:!Supply(item)?Outcome::Native:Attempt(item,second);
+    const auto outcome=item<0?Outcome::Blocked:(!Supply(item) && !couch_items::BossSigil(item))?Outcome::Native:Attempt(item,second);
     if(outcome==Outcome::Native) {
         if(second || !balance::meter.running || !balance::meter.joined ||
            !couch_buffs::TimedPotion(item)) return original(self,other,result,argc,args);

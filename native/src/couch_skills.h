@@ -125,8 +125,12 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
         page.epoch=couch_input::FocusEpoch();
         page.device=pad.slot;
     }
+    if(!home::Decision(owner,"learn "+DisplayName(page.skill),nextCharge,kHold,page.charge)) {
+        page.charge=0;
+        page.release=true;
+        return;
+    }
     page.charge=nextCharge;
-    home::Decision(owner,"learn "+DisplayName(page.skill),page.charge,kHold);
     if(page.charge<kHold) return;
     page.charge=0;
     page.release=true;

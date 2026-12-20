@@ -54,6 +54,13 @@ void SpritePart(int sprite, int frame, double left, double top, double w, double
 // A sprite's frame stretched over `r` with its corners (`corner` sprite pixels) kept whole at `scale`: the game's
 // boxes (sprTextBox) at any size.
 void Box9(int sprite, int frame, const Rect& r, double corner, double scale, int blend = kWhite);
+// Forager's nine-slice has a translucent center. Dim the scene only
+// inside the border so bright pickups cannot wash out controller text.
+inline void PersonalPanel(const Rect& r,double scale) {
+    const double inset=5*scale;
+    Fill({r.x1+inset,r.y1+inset,r.x2-inset,r.y2-inset},Rgb(19,31,54),.78);
+    Box9(1266,5,r,8,1.5*scale);
+}
 // A sprite's frame stretched sideways over `r`, scaled to r's height, with its ends (`cap` sprite pixels) kept
 // whole: a button body at any width.
 void Bar3(int sprite, int frame, const Rect& r, double cap, int blend = kWhite);

@@ -1,6 +1,8 @@
 #include "couch_stations.h"
 // Independent station panels. Only Y invokes the global native menu.
 #include "couch_craft.h"
+#include "couch.h"
+#include "puppet.h"
 #include "couch_home.h"
 #include "couch_items.h"
 #include "couch_skills.h"
@@ -84,7 +86,7 @@ struct Panel {
     int quantity=1;
     int previewed=0;
     bool batchChord=false;
-    int tick=0;
+    int tick=0,catalogTicks=0;
     int axis=0;
     int warning=0;
     bool batchChanged=false;
@@ -122,7 +124,7 @@ struct Observation {
     int timeout=0;
     int owner=1;
     std::vector<Candidate> stations;
-    Counts before;
+    Counts before,partner;
 };
 Observation observation;
 std::map<int,std::vector<Recipe>> learned;
@@ -352,7 +354,7 @@ bool Same(CInstance* station,const Candidate& wanted) {
 bool InReach(CInstance* first,CInstance* actor,const Candidate& target) {
     auto* station=FindInstance(target.id);
     return first && GetBuiltinReal(first,va::YYVar_room)==kRoomGame &&
-        Same(station,target) && Near(actor,station);
+        Same(station,target) && stations::Reachable(actor,target.id,target.x,target.y);
 }
 
 // Never read an out-of-bounds YYC array cell. A read can grow the array.
@@ -472,14 +474,22 @@ void Learn(CInstance* first,CInstance* second) {
         found=&candidate;
     }
     if(!found || runs<1 || runs>1000 || !Matches(found->id,kOriginal,item)) return;
-    if(found->object==kFurnace && (item==4 || (item>=23 && item<=25))) return;
-    auto cost=Ingredients(first,item,true);
+    const bool builtIn=found->object==kFurnace && (item==4 || (item>=23 && item<=25));
+    const bool guestSpend=observation.owner==2 && observation.requested==found->id &&
+        !observation.partner.empty() && couch_input::SharedMenu() && home::Config().bags &&
+        observation.partner==home::Data().items;
+    if(builtIn && !guestSpend) return;
+    auto cost=Ingredients(first,item,!builtIn);
     Counts after;
     if(cost.empty() || !couch_items::Backpack(first,after) ||
        !Paid(observation.before,after,cost,runs) || Read(first,kItemGet,item,12)!=1) return;
     const int duration=Read(first,kItemGet,item,7);
     if(duration<=0 || duration>3600 || !Matches(found->id,kDuration,duration)) return;
-    if(runs==1 && !RepeatedSingle(*found,item,duration,cost)) return;
+    // The full menu already paid. Only attribute its exact backpack delta
+    // to P2 for an explicit, uninterrupted handoff. No native writes, no
+    // inference on a cancelled, vault-funded or mixed transaction.
+    if(guestSpend) couch_items::ReconcileSpend(first,observation.before);
+    if(builtIn || (runs==1 && !RepeatedSingle(*found,item,duration,cost))) return;
     singles.erase(found->id);
     auto& list=learned[found->object];
     auto it=std::find_if(list.begin(),list.end(),[&](const auto& r){return r.item==item;});
@@ -531,11 +541,11 @@ void Refresh(CInstance* first,Panel& ui) {
     } else ui.quantity=std::clamp(ui.quantity,1,limit);
 }
 
-void Collect(CInstance* first,Panel& ui,bool planning) {
+void Collect(CInstance* first,Panel& ui,bool planning,bool trace=false) {
     if(ui.target.object==kFurnace) for (const int item : {4,23,24,25}) {
         auto cost=Ingredients(first,item,false,planning);
         if (cost.empty() || !Visible(first,item,planning)) continue;
-        if(!planning) for (auto ingredient:cost)
+        if(trace) for (auto ingredient:cost)
             Log("couch: recipe=%d needs %d of item %d",item,ingredient.second,ingredient.first);
         ui.recipes.push_back({item,couch_items::Label(first,item),0,cost,0,{},false,kFurnaceMax});
     }
@@ -554,8 +564,47 @@ void ListRecipes(CInstance* first,Panel& ui) {
     ui.quantity=1;
     ui.previewed=0;
     ui.batchChord=false;
-    Collect(first,ui,false);
+    ui.catalogTicks=0;
+    Collect(first,ui,false,true);
     Refresh(first,ui);
+}
+
+// Stock changes and recipe unlocks are independent. Compare the actual
+// offer, never its position or the transient amount of material in hand.
+bool RefreshCatalog(CInstance* first,Panel& ui) {
+    ui.catalogTicks=0;
+    Panel next;
+    next.name=ui.name;
+    next.target=ui.target;
+    Collect(first,next,false);
+    auto same=[](const Recipe& a,const Recipe& b) {
+        return a.item==b.item && a.name==b.name && a.cost==b.cost &&
+            a.expectedDuration==b.expectedDuration && a.recognized==b.recognized &&
+            a.batchLimit==b.batchLimit;
+    };
+    if(std::equal(next.recipes.begin(),next.recipes.end(),ui.recipes.begin(),ui.recipes.end(),same))
+        return false;
+    int row=0;
+    bool preserve=false;
+    if(!ui.recipes.empty()) {
+        const auto& focus=ui.recipes[ui.row];
+        for(size_t i=0;i<next.recipes.size();++i) if(next.recipes[i].item==focus.item) {
+            row=int(i);
+            preserve=same(next.recipes[i],focus);
+            break;
+        }
+    }
+    ui.recipes=std::move(next.recipes);
+    // An empty follow-up has no selectable order. Restore the running-job
+    // controls instead of showing the idle menu's invalid Y prompt.
+    if(ui.recipes.empty() && ui.phase==Phase::Next) ui.phase=Phase::Status;
+    ui.row=row;
+    ui.previewed=ui.warning=0;
+    if(!preserve) ui.quantity=1;
+    const int shown=ui.quantity;
+    Refresh(first,ui);
+    ui.batchChanged=preserve && (ui.batchChanged || shown!=ui.quantity);
+    return true;
 }
 
 // Match only complete, explicit benefits from the same local English
@@ -758,7 +807,7 @@ void BookStep(CInstance* first,Panel& ui,const couch_input::Pad& pad,int owner) 
     if((pad.pressed & XINPUT_GAMEPAD_B) || pad.pressed==XINPUT_GAMEPAD_START) {
         book={};
         const int shown=ui.quantity;
-        Refresh(first,ui);
+        if(ui.phase==Phase::Status || !RefreshCatalog(first,ui)) Refresh(first,ui);
         ui.batchChanged|=shown!=ui.quantity;
         ui.axis=pad.y<-.6?-1:pad.y>.6?1:0;
         return;
@@ -1080,6 +1129,8 @@ void Observe(CInstance* first,CInstance* second,bool menu) {
     }
     // The global menu flag can precede creation of the crafting UI.
     if(!observation.menu) { observation.menu=true; observation.probe=12; }
+    if(!observation.partner.empty() && (!couch_input::SharedMenu() ||
+       !home::Config().bags || observation.partner!=home::Data().items)) observation.partner.clear();
     if(observation.probe<=0) return;
     --observation.probe;
     if(CallReal(first,"instance_exists",{kUiCrafting})!=1) return;
@@ -1093,6 +1144,8 @@ void Observe(CInstance* first,CInstance* second,bool menu) {
     }
     if(!observation.stations.empty() && !couch_items::Backpack(first,observation.before))
         observation.stations.clear();
+    if(!observation.stations.empty() && observation.owner==2 && observation.requested>0 &&
+       couch_input::SharedMenu() && home::Config().bags) observation.partner=home::Data().items;
 }
 
 static bool Show(CInstance* first,CInstance* station,int owner,bool inspect) {
@@ -1103,7 +1156,8 @@ static bool Show(CInstance* first,CInstance* station,int owner,bool inspect) {
     if(kind.empty()) return false;
     auto target=Identify(station);
     const int id=target.id;
-    if(id<=0 || !Same(FindInstance(id),target)) return false;
+    if(id<=0 || FindInstance(id)!=station ||
+       !InReach(first,owner==1?first:puppet::Instance(couch::kPeer),target)) return false;
     if (!Idle(first,id)) {
         int item=0,runs=0;
         if(Running(first,id,item,runs)) {
@@ -1286,6 +1340,10 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         PerformEvent(station,first,kEvOther,kEvUser0+1);
         return true;
     }
+    // Never replace a queued recipe. Only the two editable phases reach
+    // this point. A changed list consumes the frame, including any A edge.
+    if((++ui.catalogTicks>=30 || alone(XINPUT_GAMEPAD_A)) && RefreshCatalog(first,ui))
+        return false;
     if(ui.recipes.empty()) return false;
     constexpr unsigned chord=couch_input::kRT|XINPUT_GAMEPAD_X;
     // Track both halves until the last release, even if stock was too
@@ -1397,7 +1455,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
     auto band=[&](double dy,double height,int colour) {
         gui::Fill({x+10*s,y+dy*s,x+422*s,y+(dy+height)*s},colour,.97);
     };
-    gui::Box9(1266,5,{x,y,x+432*s,y+414*s},8,1.5*s);
+    gui::PersonalPanel({x,y,x+432*s,y+414*s},s);
     const auto& source=ui.book.selection.station;
     const auto heading=std::string(owner==1?"p1 ":"p2 ")+
         (ui.book.list?(combined[owner-1]?"team list":"my list"):source.empty()?ui.name:source);

@@ -189,6 +189,9 @@ bool DodgeStep(CInstance* p2,const couch_input::Pad& pad,const Limits& view) {
             const auto move=std::hypot(pad.x,pad.y),aim=std::hypot(pad.rx,pad.ry);
             d.dx=move>.16f?pad.x/move : aim>.22f?pad.rx/aim : g.aimX;
             d.dy=move>.16f?pad.y/move : aim>.22f?pad.ry/aim : g.aimY;
+            // The first neutral-stick attack after a roll follows the roll.
+            g.aimX=d.dx;
+            g.aimY=d.dy;
             d.frames=9;
             d.cooldown=kDodgeCooldown;
             g.recoil=0;
@@ -525,6 +528,20 @@ struct PartyCheck {
     }
 };
 
+// Some full-screen cards bypass IsMenuOpen. Begin Step must see them
+// before it charges the rescue clock, even on the first covered frame.
+static int RewardId(CInstance* p1) {
+    const double id=CallReal(p1,"instance_find",{289.,0.});
+    return id>0 && id<2147483647 && id==std::floor(id) ? int(id) : 0;
+}
+static bool ScreenCovered(CInstance* p1) {
+    return CallReal(p1,"instance_exists",{287.}) || CallReal(p1,"instance_exists",{324.}) ||
+           CallReal(p1,"instance_exists",{265.}) || DiscoveryCard(p1);
+}
+static bool RescuePaused(CInstance* p1) {
+    return couch_items::NativeUI(p1) || RewardId(p1) || ScreenCovered(p1);
+}
+
 // Begin Step owns the native defeat check. A fallen host temporarily keeps
 // one heart so the engine still has a live avatar. Regular game saves stay
 // enabled and can persist this value. Never transfer an old fatal hit to a
@@ -579,7 +596,7 @@ void BeforeP1Step(CInstance* p1) {
         r.fatalHp=first?n:0;
         const auto& rules=home::Config().combat;
         r.window=r.remaining=rules.Valid()?kSecond*rules.rescue:kRescueWindow;
-        r.paused=couch_items::NativeUI(p1);
+        r.paused=RescuePaused(p1);
         r.previous=RescueNow();
         if(first && balance::meter.running) ++balance::meter.sample.falls;
         home::Notify(first?"p1 down   hold a nearby":"p2 down   hold a nearby",first?2:1);
@@ -597,7 +614,7 @@ void BeforeP1Step(CInstance* p1) {
         const bool gap=elapsed<0 || elapsed>kSecond/4;
         if(gap) InterruptAssist(); // frame stalls cannot finish a hold
         const bool resuming=r.paused;
-        r.paused=arriving || couch_items::NativeUI(p1);
+        r.paused=arriving || RescuePaused(p1);
         r.delta=resuming || r.paused || gap ? 0 : (std::min)(int(elapsed),kSecond/10);
         if(failed || (r.remaining-=r.delta)<=0) {
             const double fatal=r.down==1?r.fatalHp:first?n:0;
@@ -683,9 +700,12 @@ void IceHit(int steps) {
     InterruptAssist();
 }
 
-void Hurt(int argc, yyc::RValue** args) {
+static void DamagePartner(int argc, yyc::RValue** args, bool friendly) {
     auto& p=home::Data();
     if (!g.joined || g.rescue.failed || g.invulnerable || g.dodge.frames>3 || p.hp <= 0) return;
+    // Both directions of friendly fire cost at most one heart. Never
+    // trigger a rescue or use up a fairy on a teammate's swing.
+    if(friendly && p.hp<2) return;
     const float amount = argc && args && args[0] && yyc::IsNumber(*args[0])
                              ? static_cast<float>(yyc::ToReal(*args[0])) : 1.f;
     if (amount > 0 && std::isfinite(amount)) {
@@ -696,8 +716,9 @@ void Hurt(int argc, yyc::RValue** args) {
             return;
         }
         const int diff=home::Config().difficulty;
-        p.hp = (std::max)(0.f,p.hp-amount*(diff==0 ? .5f : diff==2 ? 1.5f : 1.f));
-        if(couch_items::BagOpen(2)) home::Alert(2);
+        if(friendly) p.hp-=1;
+        else p.hp = (std::max)(0.f,p.hp-amount*(diff==0 ? .5f : diff==2 ? 1.5f : 1.f));
+        if(couch_items::BagOpen(2) || home::SettingsOpen()) home::Alert(2);
         couch_input::Vibrate(2,.6f,120);
         g.invulnerable = diff==0 ? 90 : diff==2 ? 45 : 60;
         if(!p.hp) g.iced=0;
@@ -721,22 +742,36 @@ void Hurt(int argc, yyc::RValue** args) {
     }
 }
 
+void Hurt(int argc, yyc::RValue** args) { DamagePartner(argc,args,false); }
+void FriendlyHurt() { DamagePartner(0,nullptr,true); }
+
+// Personal panels and held world actions can consume every button for
+// many frames. Gameplay still advances, just without steering or attacks.
+static void IdlePartner(CInstance* p1,float px,float py) {
+    if(g.invulnerable>0) --g.invulnerable;
+    if(g.cooldown>0) --g.cooldown;
+    if(g.dodge.cooldown>0) --g.dodge.cooldown;
+    g.stride=0;
+    if(g.recoil>0) --g.recoil;
+    actor::Step();
+    ++g.frames;
+    if(g.frames%60==0 || g.statMode!=home::Config().progression) Stats(p1);
+    const int tool=home::Data().tool;
+    if((tool && tool!=SelectedTool()) || g.frames%60==0) actor::Equip(p1,0);
+    if(!P1Down()) actor::FriendlySwing(p1,g.x-px,g.y-py);
+    Survive(p1,couch_input::Pad{});
+    Pose(p1,py);
+}
+
 void Tick(CInstance* p1) {
     if (session::CurrentRole() != session::Role::kNone || !p1) return;
     const int room=int(GetBuiltinReal(p1,yyc::va::YYVar_room));
     const int player=int(GetBuiltinReal(p1,yyc::va::YYVar_id));
     const int world=IsPartyRoom(room) ? WorldSlot() : -1;
     const bool arriving=g.joined && (g.room!=room || g.player!=player);
-    // objItemGet takes over the screen but is not always reported by
-    // IsMenuOpen. Track its identity across consecutive reward animations.
-    int reward=0;
-    if(g.joined && !arriving && IsPartyRoom(room)) {
-        const double id=CallReal(p1,"instance_find",{289.,0.});
-        if(id>0 && id<2147483647 && id==std::floor(id)) reward=int(id);
-    }
-    const bool covered=g.joined && !arriving && IsPartyRoom(room) &&
-        (CallReal(p1,"instance_exists",{287.}) || CallReal(p1,"instance_exists",{324.}) ||
-         CallReal(p1,"instance_exists",{265.}));
+    const bool inWorld=g.joined && !arriving && IsPartyRoom(room);
+    const int reward=inWorld ? RewardId(p1) : 0;
+    const bool covered=inWorld && ScreenCovered(p1);
     const bool native=g.joined && !arriving && (reward || covered || couch_items::NativeUI(p1));
     if(Reviving()) {
         g.rescue.paused=native;
@@ -862,23 +897,18 @@ void Tick(CInstance* p1) {
     if (!Reviving() && home::Handle(p1,pad)) {
         g.dodge.frames=g.recall=0;
         auto* partner=g.joined && !arriving ? puppet::Instance(kPeer) : nullptr;
-        // Personal settings leave gameplay running. They cannot extend
-        // invulnerability from a previous hit or freeze starvation.
-        if(partner && !couch_items::NativeUI(p1)) {
-            if(g.invulnerable>0) --g.invulnerable;
-            if(g.cooldown>0) --g.cooldown;
-            if(g.dodge.cooldown>0) --g.dodge.cooldown;
-            Survive(p1,couch_input::Pad{});
+        actor::Aim(nullptr,0,0,0,0,false);
+        const bool playing=partner && !couch_items::NativeUI(p1);
+        if(playing) {
+            const float x=float(GetBuiltinReal(p1,YYVar_x)),y=float(GetBuiltinReal(p1,YYVar_y));
+            if(!overworld) KeepInView(p1,x,y,Screen(p1,x,y));
+            IdlePartner(p1,x,y);
         }
-        if(partner && !home::Testing() && !couch_items::NativeUI(p1)) {
-            if(!overworld) {
-                const float x=float(GetBuiltinReal(p1,YYVar_x)),y=float(GetBuiltinReal(p1,YYVar_y));
-                KeepInView(p1,x,y,Screen(p1,x,y));
-            }
+        if(playing && !home::Testing()) {
             const PartyCheck pair(p1,partner);
             couch_items::HostStep(p1);
             if(!pair.Valid()) return;
-            if(overworld) SetViews(p1,partner,false);
+            SetViews(p1,partner,false);
         } else {
             couch_items::ClosePersonal();
             SetViews(nullptr,nullptr,false);
@@ -971,24 +1001,10 @@ void Tick(CInstance* p1) {
     if (consumed) {
         g.dodge.frames=0;
         actor::Aim(nullptr,0,0,0,0,false);
-        if (couch_items::BagOpen()) {
+        if(!couch_items::NativeUI(p1)) {
             SetViews(p1,p2,false);
-            if (g.invulnerable>0) --g.invulnerable;
-            if (g.cooldown>0) --g.cooldown;
-            if (g.dodge.cooldown>0) --g.dodge.cooldown;
-            g.stride=0;
-            if(g.recoil>0) --g.recoil;
-            actor::Step();
-            ++g.frames;
-            if(g.frames%60==0 || g.statMode!=home::Config().progression) Stats(p1);
-            if((p.tool && p.tool!=SelectedTool()) || g.frames%60==0) actor::Equip(p1,0);
-            Survive(p1,couch_input::Pad{});
-            Pose(p1,py);
-        }
-        // A consumed button (e.g. closing a pack) isn't necessarily a
-        // native menu. Dropping the cameras here flashed P1 for one frame.
-        else if(overworld && !couch_items::NativeUI(p1)) SetViews(p1,p2,false);
-        else SetViews(nullptr, nullptr, false);
+            IdlePartner(p1,px,py);
+        } else SetViews(nullptr,nullptr,false);
         return;
     }
     if (p.hp<=0) {

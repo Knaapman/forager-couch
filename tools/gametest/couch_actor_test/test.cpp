@@ -36,7 +36,8 @@ double nativePeriod=27,nativeSpeed=1.005,energyCap=72;
 bool hasFairy=false,learnedEvade=false,canExchange=false;
 int digs=0,dugWith=0;
 double overriddenBase=0;
-bool traceMode=false;
+bool traceMode=false,hostSwing=false,holdingAction=false,discovery=false;
+int gearCopies=0;
 yyc::CInstance replacement=one;
 bool replaced=false;
 int room=yyc::kRoomGame,slot=3,gear[4]={114,121,126,118};
@@ -300,16 +301,19 @@ bool Use(yyc::CInstance* first,yyc::CInstance* second,int tool){
 }
 namespace session {Role CurrentRole(){return Role::kNone;}}
 namespace couch {
+bool DiscoveryCard(yyc::CInstance* world){CHECK(world==&sim::one);return sim::discovery;}
 void StopViews(yyc::CInstance*){++sim::stopped;}
 void SetViews(yyc::CInstance* a,yyc::CInstance* b,bool){
     if(!a && !b) ++sim::invalidated;
     else CHECK(sim::hostAlive && sim::live &&
-               (sim::room==yyc::kRoomGame || (IsPartyRoom(sim::room) && sim::bag)));
+               (sim::room==yyc::kRoomGame || (IsPartyRoom(sim::room) && (sim::bag || sim::hostBag || sim::settings || sim::holdingAction))));
 }
 bool ViewLimits(float& x,float& y){CHECK(sim::room==yyc::kRoomGame);x=y=1300;return true;}
 }
 namespace puppet {
-Swing ReadSwing(yyc::CInstance*){return {};}
+Swing ReadSwing(yyc::CInstance*){
+    Swing s{};s.toolSwing=sim::hostSwing?120.f:0.f;s.facing=1.f;return s;
+}
 void BeginActing(net::PeerId){++sim::depth;}
 void EndActing(){--sim::depth;}
 bool IsActing(){return sim::depth!=0;}
@@ -350,6 +354,10 @@ double Call(const char*,std::initializer_list<double>){return 0;}
 }
 namespace couch_place {void AdvanceTimer(yyc::CInstance*){}}
 namespace couch_items {
+void SyncGear(yyc::CInstance* first,yyc::CInstance* second) {
+    CHECK(first==&sim::one && second==&sim::two);
+    ++sim::gearCopies;
+}
 bool TryFairy(yyc::CInstance* first){
     if(!sim::hasFairy)return false;
     CHECK(first==&sim::one && !sim::depth);
@@ -366,7 +374,7 @@ void HostStep(yyc::CInstance*){if(sim::removeActor==1) sim::hostAlive=false;}
 bool Tick(yyc::CInstance*,yyc::CInstance*,const couch_input::Pad&){
     CHECK(sim::hostAlive);
     if(sim::removeActor==2) {sim::live=false;return true;}
-    return sim::bag||sim::menu;
+    return sim::bag||sim::menu||sim::holdingAction;
 }
 void Harvest(double,double){++sim::harvested;}
 bool ConsumeArrow(yyc::CInstance*){++sim::checks;if(!sim::ammo)return false;--sim::ammo;return true;}
@@ -397,8 +405,26 @@ int main(){
         CHECK(invalidated>views && Active() && live);
         rewardId=100901;step(1,a);CHECK(rewardSeen==rewardId);
         rewardId=0;step();CHECK(!rewardSeen && Active() && !bag);
+        discovery=true;bag=true;step(5,a|rt,1);
+        CHECK(!rewardSeen && !bag && !canExchange && two.x==before && !hits);
+        discovery=false;step();CHECK(Active() && !bag);
     }
-    puts("PASS native item rewards close panels, suppress P2 and follow consecutive prizes");
+    puts("PASS item rewards and discovery cards close panels, suppress P2 and follow consecutive prizes");
+    {
+        const auto before=two.x;
+        const auto saved=g;
+        const auto energy=p.energy;
+        g.invulnerable=60;g.cooldown=25;g.dodge.cooldown=45;
+        p.energy=0;g.exhaust=100;g.recoil=8;
+        holdingAction=true;step(20,rt,1);
+        CHECK(g.invulnerable==40 && g.cooldown==5 && g.dodge.cooldown==25);
+        CHECK(!g.recoil && g.exhaust==120 && g.frames==saved.frames+20 && two.x==before && !hits);
+        menu=true;step(5);menu=false;holdingAction=false;
+        CHECK(g.invulnerable==40 && g.cooldown==5 && g.dodge.cooldown==25 && g.exhaust==120);
+        step(5);CHECK(g.invulnerable==35 && g.cooldown==0 && g.dodge.cooldown==20);
+        g=saved;p.energy=energy;
+    }
+    puts("PASS holding an action without a panel advances combat timers and hunger until a native pause");
     {
         const auto savedRock=rock;
         resource=true;
@@ -634,7 +660,11 @@ int main(){
     p.hp=0;step();
     lead(60,a);CHECK(RescueState().assisted>.65);
     const auto waiting=g.rescue.remaining;
-    menu=true;lead(160,a);
+    discovery=true;lead(5,a);
+    CHECK(!BlockRescueA() && !RescueState().assisted && g.rescue.remaining==waiting && P2Down());
+    discovery=false;rewardId=100900;lead(5,a);
+    CHECK(!BlockRescueA() && !RescueState().assisted && g.rescue.remaining==waiting && P2Down());
+    rewardId=0;menu=true;lead(160,a);
     CHECK(!BlockRescueA() && !RescueState().assisted && g.rescue.remaining==waiting && P2Down());
     menu=false;lead(90,a);CHECK(P2Down() && BlockRescueA() && !RescueState().assisted);
     step();lead(89,a);CHECK(RescueState().assisted>.98);
@@ -827,12 +857,13 @@ int main(){
     p.energy=70;g.frames=0;
     constexpr unsigned evade=couch_input::kLT|XINPUT_GAMEPAD_X;
     const auto startX=two.x;
-    ammo=10;p.tool=126;
+    ammo=10;p.tool=126;g.aimX=-1;g.aimY=0;
     step(1,evade,1);CHECK(g.dodge.frames==9 && p.energy==66 && ammo==10 && two.x==startX+4);
     Hurt(1,slamArgs);CHECK(p.hp==8);
     step(5,XINPUT_GAMEPAD_X,-1);CHECK(g.dodge.frames==4 && two.x>startX+16);
     step(1,XINPUT_GAMEPAD_X);Hurt(1,slamArgs);CHECK(p.hp==6);
     step(8,XINPUT_GAMEPAD_X);CHECK(!g.dodge.frames && two.x==startX+24 && ammo==10);
+    CHECK(g.aimX==1 && g.aimY==0 && facing==1 && aimX==two.x+23);
     step();step(1,evade,1);CHECK(!g.dodge.frames && p.energy<=66 && p.energy>65.9f && ammo==10);
     step(1);step(1,XINPUT_GAMEPAD_X);CHECK(ammo==9);
     puts("PASS LT + X evades for six steps, locks direction, costs energy once and consumes held X without firing");
@@ -973,6 +1004,44 @@ int main(){
     CHECK(!actor::AttackReady(&one) && p.tool==126 && checks==2 && ammo==1);
     menu=true;CHECK(!actor::AttackReady(&one) && checks==2 && ammo==1);menu=false;ammo=2;
     puts("PASS bow tier changes do not spend arrows and live Quiver ownership controls the next shot");
+    {
+        const auto savedOne=one;
+        const auto hp=p.hp;
+        const int difficulty=home::Config().difficulty;
+        traceMode=true;extraCount=0;ballistics=2;hits=0;
+        home::Config().friendly=1;one.hp=3;p.hp=3;
+        target=true;place(mob,96,0);
+        auto sight=[&](){actor::Aim(&two,float(two.x),float(two.y),1,0,true,true);};
+        one.x=two.x+60;one.y=two.y+16;
+        actor::preview={};sight();
+        CHECK(actor::preview.danger && actor::preview.cx==one.x && actor::preview.cy==one.y-5);
+        CHECK(actor::AttackReady(&one));strike();CHECK(one.hp==2);
+        one.y=two.y-16;sight();CHECK(actor::preview.danger && actor::preview.cy==one.y-5);
+        one.y=two.y+30;sight();CHECK(!actor::preview.danger);
+        one.y=two.y;one.hp=3;
+        ballistics=0;place(mob,24,0);sight();CHECK(!actor::preview.danger);
+        gear[2]=287;p.tool=287;actor::Equip(&one,0);
+        sight();CHECK(actor::preview.danger && actor::preview.cx==one.x);
+        CHECK(actor::AttackReady(&one));strike();CHECK(one.hp==2);
+        barrier=two.x+40;one.hp=3;actor::preview={};sight();
+        CHECK(actor::preview.cx!=one.x);strike();CHECK(one.hp==3);barrier=0;
+        puts("PASS ally warnings follow both volley flanks and piercing arrows, respecting enemies and walls");
+        one.hp=1;actor::FriendlyHit(&one);CHECK(one.hp==1);
+        one.hp=1.5;actor::FriendlyHit(&one);CHECK(one.hp==1.5);
+        p.hp=1;g.invulnerable=0;g.dodge.frames=0;hasFairy=true;roll=99;
+        home::Config().difficulty=2;one.x=two.x-10;one.y=two.y;
+        actor::swinging=false;hostSwing=true;
+        actor::FriendlySwing(&one,10,0);
+        CHECK(p.hp==1 && !g.invulnerable && hasFairy);
+        p.hp=1.5f;actor::swinging=false;
+        actor::FriendlySwing(&one,10,0);CHECK(p.hp==1.5f && !g.invulnerable && hasFairy);
+        p.hp=2;actor::swinging=false;
+        actor::FriendlySwing(&one,10,0);CHECK(p.hp==1 && g.invulnerable && hasFairy);
+        puts("PASS friendly fire cannot down either player or consume a fairy, including on hard difficulty");
+        hostSwing=false;actor::swinging=false;hasFairy=false;g.invulnerable=0;
+        home::Config().friendly=0;home::Config().difficulty=difficulty;
+        one=savedOne;p.hp=hp;gear[2]=126;p.tool=126;actor::Equip(&one,0);ammo=2;
+    }
     traceMode=true;extraCount=2;ballistics=2;hits=0;
     place(mob,64,0);place(extras[0],62,-17);place(extras[1],62,17);
     CHECK(actor::AttackReady(&one));strike();
@@ -1015,7 +1084,7 @@ int main(){
     p.tool=121;actor::Equip(&one,0);CHECK(actor::AttackEnergy()==.25f);
     p.tool=126;actor::Equip(&one,0);CHECK(actor::AttackEnergy()==0);
     puts("PASS read live damage for selected weapon, quarter-point bonus, shared attack speed and action costs");
-    gear[3]=120;actor::Equip(&one,1);
+    gearCopies=0;gear[3]=120;actor::Equip(&one,1);CHECK(gearCopies==1);
     CHECK(p.tool==120 && actor::AttackEnergy()==0 && actor::Period()>=20);
     actor::Equip(&one,1);CHECK(p.tool==115);
     actor::Equip(&one,-1);CHECK(p.tool==120);
@@ -1027,7 +1096,8 @@ int main(){
         CHECK(actor::preview.cx==24 && actor::preview.cy==40 && !actor::preview.target);
         actor::DrawShot();strike();CHECK(dugWith==id);
     }
-    room=14;strike();actor::Aim(&two,31,34,1,0,true);
+    CHECK(gearCopies==6);
+    room=14;CHECK(!actor::AttackReady(&one));strike();actor::Aim(&two,31,34,1,0,true);
     CHECK(!actor::preview.updated && digs==5 && hits==lastHits && ammo==lastAmmo);
     puts("PASS five shovel tiers, wraparound, controller dig cell, one ground action per strike and no dungeon or combat fallthrough");
     room=yyc::kRoomGame;
@@ -1055,6 +1125,16 @@ int main(){
     mobIce=240;rod(182);strike();CHECK(mobIce==240 && hits==3);
     noStatus=true;mobFire=0;rod(183);strike();CHECK(hits==4 && !mobFire);noStatus=false;
     puts("PASS independent elemental aim, optional burn and freeze timers, longer effects preserved, no Ballistics doubling");
+    {
+        const auto savedOne=one;
+        home::Config().friendly=1;one.x=two.x+30;one.y=two.y-8;one.hp=3;
+        rod(183);actor::Aim(&two,float(two.x),float(two.y),1,0,true);
+        CHECK(!actor::preview.danger);
+        rod(197);actor::Aim(&two,float(two.x),float(two.y),1,0,true);
+        CHECK(actor::preview.danger && actor::preview.cx==one.x);strike();CHECK(one.hp==2);
+        one=savedOne;home::Config().friendly=0;
+        puts("PASS upgraded rod warning catches a teammate on the flank, base rod remains a single ray");
+    }
     for(int id:{195,196,197}) {
         rod(id);CHECK(actor::AttackReady(&one));hits=0;strike();actor::DrawShot();
         CHECK(hits==3 && actor::flanks[1].frames==6 && !ammo && !checks);

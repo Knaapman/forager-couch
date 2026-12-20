@@ -33,7 +33,7 @@ struct Category {
 };
 struct Panel {
     std::vector<Category> groups;
-    int category=0, row=0, axis=0, hold=0, ticks=0, warning=0;
+    int category=0, row=0, axis=0, hold=0, ticks=0, warning=0, catalogTicks=0;
     Category& group() { return groups[category]; }
     Entry& selected() { return group().rows[row]; }
     int start() { return std::clamp(row-kRows/2,0,(std::max)(0,int(group().rows.size())-kRows)); }
@@ -123,15 +123,38 @@ void Populate(CInstance* first,Panel& ui) {
         if (object<=0 || name.empty() || !Check(first,i,kStructureGet)) continue;
         Entry entry{i,object,Integer(ArrayElement(&row,0)),name,{}};
         if (n<2 || n%2 || n>64) continue;
-        if (entry.sprite>=0 && CallReal(first,"sprite_exists",{double(entry.sprite)})) {
-            entry.width=CallReal(first,"sprite_get_width",{double(entry.sprite)});
-            entry.height=CallReal(first,"sprite_get_height",{double(entry.sprite)});
-        }
         if (ui.groups.empty() || ui.groups.back().name!=category)
             ui.groups.push_back({category,{}});
         ui.groups.back().rows.push_back(std::move(entry));
     }
     Free(&table);
+}
+// The partner can learn a skill while this menu remains open. Rebuild the
+// unlocked rows without retaining any borrowed GML data. Preserve focus by
+// structure identity even when a new category appears ahead of it.
+bool Rebuild(CInstance* first,Panel& ui) {
+    Panel next;
+    Populate(first,next);
+    if(next.groups.empty()) return false; // transient unreadable table
+    const auto& focus=ui.selected();
+    bool changed=next.groups.size()!=ui.groups.size();
+    for(size_t c=0;c<next.groups.size();++c) {
+        const auto& group=next.groups[c];
+        if(!changed && (ui.groups[c].name!=group.name || ui.groups[c].rows.size()!=group.rows.size()))
+            changed=true;
+        for(size_t i=0;i<group.rows.size();++i) {
+            const auto& row=group.rows[i];
+            auto same=[&](const Entry& was){
+                return row.index==was.index && row.object==was.object && row.name==was.name;
+            };
+            if(!changed && !same(ui.groups[c].rows[i])) changed=true;
+            if(same(focus)) {next.category=int(c);next.row=int(i);}
+        }
+    }
+    if(!changed) return false;
+    next.axis=ui.axis;
+    ui=std::move(next);
+    return true;
 }
 bool Current(CInstance* first,const Entry& entry) {
     RValue table{};
@@ -150,6 +173,12 @@ void Refresh(CInstance* first,Panel& ui) {
     const int end=(std::min)(start+kRows,int(rows.size()));
     for (int i=start;i<end;++i) {
         auto& row=rows[i];
+        // Membership checks also scan off-screen categories. Resolve sprite
+        // dimensions once, only when a row is actually about to be drawn.
+        if(row.sprite>=0 && row.width==0 && CallReal(first,"sprite_exists",{double(row.sprite)})) {
+            row.width=CallReal(first,"sprite_get_width",{double(row.sprite)});
+            row.height=CallReal(first,"sprite_get_height",{double(row.sprite)});
+        }
         row.cost.clear();
         row.ready=Current(first,row) && Check(first,row.index,kStructureGet) &&
                   (i!=ui.row || Materials(first,row)) && Check(first,row.index,kMaxBuild);
@@ -261,6 +290,17 @@ Action Step(CInstance* first,const couch_input::Pad& pad,int owner) {
     if (pad.pressed & XINPUT_GAMEPAD_Y) return Action::Full;
     if (pad.pressed & XINPUT_GAMEPAD_X) return Action::Land;
     auto& ui=panels[owner-1];
+    const bool confirm=(pad.pressed & XINPUT_GAMEPAD_A)!=0;
+    // Do not move off a currently invalid row on a confirm alone. Refresh
+    // will flag it below. A periodic removal consumes the input frame.
+    if(++ui.catalogTicks>=30 || (confirm && Current(first,ui.selected()) &&
+                                  Check(first,ui.selected().index,kStructureGet))) {
+        ui.catalogTicks=0;
+        if(Rebuild(first,ui)) {
+            Refresh(first,ui);
+            return Action::None;
+        }
+    }
     const int category=int(bool(pad.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER))-
                        int(bool(pad.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER));
     int axis=pad.y<-.6?-1:pad.y>.6?1:0;
@@ -294,7 +334,6 @@ Action Step(CInstance* first,const couch_input::Pad& pad,int owner) {
         return Action::None;
     }
     if (ui.warning) --ui.warning;
-    const bool confirm=(pad.pressed & XINPUT_GAMEPAD_A)!=0;
     if (++ui.ticks%15==0 || confirm) Refresh(first,ui);
     if (confirm) {
         Trace(ui,owner);
@@ -326,7 +365,7 @@ void Draw(CInstance* world,int owner,bool bottom) {
     auto fit=[](const std::string& label,double cap,double width) {
         return (std::min)(cap,width/(std::max)(size_t(1),label.size()));
     };
-    gui::Box9(1266,5,{x,y,x+432*s,y+414*s},8,1.5*s);
+    gui::PersonalPanel({x,y,x+432*s,y+414*s},s);
     text(18,27,std::string(owner==1?"p1 ":"p2 ")+(nl?"bouwen":"build"),1.03,accent);
     text(414,27,"b close",.80,white,gui::kAlignRight);
     band(49,36,gui::Rgb(31,49,73));

@@ -478,6 +478,7 @@ int main() {
 
     {
         constexpr unsigned accept=XINPUT_GAMEPAD_A,back=XINPUT_GAMEPAD_B,map=XINPUT_GAMEPAD_Y;
+        home::requireDecisionDraw=false; // Quote-only cases below.
         auto fresh=[](){
             couch_land::Reset();islands=Islands{};
             edges[0x41a].kind=edges[0x415].kind=yyc::kArray;
@@ -582,6 +583,26 @@ int main() {
         CHECK(shows(1,"purchase failed"));
         couch_land::Reset();islands=Islands{};
         puts("PASS land repricing, stale balance, world and sign validation, fallback, debit failure and refund");
+        home::requireDecisionDraw=true;
+        // This fixture owns the quote renderer but stubs the home GUI.
+        // Model the partner draw separately, including a missed last tick.
+        for(int owner:{1,2}) for(int hide:{1,59,0}) {
+            fresh();
+            for(int step=1;step<=70;++step) {
+                home::BeginDecisionFrame();
+                if(step==1) CHECK(!press(owner,accept));
+                else maintain(owner,1);
+                couch_land::Draw(owner,false);
+                auto& d=home::decisions[owner-1];
+                if(step<60 && (!hide || step<=hide)) {
+                    CHECK(d.held==step && d.action=="land c4  30 coins");
+                    if(step!=hide) d.shownAt=GetTickCount64();
+                } else CHECK(!d.held);
+            }
+            CHECK(islands.debits==(hide?0:1) && islands.saves==islands.debits);
+        }
+        couch_land::Reset();islands=Islands{};
+        puts("PASS both owners need visible land warnings through the penultimate step before payment");
     }
 
     StopViews(&one);
@@ -856,4 +877,20 @@ int main() {
         }
     }
     puts("PASS independent spend warnings, cancellation and completion, partner ID and clearance around personal panels");
+    for(int owner:{1,2}) for(int failure=0;failure<=6;++failure) {
+        home::BeginDecisionFrame();
+        CHECK(home::Decision(owner,"summoning boss",74,75,0));
+        auto& d=home::decisions[owner-1];
+        if(failure!=1) d.shownAt=GetTickCount64();
+        if(failure==2) d.shownAt-=300;
+        if(failure==3) d.action="learn magic";
+        if(failure==4) d.held=73;
+        if(failure==5) d.limit=60;
+        home::BeginDecisionFrame();
+        home::nativeOverlayHidden=failure==6;
+        CHECK(home::Decision(owner,"summoning boss",75,75,74)==(failure==0));
+        home::nativeOverlayHidden=false;
+        CHECK(!home::decisions[owner-1].held);
+    }
+    puts("PASS shared confirmation blocks missing, stale, mismatched and covered sigil warnings for either owner");
 }

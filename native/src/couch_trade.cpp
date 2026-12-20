@@ -3,6 +3,8 @@
 // Read the live stock here. A full transaction goes through the original UI,
 // never a sequence of synthetic RemoveItem, GainItem or currency writes.
 #include "couch_trade.h"
+#include "couch.h"
+#include "puppet.h"
 #include "couch_home.h"
 #include "couch_items.h"
 #include "gui.h"
@@ -81,8 +83,7 @@ bool Same(CInstance* target,const Target& ui) {
            GetBuiltinReal(target,va::YYVar_x)==ui.x && GetBuiltinReal(target,va::YYVar_y)==ui.y;
 }
 bool Near(CInstance* actor,const Target& ui) {
-    return actor && std::hypot(GetBuiltinReal(actor,va::YYVar_x)-ui.x,
-                               GetBuiltinReal(actor,va::YYVar_y)-ui.y)<=38.;
+    return stations::Reachable(actor,ui.id,ui.x,ui.y);
 }
 
 double Read(int id,int key,int index=kNoArrayIndex) {
@@ -241,7 +242,7 @@ bool Inspect(CInstance* first,CInstance* target,int owner) {
     ui.x=GetBuiltinReal(target,va::YYVar_x);
     ui.y=GetBuiltinReal(target,va::YYVar_y);
     if(!ui.id || FindInstance(ui.id)!=target || !std::isfinite(ui.x) || !std::isfinite(ui.y) ||
-       (owner==1 && !Near(first,ui))) return false;
+       !Near(owner==1?first:puppet::Instance(couch::kPeer),ui)) return false;
     Refresh(first,ui);
     panels[owner-1]=ui;
     return true;
@@ -344,7 +345,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
         const double fit=(std::min)(scale,width/(18.*(std::max)(size_t(1),str.size())));
         gui::Text(x+dx*s,y+dy*s,str,fit*s,colour,right?gui::kAlignRight:gui::kAlignLeft);
     };
-    gui::Box9(1266,5,{x,y,x+432*s,y+414*s},8,1.5*s);
+    gui::PersonalPanel({x,y,x+432*s,y+414*s},s);
     const auto title=std::string(owner==1?"p1 ":"p2 ")+(market?(nl?"markt":"market"):(nl?"kluis":"vault"));
     text(18,30,title,1.03,accent,182);
     if(market) text(414,30,(nl?"munten ":"coins ")+Amount(ui.coins),.83,gold,205,true);

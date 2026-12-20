@@ -140,7 +140,7 @@ void SettingsPanel(double w,double h,double left=0,double top=0) {
     auto center=[&](double v,std::string str,int color,double scale=.84){
         text(332,v,str,color,scale,gui::kAlignCenter);
     };
-    gui::Box9(1266,5,{x,y,x+664*s,y+544*s},8,1.5*s);band(70,2,blue);
+    gui::PersonalPanel({x,y,x+664*s,y+544*s},s);band(70,2,blue);
     text(24,37,ui.testing?"controller test":ui.help?"player 2 controls":"couch co-op",white,1.14);
     if(ui.testing){
         text(640,37,"p2   b back",colors[1],.86,gui::kAlignRight);
@@ -175,10 +175,11 @@ void SettingsPanel(double w,double h,double left=0,double top=0) {
     }
     text(640,37,ui.help?"y settings":"y controls    x test",colors[1],.84,gui::kAlignRight);
     if(ui.help){
-        const char* keys[]={"start","sticks","x or rt","lb or rb","a","lt and a","b or lt and x","up or down","y","l3 or r3","lt and b","view and start"};
+        const char* keys[]={"start","sticks","x or rt","lb or rb","a","lt and a","b","lt+x","y","l3 or r3","lt and b","view and start"};
         const char* docs[]={"join","move and aim","swing or shoot","change tool",
             Config().dutch?"actie of 1.5s voor hulp":"use or hold 1.5s to revive",
-            "quick crafting","run or dodge","pack or eat","pack then hold y for menu","take control or camera","regroup or hold for help","leave"};
+            "quick crafting",Config().dutch?"tik voor tas   houd vast om te rennen":"tap for pack   hold to run",
+            Config().dutch?"rollen":"dodge","pack then hold y for menu","take control or camera","regroup or hold for help","leave"};
         for(int i=0;i<12;i++){
             text(24,97+i*30,keys[i],white,.84);
             text(640,97+i*30,docs[i],colors[1],.84,gui::kAlignRight);
@@ -208,13 +209,30 @@ void SettingsPanel(double w,double h,double left=0,double top=0) {
     else if(!ui.help && ui.row==Level) center(485,Config().progression?
         "team xp   one skill tree":"p2 earns extra levels   skills stay shared",colors[4],.73);
     else center(485,ui.help?"left skills   right build   up pack   down eat":"up down select   left right change",white,.75);
-    center(519,"a or b to save and close",colors[1],.85);
+    if(couch::Active() && GetTickCount64()<ui.danger[1]) {
+        band(502,32,gui::Rgb(163,37,56));
+        center(519,"p2 hit   b to return",white,.85);
+    } else center(519,"a or b to save and close",colors[1],.85);
 }
 void Label(double x,double y,std::string msg,int color,double s,int a){
     const double width=(std::min)(s*(Translate(msg).size()*14+28),gui::GuiWidth()*.98);
     const double l=x-(a==gui::kAlignLeft?0:a==gui::kAlignRight?width:width/2);
     gui::Fill({l,y-15*s,l+width,y+15*s},navy,.91);
     gui::Text(l+width/2,y,msg,.86*s,color,gui::kAlignCenter);
+}
+void Danger(int i,bool open,double w,double h,int view,double s,ULONGLONG now) {
+    if(!open) { ui.danger[i]=0; return; }
+    if(now>=ui.danger[i]) return;
+    const double x=w*(view==3?.5:i?.75:.25);
+    const double y=h*(view==3?(i?.87:.37):.68);
+    gui::Fill({x-198*s,y-22*s,x+198*s,y+22*s},gui::Rgb(163,37,56),.98);
+    gui::Text(x,y,std::string(i?"p2":"p1")+" hit   b to return",s*.86,white,gui::kAlignCenter);
+}
+void Warn(int owner,const vitals::Lane& lane,int color,double s) {
+    auto& warning=decisions[owner-1];
+    if(!(lane.width>0 && s>0 && warning.held>0 && warning.held<warning.limit)) return;
+    vitals::DecisionMeter(lane,Translate(warning.action),owner,warning.held,warning.limit,color,s);
+    warning.shownAt=GetTickCount64();
 }
 // Shared by play and the settings overlay. A personal panel may yield its
 // feedback lane to an active team decision, never to a passive pickup.
@@ -224,8 +242,7 @@ void Feedback(int i,double w,double h,bool stacked,bool panel,bool placing,doubl
     const auto& warning=decisions[1-i];
     if(warning.held && couch_items::BagOpen(2-i) && gui::ContextHintsAllowed()){
         const auto lane=vitals::Feedback(w,h,stacked,i+1,panel,true);
-        vitals::DecisionMeter(lane,Translate(warning.action),2-i,warning.held,warning.limit,
-                              Color(i?c.color1:c.color2),s);
+        Warn(2-i,lane,Color(i?c.color1:c.color2),s);
         return;
     }
     const auto& note=ui.toast[i];
@@ -325,7 +342,7 @@ void ResetPanel(){
 bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
     // Both panel steps publish their live decisions after Handle. Renew
     // each warning from the actual hold, never a timer or pickup toast.
-    CancelDecision(1);CancelDecision(2);
+    BeginDecisionFrame();
     if(ui.open || (pad.pressed & XINPUT_GAMEPAD_BACK)) couch_items::CancelOffer();
     ui.host=int(yyc::GetBuiltinReal(first,yyc::va::YYVar_id));
     if(pad.connected && !ui.connected) ui.hintEnd=GetTickCount64()+6500;
@@ -376,6 +393,7 @@ bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
     return true;
 }
 void Draw(yyc::CInstance* world,int view) {
+    for(auto& d:decisions) d.shownAt=0;
     if(couch::NativeDeathActive()) return;
     if(!couch::Active() && !ui.connected && !ui.open && GetTickCount64()>=ui.toast[1].end) return;
     const double w=gui::GuiWidth(),h=gui::GuiHeight();
@@ -417,17 +435,21 @@ void Draw(yyc::CInstance* world,int view) {
             const bool left=couch_items::BagOpen(1),placing=left && couch_place::Active(1);
             if(left) couch_items::DrawBag(world,view==3,1);
             Feedback(0,w,h,view==3,left && !placing,placing,s,now);
+            Danger(0,left,w,h,view,s,now);
             const double x=view==3?0:w/2, y=view==3?h/2:0;
             const auto& warning=decisions[0];
             // P1 can continue browsing, learning and spending while P2
             // adjusts settings. Reserve the strip above P2's panel, clear
             // of their hearts. Leave the settings rows stationary on hold.
+            // The native XP bar spans the center of the top edge.
+            // Keep the entire warning below it, even at 4:3.
+            const double safeTop=view==3?y:y+64*s;
             const double strip=40*s;
-            SettingsPanel(w-x,h-y-strip,x,y+strip);
+            SettingsPanel(w-x,h-safeTop-strip,x,safeTop+strip);
             if(left && warning.held && gui::ContextHintsAllowed() && !couch::P1Down() && p.hp>0) {
                 const double available=w-x-12*s-190*(std::min)({1.,w/960.,h/540.});
-                const vitals::Lane lane{x+12*s+available/2,y+strip/2,available};
-                vitals::DecisionMeter(lane,Translate(warning.action),1,warning.held,warning.limit,Color(c.color1),s);
+                const vitals::Lane lane{x+12*s+available/2,safeTop+strip/2,available};
+                Warn(1,lane,Color(c.color1),s);
             }
         }
         return;
@@ -549,7 +571,9 @@ void Draw(yyc::CInstance* world,int view) {
         const auto m=couch::RescueState();
         std::string cue=firstDown?"p1 down   ":"p2 down   ";
         if(m.missing) cue+="reconnect pad";
-        else if(m.distant) cue+=firstDown?"p2 hold lt+b":"p1 move closer";
+        else if(m.distant) cue+=firstDown?
+            (Config().dutch?"p2 kom dichterbij of houd lt+b":"p2 approach or hold lt+b"):
+            (Config().dutch?"p1 dichterbij of p2 houd lt+b":"p1 approach or p2 hold lt+b");
         else cue+=firstDown?"p2 hold a":"p1 hold a";
         cue+="   "+std::to_string(m.seconds)+"s";
         const double scale=(std::min)(s,(view==2?.46:.94)*w/(Translate(cue).size()*16+28));
@@ -561,7 +585,8 @@ void Draw(yyc::CInstance* world,int view) {
             if(fraction>0) gui::Fill({x-radius,top,x-radius+2*radius*fraction,top+4*scale},tint);
         };
         bar(17,m.timeLeft,gui::Rgb(243,101,72));
-        if(m.assisted>0) {
+        if(m.distant && m.assisted>0) bar(25,m.assisted,colors[4]);
+        else if(m.assisted>0) {
             // A segmented ring fills clockwise while the survivor holds A.
             const double mid=y-36*scale;
             for(int i=0;i<24;++i) {
@@ -574,13 +599,6 @@ void Draw(yyc::CInstance* world,int view) {
             gui::Text(x,mid,"a",.78*scale,white,gui::kAlignCenter);
         }
     }
-    for(int i=0;i<2;++i) {
-        if(!(i?right:left)) { ui.danger[i]=0; continue; }
-        if(now>=ui.danger[i]) continue;
-        const double x=w*(view==3?.5:i?.75:.25);
-        const double y=h*(view==3?(i?.87:.37):.68);
-        gui::Fill({x-198*s,y-22*s,x+198*s,y+22*s},gui::Rgb(163,37,56),.98);
-        gui::Text(x,y,std::string(i?"p2":"p1")+" hit   b to return",s*.86,white,gui::kAlignCenter);
-    }
+    for(int i=0;i<2;++i) Danger(i,i?right:left,w,h,view,s,now);
 }
 }

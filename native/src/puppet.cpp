@@ -11,6 +11,7 @@
 
 #include "MinHook.h"
 #include "couch.h"
+#include "couch_items.h"
 #include "couch_actor.h"
 #include "couch_place.h"
 #include <intrin.h>
@@ -328,7 +329,10 @@ void __cdecl StepHook(yyc::CInstance* self, yyc::CInstance* other) {
 
 void __cdecl Step1Hook(yyc::CInstance* self, yyc::CInstance* other) {
     if (IsPuppetInstance(self)) return;
-    if (couch::Active()) couch::BeforeP1Step(self);
+    if (couch::Active()) {
+        couch_items::BeginInteractionFrame();
+        couch::BeforeP1Step(self);
+    }
     if (g_beforeLocalStep1 != nullptr) {
         __try {
             g_beforeLocalStep1(self);

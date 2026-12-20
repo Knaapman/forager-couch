@@ -196,11 +196,7 @@ Cover NativeCover(CInstance* world) {
     constexpr int itemGet=289,transition=287,zoneLoader=324,orbAllocation=265;
     for(int id:{itemGet,transition,zoneLoader,orbAllocation})
         if(CallReal(world,"instance_exists",{double(id)})!=0) return Cover::Screen;
-    // Both discovery cards have their own Step events that wait for an
-    // interaction. They can appear independently of objItemGet.
-    static const int cards[]={CoverObject(world,"objNewBuff"),CoverObject(world,"objNewSeed")};
-    for(int id:cards)
-        if(id>=0 && CallReal(world,"instance_exists",{double(id)})!=0) return Cover::Screen;
+    if(DiscoveryCard(world)) return Cover::Screen;
     if(!Active()) return Cover::Clear;
     // An actual conversation owns the display even after the controls
     // change hands. Transient world text only suppresses nearby cues.
@@ -351,8 +347,8 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
     // interiors. Borrow only unused views while a pack covers the actors.
     // No spare pair, no replacement view. Never widen indoor cull bounds.
     const bool indoor=roomId!=kRoomGame;
-    if(indoor && (!IsPartyRoom(roomId) || !ready || !Active() || home::SettingsOpen() ||
-        couch_input::SharedMenu() || !(couch_items::BagOpen(1) || couch_items::BagOpen(2)) ||
+    if(indoor && (!IsPartyRoom(roomId) || !ready || !Active() ||
+        couch_input::SharedMenu() || !(couch_items::BagOpen(1) || couch_items::BagOpen(2) || home::SettingsOpen()) ||
         CallReal(self,"view_get_surface_id",{0})>=0)) {
         party={};ready=false;Restore(self);return;
     }
@@ -403,7 +399,7 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
     const double distance=(std::max)(dx/(std::min)(baseW*.6,146.),dy/(std::min)(baseH*.51,108.));
     // Measure the occupied GUI edges, excluding live placement cursors.
     const bool panel[]={couch_items::BagOpen(1) && !layout.lens[0].placing,
-                        couch_items::BagOpen(2) && !layout.lens[1].placing && !home::SettingsOpen()};
+                        (couch_items::BagOpen(2) || home::SettingsOpen()) && !layout.lens[1].placing};
     const bool browsing=panel[0] || panel[1] || home::SettingsOpen() ||
                         layout.lens[0].placing || layout.lens[1].placing;
     double guiW=0,guiH=0;
@@ -559,6 +555,16 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
     CallReal(self,"view_set_visible",{0,0});
 }
 }
+bool DiscoveryCard(CInstance* world) {
+    if(!world) return false;
+    // Both discovery cards have their own Step events that wait for an
+    // interaction. They can appear independently of objItemGet.
+    static const int cards[]={CoverObject(world,"objNewBuff"),CoverObject(world,"objNewSeed")};
+    for(int id:cards)
+        if(id>=0 && CallReal(world,"instance_exists",{double(id)})!=0) return true;
+    return false;
+}
+
 bool GuestCueAllowed(CInstance* actor) {
     // DrawEnd runs before WorldGui establishes its scoped hint guard.
     if(!actor || !Active() || NativeCover(actor)!=Cover::Clear) return false;

@@ -454,14 +454,14 @@ int main(){
     CHECK(gui::Has("no supplies in pack") && gui::Has("no supplies in pack",true));
     fake::grid[20]={84,200};Frame();
     CHECK(gui::Has("200 / 200") && gui::Has("0 / 200",true));
-    Frame(A);Frame();
+    Frame(XINPUT_GAMEPAD_X);Frame();
     CHECK(gui::Has("199 / 200") && gui::Has("1 / 200",true));
     fake::grid[19]={54,5};fake::hostHp=2;fake::hostEnergy=63;
     home::Data().items[54]=2;
     home::Data().hp=1;home::Data().energy=35;
     Frame(Up,Up);Frame();
     CHECK(gui::Has("3 / 5") && gui::Has("2 / 5",true));
-    Frame(kLT,kLT);Frame(kLT,kLT);Frame();
+    Frame(A,A);Frame(A,A);Frame();
     CHECK(fake::hostHp==3 && fake::hostEnergy==93);
     CHECK(fake::grid[19].amount==3 && home::Data().hp==2 && home::Data().energy==65);
     CHECK(gui::Has("2 / 3") && gui::Has("1 / 3",true) && !fake::menu);
@@ -496,6 +496,20 @@ int main(){
     puts("PASS RT in both tool panels opens private skills, two sticks and D-pads move independently and B returns");
 
     Frame(kRT,kRT);Frame();
+    for(int clear:{0,58}) {
+        for(int tick=0;tick<clear;++tick) Frame(A,A);
+        if(clear) CHECK(home::decisions[0].shownAt && home::decisions[1].shownAt);
+        {
+            gui::ContextHints hidden(false);
+            Frame(A,A);
+            CHECK(!home::decisions[0].shownAt && !home::decisions[1].shownAt);
+        }
+        for(int tick=0;tick<70;++tick) Frame(A,A);
+        CHECK(!fake::skillCalls && fake::points==2);
+        CHECK(!panels[0].skills.charge && !panels[1].skills.charge);
+        Frame();
+    }
+    puts("PASS a hidden first or penultimate skill warning cancels both holds until a fresh press");
     for(int tick=0;tick<59;++tick) Frame(A,A);
     CHECK(!fake::skillCalls && gui::Has("learn for both") && gui::Has("learn for both",true));
     Frame(A,A);
@@ -562,6 +576,9 @@ int main(){
     Frame();Frame(0,XINPUT_GAMEPAD_BACK);Frame();
     CHECK(home::SettingsOpen() && gui::Has("team xp pace",true) && gui::Has("80% more effort",true));
     auto key=[](unsigned button){Frame(0,button);Frame();};
+    key(Y);
+    CHECK(gui::Has("tap for pack   hold to run",true) && gui::Has("dodge",true));
+    key(Y);
     key(Down);
     CHECK(home::Config().xpPace==2 && gui::Has("5/9 team xp   full rod harvest",true));
     CHECK(gui::Has("manual work   11% faster for two",true));
@@ -654,6 +671,28 @@ int main(){
 
     constexpr unsigned inspect=XINPUT_GAMEPAD_START,prevItem=XINPUT_GAMEPAD_LEFT_SHOULDER,
         nextItem=XINPUT_GAMEPAD_RIGHT_SHOULDER;
+    for(int owner:{1,2}) {
+        Reset();home::Config()={};
+        fake::grid={};fake::grid[0]={237,2};fake::summon=yyc::Remove;
+        home::Data().items={{237,1}};
+        const int before=fake::debits;
+        auto turn=[&](unsigned button=0){return owner==1?Frame(button):Frame(0,button);};
+        turn();turn(Up);turn();turn(inspect);turn();
+        CHECK(BookmarkBag(owner).item==237);
+        for(int tick=0;tick<73;++tick) turn(A);
+        CHECK(gui::Has(owner==1?"p1  summoning boss":"p2  summoning boss",owner==1));
+        {
+            gui::ContextHints hidden(false);
+            turn(A);
+        }
+        for(int tick=0;tick<85;++tick) turn(A);
+        CHECK(BagOpen(owner) && fake::debits==before && fake::grid[0].amount==2);
+        turn();
+        for(int tick=0;tick<75;++tick) turn(A);
+        CHECK(!BagOpen(owner) && fake::debits==before+1 && fake::grid[0].amount==1);
+        turn();fake::summon=nullptr;
+    }
+    puts("PASS suppressed boss warning on step 74 cancels either sigil until release and a fresh visible hold");
     Reset();home::Config()={};
     fake::grid={};fake::grid[0]={54,5};fake::grid[1]={55,3};fake::grid[2]={31,2};
     fake::tree[42]=2;fake::tree[45]=-1;
@@ -767,8 +806,16 @@ int main(){
     fake::menu=true;Frame();Frame(Down,Down);Frame();
     CHECK(fake::debits==4 && fake::grid[0].amount==1);
     fake::menu=false;Frame();Frame();
-    Frame(0,XINPUT_GAMEPAD_BACK);Frame();Frame(Down,Down);Frame();
+    Frame(0,XINPUT_GAMEPAD_BACK);Frame();Frame(0,Down);Frame();
     CHECK(home::SettingsOpen() && fake::debits==4);
+    Frame(Down);Frame();
+    CHECK(home::SettingsOpen() && fake::debits==5 && fake::hostEnergy==100);
+    Frame(Left);Frame();
+    CHECK(home::SettingsOpen() && BagOpen(1) && gui::Has("team skills  p1"));
+    home::Alert(1);home::Alert(2);Frame();
+    CHECK(gui::Has("p1 hit   b to return") && gui::Has("p2 hit   b to return",true));
+    Frame(B);Frame();CHECK(home::SettingsOpen() && !BagOpen(1));
+    puts("PASS P1 Down, Left, damage warning and B stay independent of P2 settings");
     Frame(0,B);Frame();Frame();
     CHECK(!home::SettingsOpen());
     home::Config().bags=0;
@@ -844,7 +891,8 @@ int main(){
                 warning=row.y;
                 const double r=(8*row.value.size()+14)*row.scale/.89;
                 CHECK(row.x-r>=(view==3?0:gui::width/2) && row.x+r<gui::width);
-                CHECK(warning>(view==3?gui::height/2:0));
+                const double scale=(std::min)({gui::width/1120.,gui::height/650.,1.45});
+                CHECK(warning-15*scale>=(view==3?gui::height/2:64*scale));
             }
             CHECK(warning>0 && warning<header-20);
             home::CancelDecision(1);
@@ -855,5 +903,22 @@ int main(){
             }
         }
     }
-    puts("PASS P1 decision warning appears over P2 settings without moving rows across four resolutions and three camera layouts");
+    puts("PASS P1 decision warning clears XP and P2 settings without moving rows across four resolutions and three camera layouts");
+
+    home::ResetPanel();Reset();home::Config()={};
+    gui::width=1280;gui::height=720;
+    fake::hostHp=2;home::Data().hp=1;Frame();Frame();
+    home::Config().bags=1;
+    fake::grid={};fake::grid[0]={54,1};fake::grid[1]={60,2};fake::grid[2]={88,2};
+    home::Data().items={{54,1},{60,1},{88,1}};
+    fake::hostEnergy=10;home::Data().energy=10;fake::debits=0;
+    Frame();Frame(Down,Down);Frame();
+    CHECK(fake::debits==2 && !fake::grid[0].amount && fake::grid[1].amount==1);
+    CHECK(home::Data().items.at(60)==1 && fake::hostEnergy==40 && home::Data().energy==40);
+    Frame(Down);Frame();CHECK(fake::debits==2 && fake::grid[1].amount==1);
+    Frame(0,Down);Frame();
+    CHECK(fake::debits==3 && !fake::grid[1].amount && fake::grid[2].amount==2);
+    CHECK(home::Data().energy==70 && fake::hostEnergy==40);
+    home::Config().bags=0;
+    puts("PASS Down prefers berries, falls back to owned eggs and never takes the partner's last egg or a potion");
 }

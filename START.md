@@ -1,10 +1,10 @@
-# Forager Couch 1.3.3-dev • Quick start
+# Forager Couch 1.3.4-dev • Quick start
 
 **Private test build.** This build has only been tested offline. For the public 1.2.0 release, use [that version’s controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md). For this build, see [combat presets and mining XP](BALANCE.md) and [test results](TESTS.md). Tap **View** on P2, then use **LB / RB** to reach settings page 3. Use the D-pad to adjust combat settings. Save with **A** or **B**.
 
-**Install or upgrade from 1.2.0 or the packaged 1.3.1-dev or 1.3.2-dev.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore your previous mod. These scripts leave your saves in place.
+**Install or upgrade from 1.2.0 or the packaged 1.3.1-dev, 1.3.2-dev or 1.3.3-dev.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore your previous mod. These scripts leave your saves in place.
 
-**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.3-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
+**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.4-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
 
 ## Play with two controllers
 
@@ -46,7 +46,7 @@ With your panel closed, tap one D-pad direction at a time. Your partner can keep
 
 P1's hearts and green stamina bar are on the left. P2's are on the right, in the lower half when you choose Top and bottom. By default both players share permanent upgrades to maximum hearts and stamina. Your current hearts and energy are separate. P2’s maximum can change on the first join after upgrading. Walking, pickaxe swings, sword strikes and rod casts cost P2 energy. Sprinting costs more per step. At zero energy, P2 can take hunger damage even with a personal panel open. A quick meal can help before another fight.
 
-**One meal feeds one player.** Eating a berry removes one from the stack and gives energy only to the eater. Food that restores hearts heals only the eater. With your panel closed, tap **D-pad Down alone** for one quick meal. Release it before eating again. The same shortcut is available as **X** in Tools. To choose a food, open your pack with **D-pad Up**, click the **left stick** for Tools, press **D-pad Left**, browse Supplies with **Up / Down**, then tap **LT**. The preview shows what that food restores.
+**One meal feeds one player.** Eating a berry removes one from the stack and gives energy only to the eater. Food that restores hearts heals only the eater. With your panel closed, tap **D-pad Down alone** for one quick meal. Release it before eating again. If your usual quick foods run out, Down can eat one egg from your own share. Choose rare items and potions manually. The same shortcut is available as **X** in Tools. To choose a food, open your pack with **D-pad Up**, click the **left stick** for Tools, press **D-pad Left**, browse Supplies with **Up / Down**, then tap **LT**. The preview shows what that food restores.
 
 **Using Forager’s Items menu?** Press **D-pad Up**, release it and **hold Y** in your pack. Check the P1 or P2 control indicator before using food. The player in control eats it. The original toolbar always acts for P1. For a meal while your partner keeps playing, use your own item card or Supplies.
 
@@ -141,7 +141,7 @@ Press **Right** on the tools page to check item requests from NPCs you have spok
 
 To talk as P2, press B until all panels are closed. Stand still close to the NPC and aim with the right stick. Tap **A alone**, read the request and tap **A alone** again within 2.4 seconds to confirm. To decline, walk away or let the prompt expire. The game handles dialogue, any item payment and rewards. If the requirement changes, read the new prompt first. Let P1 handle unusual requests.
 
-Press **Left** in Tools for **Supplies**. Use the left stick, Up / Down or LB / RB to browse and tap **LT** to eat or drink. With separate shares, X gives one and RT splits the stack. P1 can also press A to send one. P2 can press A to eat ordinary food. **B** or **D-pad Right** returns to Tools. Gluttony adds energy and team XP to eligible meals. Potions with timed effects still require P1.
+Press **Left** in Tools for **Supplies**. Use the left stick, Up / Down or LB / RB to browse and tap **LT** to eat or drink. With separate shares, X gives one and RT splits the stack. Either player can press **A** to eat ordinary food. Rare meals and edible minerals require two **LT** presses in Supplies, even if you start in the full-screen menu. **B** or **D-pad Right** returns to Tools. Gluttony adds energy and team XP to eligible meals. Potions with timed effects still require P1.
 
 P2 benefits from shared boots, gloves, Evasion, shield, Wings and Fairy Aura. A bottled fairy in P2’s share can automatically save P2 on defeat. It is not a selectable meal.
 

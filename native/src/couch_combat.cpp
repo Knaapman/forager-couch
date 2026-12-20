@@ -50,8 +50,11 @@ void __cdecl Strike(CInstance* target,CInstance* other,int n) {
     // path. The Step event's "other" can be the station itself.
     if(n==1 && !inside && target && couch::Active() && !puppet::IsActing()) {
         const auto* caller=TopFrame();
-        if(caller && caller->name && !std::strcmp(caller->name,"gml_Object_parObject_Step_0") &&
-           couch_items::HostStation(target)) return;
+        if(caller && caller->name && !std::strcmp(caller->name,"gml_Object_parObject_Step_0")) {
+            if(GetBuiltinReal(target,va::YYVar_object_index)==79 &&
+               !couch_items::ClaimPet(int(GetBuiltinReal(target,va::YYVar_id)))) return;
+            if(couch_items::HostStation(target)) return;
+        }
     }
     if(n==0 && !inside && target && other && mining::tags.enabled) {
         const auto* caller=TopFrame();

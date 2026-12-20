@@ -78,6 +78,7 @@ bool usable=true,grounded=true,unloaded=false;
 int animalCalls=0,animalDelay=0;
 int charge=11, wallet=100, cooldown=0, specials=0;
 int glyphs=0;
+bool probeCrowd=false;
 bool nativeGlyph=false;
 bool animalDroid=false,missingDelay=false,rangeMissing=false;
 double animalGap=16,animalAlpha=1;
@@ -112,12 +113,14 @@ CInstance furnace;
 CInstance collection;
 CInstance npc{865};
 CInstance chest{15};
+CInstance resting{16}; bool flock=false;
 CInstance puzzle{16};
 CInstance display;
 CInstance cursors[2];
 CInstance* FindInstance(int id) {
     if(id==43) return fake::guest;
     if(id==917) return &collection;
+    if(id==779 && flock) return &resting;
     if(id==8888) return &display;
     if(id==888) return &npc;
     if(id==778 && fake::piece) return &puzzle;
@@ -199,6 +202,14 @@ void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
     if (fake::dispatch) fake::menu=true;
 }
 double GetBuiltinReal(CInstance* actor,uint32_t key) {
+    if(actor==&resting) {
+        if(key==va::YYVar_object_index) return 71;
+        if(key==va::YYVar_id) return 779;
+        if(key==va::YYVar_y) return 8;
+        if(key==va::YYVar_x) return puzzle.x;
+    }
+    if(flock && actor==&puzzle && key==va::YYVar_y) return 18;
+    if(actor==&npc && key==va::YYVar_bbox_top) return -10;
     if(actor==&display) {
         if(key==va::YYVar_object_index) return 271;
         if(key==va::YYVar_bbox_left) return puzzle.x-fake::baseRadius;
@@ -248,6 +259,8 @@ bool GetVar(int id,int slot,RValue* out) {
     }
     if(id==42 && (slot==0x573 || slot==0x576)) { *out=Real(slot==0x573?fake::hostHp:fake::hostMax); return true; }
     if(id==917 && slot==(fake::payoutType==125?0x146:0xf8)) {out->kind=kArray;out->i32=73;return true;}
+    if(id==779 && (slot==0x8ca || slot==0x6df)) {*out=Real(slot==0x8ca?1:120);return true;}
+    if(id==888 && slot==0x8D0) return false;
     if(id==42 && slot==0x10c) {*out=Real(fake::wallet);return true;}
     if((id==778 || id==917) && slot==0x8D0) {out->kind=kArray;out->i32=75;return true;}
     if(id==778 && slot==0x8CF) {*out=Real(7);return true;}
@@ -362,11 +375,13 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
     }
     if (name=="instance_nearest") {
         CHECK(args.size()==3);
+        if(flock && a[2]==71) return std::abs(a[1]-8)<std::abs(a[1]-18)?779:778;
         if(a[2]==47) return fake::requestCount?888:kNoOne;
         if(a[2]>=150 && a[2]<=153) return fake::chestKind==a[2]?777:kNoOne;
         if((a[2]>=70 && a[2]<=73) || a[2]==79 || a[2]==75 || (a[2]>=164 && a[2]<=207) || a[2]==210 || a[2]==211 || a[2]==276)
             return fake::piece==a[2]?778:kNoOne;
         if (a[2]==109 || a[2]==obj::parStructure) {
+            if(fake::probeCrowd && a[0]>fake::guest->x+12) return 100;
             if(fake::piece==112 || fake::piece==125) return 917;
             if(fake::piece==131 || fake::piece==132) return 778;
             if(fake::crowded && a[0]<fake::stationX-4) return kNoOne;
@@ -864,6 +879,7 @@ void TestSkillBrowser(yyc::CInstance* first) {
 }
 
 int main() {
+    coop::home::requireDecisionDraw=false; // No GUI in this fixture. flow.cpp tests live holds.
     std::setvbuf(stdout,nullptr,_IONBF,0);
     using namespace coop::couch_items;
     using fake::grid;
@@ -1184,7 +1200,7 @@ int main() {
     for(int who : {1,2}) {inventory(who,up);inventory(who,toolsButton);inventory(who,left);}
     CHECK(BookmarkBag(1).supplies && BookmarkBag(2).supply==54);
     inventory(1,down);inventory(2,down);
-    inventory(1,confirm);inventory(2,confirm);
+    inventory(1,give);inventory(2,confirm);
     CHECK(share.at(82)==1 && !fake::debits && diner.hp==1);
     inventory(2,confirm);
     CHECK(grid[4].amount==1 && grid[3].amount==5 && !share.count(82));
@@ -2038,11 +2054,13 @@ int main() {
     yyc::puzzle.x=second.x+8;
     const int petBefore=fake::animalCalls;
     frame(0,confirm);fake::piece=79;
+    BeginInteractionFrame();CHECK(ClaimPet(778));
     frame(confirm,confirm);CHECK(fake::animalCalls==petBefore);
+    BeginInteractionFrame();
     frame(0,0);frame(0,confirm);
     CHECK(fake::animalCalls==petBefore+1 && !fake::acting && !fake::debits && !fake::shared);
     fake::piece=0;
-    std::puts("PASS shared pet uses one fresh A and skips a simultaneous P1 press, cows have no free action");
+    std::puts("PASS shared pet uses one fresh A and skips a simultaneous P1 pet event, cows have no free action");
     begin();fake::stationX=128;fake::chestKind=150;fake::usable=true;
     frame(0,confirm);CHECK(!Confirmation().empty());
     auto chord=report(confirm);chord.down|=give;
@@ -2516,6 +2534,115 @@ int main() {
     fake::guestY=0;fake::piece=0;
     std::puts("PASS P2 gets door feedback while P1 is browsing");
     begin();
+
+    {
+        fake::piece=71; fake::animalDelay=0; fake::animalGap=10; fake::animalAlpha=1;
+        fake::animalDroid=false;fake::usable=true;fake::stationX=149;fake::guestY=0;
+        yyc::puzzle.x=second.x+9;
+        const int animalsBefore=fake::animalCalls;
+        frame(0,confirm);
+        CHECK(fake::animalCalls==animalsBefore+1);
+        fake::piece=165;yyc::puzzle.x=first.x;fake::primary=report(confirm);
+        CHECK(HostStation(&yyc::puzzle));
+        CHECK(TravelProgress()>0);
+        fake::piece=0;
+    }
+    {
+        begin();fake::piece=79;fake::stationX=149;fake::animalDelay=0;
+        yyc::puzzle.x=second.x+9;
+        const int ac=fake::animalCalls;
+        frame(up,0);frame(0,0);CHECK(BagOpen(1));
+        frame(confirm,confirm);
+        CHECK(fake::animalCalls==ac+1);
+        fake::piece=0;
+    }
+    std::puts("PASS independent travel cooldown and unrelated pack input during pet activation");
+    for(bool input:{false,true}) {
+        begin();fake::stationX=149;
+        fake::piece=0;fake::requestCount=1;fake::reqLength=0;fake::delayed=true;
+        yyc::npc.x=second.x+9;
+        frame(0,confirm);CHECK(!Confirmation().empty());
+        frame(0,0);frame(0,confirm);CHECK(!fake::shared && !fake::menu);
+        fake::menu=true;
+        frame(input?give:0,0);
+        CHECK(fake::shared);
+        fake::menu=false;fake::requestCount=0;fake::delayed=false;
+    }
+    {
+        begin();fake::probeCrowd=true;fake::piece=fake::payoutType=125;
+        fake::payoutLength=2;fake::payout=0;fake::stationX=second.x+24;
+        frame(0,confirm);
+        CHECK(craft::Active(2));
+        std::puts("PASS delayed native dialogue retains guest control and empty bank yields to ready furnace");
+        fake::probeCrowd=false;fake::piece=0;
+    }
+    {
+        begin();fake::stationX=149;fake::piece=167;yyc::puzzle.x=second.x+9;
+        frame(0,confirm);CHECK(!Confirmation().empty());
+        auto walk=report(0);walk.x=.1f;
+        Tick(&first,&second,walk);
+        CHECK(Confirmation().empty());
+        fake::piece=0;
+    }
+    {
+        begin();fake::stationX=149;fake::piece=131;fake::cooldown=0;fake::usable=true;
+        yyc::puzzle.x=second.x+9;
+        frame(0,confirm);CHECK(!Confirmation().empty());frame(0,0);
+        auto h=report(confirm);h.pressed=0;
+        for(int i=0;i<70;++i) Tick(&first,&second,h);
+        CHECK(!fake::menu);
+        fake::piece=0;
+    }
+    {
+        begin();fake::area=14;fake::piece=75;fake::keyOwner=-4;fake::keyFreeze=0;
+        fake::keyUses=0;fake::usable=true;fake::stationX=149;yyc::puzzle.x=second.x+9;
+        frame(up,0);CHECK(BagOpen(1));
+        for(int i=0;i<5;++i) frame(0,0);
+        fake::glyphs=0;coop::couch_items::Draw(&second);
+        frame(0,confirm);
+        CHECK(!fake::glyphs && Confirmation().empty());
+        fake::area=8;fake::piece=0;
+    }
+    {
+        begin();fake::stationX=149;fake::requestCount=1;fake::reqLength=4;
+        yyc::npc.x=second.x+9;
+        for(int i=0;i<5;++i) frame(0,0);
+        fake::glyphs=0;coop::couch_items::Draw(&second);frame(0,confirm);
+        CHECK(!fake::glyphs && !fake::notice.empty());
+        fake::requestCount=0;fake::reqLength=0;
+    }
+    {
+        begin();fake::piece=71;fake::animalDelay=0;fake::stationX=149;fake::animalGap=10;fake::guestY=0;
+        yyc::puzzle.x=second.x;
+        const int animalsBefore=fake::animalCalls;
+        yyc::flock=true;frame(0,confirm);
+        CHECK(fake::animalCalls==animalsBefore+1);
+        yyc::flock=false;fake::piece=0;
+    }
+    {
+        begin();fake::stationX=second.x+20;share[0]=6;
+        frame(0,confirm);frame(0,0);CHECK(craft::Active(2));
+        fake::blocker=333;
+        frame(0,confirm);
+        CHECK(fake::job==-4 && grid[0].amount==12);
+        std::puts("PASS cooling animal yields to ready neighbour and new barrier blocks furnace spending");
+        fake::blocker=-4;
+    }
+    {
+        begin();fake::piece=75;fake::area=14;fake::keyOwner=-4;fake::keyFreeze=0;
+        fake::stationX=149;fake::usable=true;yyc::puzzle.x=second.x+9;
+        frame(0,0); // periodic focus is re-probed below
+        for(int i=0;i<4;++i) frame(0,0);
+        fake::glyphs=0;coop::couch_items::Draw(&second);
+        const auto initial=fake::glyphs;
+        fake::keyOwner=42;fake::glyphs=0;
+        coop::couch_items::Draw(&second);frame(0,confirm);
+        CHECK(initial>0 && !fake::glyphs && Confirmation().empty());
+        fake::area=8;fake::piece=0;
+    }
+    begin();
+    std::puts("PASS boss keys and unsupported NPC requests suppress unusable prompts");
+
     // Let both controllers page, filter and transfer while a synthetic player
     // spends or collects items. A controller operation never creates stock.
     unsigned seed=0x51984;

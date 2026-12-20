@@ -6,6 +6,15 @@ namespace couch_input { struct Pad; }
 
 namespace coop::couch { bool GuestCueAllowed(yyc::CInstance* actor); }
 namespace coop::couch_items {
+void SyncGear(yyc::CInstance* first,yyc::CInstance* second);
+// Deduplicate only a real interaction with the same pet in this step.
+inline int petAction=0;
+inline void BeginInteractionFrame() {petAction=0;}
+inline bool ClaimPet(int id) {
+    if(id<=0 || id==petAction) return false;
+    petAction=id;
+    return true;
+}
 // Tick outside BeginActing. True means the second pad should not also move its puppet.
 bool Tick(yyc::CInstance* p1, yyc::CInstance* p2, const couch_input::Pad& pad);
 void Draw(yyc::CInstance* p2);
@@ -51,6 +60,10 @@ struct MealEffect {
     bool rare=false;
     bool ConfirmTwice() const { return mineral || rare; }
 };
+inline bool BossSigil(int item) {
+    // The four sigils handled by the installed version's native UseSigil.
+    return item==237 || item==238 || item==240 || item==317;
+}
 bool Food(yyc::CInstance* first,int item,MealEffect* effect=nullptr);
 bool TryFairy(yyc::CInstance* first);
 const char* SupplyAction(yyc::CInstance* first,int owner,int item,int total,int second,unsigned action);

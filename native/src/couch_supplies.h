@@ -67,7 +67,7 @@ inline void Update(Page& page,yyc::CInstance* first,int owner,unsigned press,con
     // only for ordinary food when that player's serving is still theirs.
     // SupplyAction checks the refreshed counts against live stock again.
     const auto mine=[owner](const Row& row) {return owner==1?row.total-row.second:row.second;};
-    const bool meal=action==couch_input::kLT || (action==XINPUT_GAMEPAD_A && owner==2);
+    const bool meal=action==couch_input::kLT || action==XINPUT_GAMEPAD_A;
     const bool otherAte=meal && !effectChanged && !current.effect.ConfirmTwice() && current.item!=84 &&
         current.total>0 && old.total-current.total==1 &&
         (!home::Config().bags || (mine(current)>0 && mine(current)==mine(old)));
@@ -75,7 +75,7 @@ inline void Update(Page& page,yyc::CInstance* first,int owner,unsigned press,con
         page.message="stock changed";
         return;
     }
-    if(current.effect.ConfirmTwice() && (action==couch_input::kLT || (action==XINPUT_GAMEPAD_A && owner==2))) {
+    if(current.effect.ConfirmTwice() && meal) {
         // Gems can be expensive. Require two deliberate LT presses on an
         // unchanged row. Never spend one with a casual A or quick meal.
         if(press!=couch_input::kLT) {page.message="lt twice to eat";return;}
@@ -137,8 +137,7 @@ void Draw(const Page& ui,yyc::CInstance* world,int owner,double x,double y,doubl
     if(n) text(406,305,std::to_string(ui.pos+1)+" / "+std::to_string(n),.7,white,gui::kAlignRight);
     const bool food=n && ui.rows[ui.pos].item!=84;
     const char* action=food && ui.rows[ui.pos].effect.ConfirmTwice()?"lt twice to eat":
-                      food?(owner==2?"a or lt eat":split?"lt eat   a send one":"lt eat"):
-                      owner==1 && split && n?"a send one to p2":"up down select";
+                      food?"a or lt eat":"up down select";
     text(18,346,ui.flash?ui.message:action,.78,white);
     text(18,385,split?"x give one   rt split":"one shared bag",.73,gold);
 }

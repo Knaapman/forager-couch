@@ -1,6 +1,9 @@
 // Standalone doubles. Synthetic game objects and a few representative item
 // rows. No Steam, game assets, saves, hooks or controller API calls.
 #include "yyc.h"
+#include "couch.h"
+#include "puppet.h"
+#include <limits>
 #include "couch_craft.h"
 #include "couch_home.h"
 #include "couch_items.h"
@@ -22,6 +25,7 @@ struct CInstance {
 }
 namespace sim {
 using namespace yyc;
+double hit[2]={-4,-4};
 CInstance p1{1,22,0},p2{2,22,100},station{100,110,0},other{101,110,100};
 std::map<int,int> bag;
 std::map<int,int> stockQueries;
@@ -38,7 +42,7 @@ const std::vector<double>& Price(int id) {
 std::string note;
 std::map<int,std::string> labels;
 bool missingSlot=false,menu=false,locked=false,failedWrite=false,brokenBag=false;
-bool replaced=false;
+bool replaced=false,guestMenu=false,extraStructure=false,forgeUnlocked=false;
 int room=kRoomGame;
 int structureType=109,stonePrice=13;
 int fresh=0;
@@ -49,6 +53,10 @@ bool measure=false;
 double originX=0,originY=0,panelScale=1,previousEnd=0;
 }
 
+namespace couch_input { bool SharedMenu() {return sim::guestMenu;} }
+namespace coop::puppet {
+yyc::CInstance* Instance(net::PeerId id) {CHECK(id==couch::kPeer);return &sim::p2;}
+}
 namespace yyc {
 CInstance* FindInstance(int id) {
     static CInstance replacement{1,22,0};
@@ -78,6 +86,7 @@ std::string ToString(const RValue& x){
     CHECK(x.kind==kString);
     if(x.i32==1903) return "Forager";
     if(x.i32==1904) return "furnace";
+    if(x.i32==1906) return "forge";
     if(x.i32==113) return "objCookpot";
     if(x.i32==121) return "objMill";
     if(x.i32==123) return "objInscriptionTable";
@@ -114,8 +123,8 @@ void SetVar(int id,int key,RValue* in) {
 }
 constexpr int kRowsBase=1100,kPricesBase=1500,kItemRows=320;
 int LengthOf(int id) {
-    if(id==1900) return 1;
-    if(id==1901) return 15;
+    if(id==1900) return sim::extraStructure?2:1;
+    if(id==1901 || id==1905) return 15;
     if(id==1902) return 2;
     if(id==100 || id==101) return sim::jobSize;
     if(id==1000) return kItemRows;
@@ -126,11 +135,11 @@ int LengthOf(int id) {
 RValue ArrayElement(RValue* array,int index) {
     const int id=array->i32;
     CHECK(array->kind==kArray && index>=0 && index<LengthOf(id));
-    if(id==1900) return Tag(1901);
-    if(id==1901) {
+    if(id==1900) return Tag(sim::extraStructure && index==0?1905:1901);
+    if(id==1901 || id==1905) {
         if(index==0) return Real(-1);
-        if(index==1) return Real(sim::structureType);
-        if(index==2) return Tag(1904,kString);
+        if(index==1) return Real(id==1905?110:sim::structureType);
+        if(index==2) return Tag(id==1905?1906:1904,kString);
         if(index==5) return Tag(1902);
         CHECK(index==14); return Tag(1903,kString);
     }
@@ -165,6 +174,10 @@ bool CallBuiltin(const char* name,CInstance*,int argc,RValue* args,RValue* out) 
 }
 double CallReal(CInstance* actor,const char* fn,std::initializer_list<double> args) {
     const std::string name(fn);
+    if(name=="collision_line") {
+        CHECK(args.size()==7 && args.begin()[4]==271 && args.begin()[0]==actor->x);
+        return sim::hit[actor==&sim::p1?0:1];
+    }
     if(name=="instance_find") {CHECK(*args.begin()==2);return 200;}
     if(name=="instance_exists") {CHECK(*args.begin()==215);return sim::menu;}
     CHECK(name=="instance_nearest" && args.size()==3 && args.begin()[2]==obj::parStructure);
@@ -213,6 +226,7 @@ RValue* __cdecl Remove(CInstance*,CInstance*,RValue* out,int argc,RValue** args)
         case 15: sim::station.x+=1;sim::other.x+=1;break;
         case 16: coop::couch_craft::Close(2);break;
         case 17: sim::p2.asleep=true;break;
+        case 18: sim::hit[0]=sim::hit[1]=77;break;
         }
     }
     return out;
@@ -225,10 +239,10 @@ RValue* __cdecl Gain(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
     return out;
 }
 RValue* __cdecl Structure(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
-    CHECK((argc==1 || argc==2) && args[0]->real==0);
+    CHECK((argc==1 || argc==2) && (args[0]->real==0 || (sim::extraStructure && args[0]->real==1)));
     if(argc==1) *out=Real(sim::bag[1]>=sim::stonePrice?1:0);
     else if(args[1]->real==5) *out=Tag(1902);
-    else {CHECK(args[1]->real==11);*out=Real(1);}
+    else {CHECK(args[1]->real==11);*out=Real(!sim::extraStructure || args[0]->real || sim::forgeUnlocked);}
     return out;
 }
 template<> ScriptFn At<ScriptFn>(uint32_t key) {
@@ -245,6 +259,7 @@ void Log(const char*,...) {}
 namespace home {
 void Notify(const std::string& msg,int owner) { sim::note=msg;sim::recipient=owner; }
 Settings& Config() {static Settings s;return s;}
+Partner& Data() {static Partner p;return p;}
 int Color(int) {return 1;}
 }
 namespace couch_items {
@@ -257,7 +272,11 @@ void ReconcileSpend(yyc::CInstance* first,const std::map<int,int>& before) {
     for(auto [id,n]:before) {
         const auto it=sim::bag.find(id);
         const int used=n-(it==sim::bag.end()?0:it->second);
-        if(used>0) sim::spent[id]+=used;
+        if(used>0) {
+            sim::spent[id]+=used;
+            auto& shares=home::Data().items;
+            if(shares.count(id) && (shares.at(id)-=used)<=0) shares.erase(id);
+        }
     }
 }
 std::string Label(yyc::CInstance*,int id){
@@ -298,6 +317,9 @@ void Text(double x,double y,const std::string& s,double scale,int,int align){
 namespace sim {
 using namespace coop::couch_craft;
 void Ready() {
+    hit[0]=hit[1]=-4;
+    guestMenu=extraStructure=forgeUnlocked=false;
+    coop::home::Data().items.clear();
     p1={1,22,0};p2={2,22,100};station={100,110,0};other={101,110,100};
     bag={{0,24},{1,20},{3,8},{4,10}}; cost={0,3,1,1,3,1,4,2};
     missingSlot=menu=locked=failedWrite=brokenBag=replaced=false;
@@ -716,6 +738,99 @@ void IngredientBooks() {
     std::puts("PASS watched jobs rotate with pin shortages without repeated popups and report only a verified idle station");
 }
 
+void StationParity() {
+    constexpr unsigned a=XINPUT_GAMEPAD_A,y=XINPUT_GAMEPAD_Y;
+    namespace build=coop::couch_build;
+    for(int owner:{1,2}) {
+        Reset();Ready();
+        auto& wall=hit[owner-1];
+        auto& stationRef=owner==1?station:other;
+        auto& ui=ForOwner(owner);
+        stationRef.kind=kFurnace;
+        cost={0,2};
+        const auto initial=bag;
+        wall=77;CHECK(!Inspect(&p1,&stationRef,owner));
+        wall=std::numeric_limits<double>::quiet_NaN();CHECK(!Open(&p1,&stationRef,owner));
+        wall=stationRef.id;CHECK(Inspect(&p1,&stationRef,owner));
+        const int id=Bookmark(owner);Close(owner);
+        wall=77;CHECK(!Resume(&p1,owner==1?&p1:&p2,owner,id));
+        for(unsigned button:{a,y}) {
+            wall=-4;CHECK(Open(&p1,&stationRef,owner));
+            wall=77;Press(owner,button);
+            CHECK(!Active(owner) && !stationRef.runs && !menu && !debits && bag==initial);
+        }
+        wall=-4;Queue(stationRef,owner);
+        Finish(stationRef);wall=77;Press(owner,0);
+        CHECK(!Active(owner) && !stationRef.runs && !debits && bag==initial);
+        Teach();CHECK(Inspect(&p1,&stationRef,owner));
+        const auto before=bag;
+        fault=18;Press(owner,a);
+        CHECK(!Active(owner) && !stationRef.runs && gains==4 && bag==before && spent.empty());
+
+        Reset();Ready();
+        stationRef.kind=kFurnace;cost={};
+        prices[4]={0,2};prices[23]={1,2,4,1};
+        lockedItems={4,23};
+        CHECK(Inspect(&p1,&stationRef,owner) && ui.recipes.empty());
+        lockedItems.erase(23);
+        for(int i=0;i<30;++i) Press(owner,0);
+        CHECK(ui.recipes.size()==1 && ui.recipes[ui.row].item==23);
+        Press(owner,XINPUT_GAMEPAD_DPAD_RIGHT);
+        lockedItems.clear();Press(owner,a);
+        CHECK(ui.recipes.size()==2 && ui.row==1 && ui.recipes[1].item==23 &&
+              ui.quantity==2 && !debits);
+        lockedItems.insert(23);Press(owner,a);
+        CHECK(ui.recipes.size()==1 && ui.row==0 && ui.recipes[0].item==4 &&
+              ui.quantity==1 && !debits);
+        Press(owner,a);
+        CHECK(stationRef.item==4 && stationRef.runs==1 && debits==1);
+
+        Reset();Ready();stationRef.kind=kFurnace;cost={0,2};
+        Busy(stationRef,owner);Press(owner,a);
+        CHECK(ui.phase==Phase::Next);
+        lockedItems.insert(4);Press(owner,a);
+        CHECK(ui.phase==Phase::Status && ui.recipes.empty() && !debits && !menu);
+        Close(owner);
+
+        Reset();Ready();extraStructure=true;
+        couch_input::Pad key{};key.connected=true;
+        CHECK(build::Open(&p1,owner) && build::Selected(owner)==1);
+        forgeUnlocked=true;
+        for(int i=0;i<30;++i) CHECK(build::Step(&p1,key,owner)==build::Action::None);
+        CHECK(build::Selected(owner)==1);
+        key.pressed=XINPUT_GAMEPAD_DPAD_UP;
+        CHECK(build::Step(&p1,key,owner)==build::Action::None && build::Selected(owner)==0);
+        CHECK(build::Step(&p1,key,owner)==build::Action::None && build::Selected(owner)==1);
+        forgeUnlocked=false;key.pressed=a;
+        CHECK(build::Step(&p1,key,owner)==build::Action::None && build::Selected(owner)==1);
+        CHECK(build::Step(&p1,key,owner)==build::Action::Place && build::Selected(owner)==1);
+        build::Close(owner);
+    }
+    std::puts("PASS both owners reject blocked stations at open, resume, payment, Y and queue completion, refunding a late obstruction");
+    std::puts("PASS both menus refresh partner unlocks, preserve identity and require a new confirmation after list changes");
+
+    for(int mode=0;mode<=6;++mode) {
+        Reset();Ready();auto& target=mode==1?station:other;
+        target.kind=kFurnace;cost={0,2};bag={{0,6}};
+        auto& share=coop::home::Data().items;
+        share={{0,3}};
+        const int owner=mode==1?1:2;
+        CHECK(Inspect(&p1,&target,owner));Press(owner,y);
+        guestMenu=owner==2;StartWatch();
+        if(mode==2) {guestMenu=false;StartWatch();guestMenu=true;}
+        if(mode==3) share[0]=2;
+        if(mode!=4) Buy(target,4,1);
+        if(mode==5) bag[0]=6;
+        if(mode==6) bag[3]=1;
+        const auto paidBag=bag;
+        EndWatch();EndWatch();
+        CHECK(bag==paidBag && !debits && !gains && learned.empty());
+        CHECK(mode==0?(spent[0]==2 && share.at(0)==1 && bag.at(0)-share.at(0)==3):
+              (spent.empty() && share.at(0)==(mode==3?2:3)));
+    }
+    std::puts("PASS native P2 furnace payment reconciles one exact 6-to-4 split once, skipping P1, control changes, transfers, cancellations, vaults and mixed changes");
+    Reset();Ready();
+}
 void FurnaceBatches() {
     constexpr unsigned X=XINPUT_GAMEPAD_X, A=XINPUT_GAMEPAD_A, RT=couch_input::kRT;
     constexpr unsigned big=RT|X;
@@ -874,6 +989,7 @@ int main() {
     using namespace coop::couch_craft;
     constexpr unsigned Y=XINPUT_GAMEPAD_Y,A=XINPUT_GAMEPAD_A,B=XINPUT_GAMEPAD_B,
         Right=XINPUT_GAMEPAD_DPAD_RIGHT,RB=XINPUT_GAMEPAD_RIGHT_SHOULDER;
+    StationParity();
     FurnaceBatches();
     RecipeBooks();
     IngredientBooks();

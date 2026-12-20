@@ -11,6 +11,7 @@ constexpr bool IsDungeon(int room) { return room>=14 && room<=21; }
 constexpr bool IsInterior(int room) { return room>=22 && room<=24; }
 constexpr bool IsPartyRoom(int room) { return room==yyc::kRoomGame || IsDungeon(room) || IsInterior(room); }
 bool InstallViews();
+bool DiscoveryCard(yyc::CInstance* world);
 void SetViews(yyc::CInstance*,yyc::CInstance*,bool toggle);
 bool SplitRequested();
 bool ViewLimits(float& dx, float& dy);
@@ -36,6 +37,7 @@ void BeforeP1Step(yyc::CInstance* p1);
 void Tick(yyc::CInstance* p1);
 void Draw(yyc::CInstance* p2);
 void Hurt(int argc, yyc::RValue** args);
+void FriendlyHurt();
 void IceHit(int steps);
 void Reset();
 } // namespace coop::couch

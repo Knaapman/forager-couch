@@ -1,23 +1,56 @@
-# Forager Couch 1.3.3-dev
+# Forager Couch 1.3.4-dev
 
-**Offline-tested candidate.** This package has not been installed or run in Steam. The previous build is still installed on the development PC. Screenshots from 1.3.1-dev show the original cursor problem.
+**Private test build.** The 1.3.1-dev screenshots show the original cursor problem. The checks below distinguish controller simulations from Steam gameplay.
 
-The packaged DLL has SHA-256 `B4CF9C0ABA6D8E9F31143BDDBB369B3EECDDA620445A4971DF2E80ADB28EB31A`. It targets Steam Forager 4.1.9, build 6160665. See [controller guide](START.md), [rebuild instructions](COUCH.md#rebuild) and [rollback](tools/gametest/deploy_test/README.md).
+The packaged DLL has SHA-256 `010B5DD76B89240B2FC9C4DAAE4FA5132002E63BEBF8CF0EA3981A66DD7A2EAA`. It targets Steam Forager 4.1.9, build 6160665. See [controller guide](START.md), [rebuild instructions](COUCH.md#rebuild) and [rollback](tools/gametest/deploy_test/README.md).
 
-## Changes since the last Steam playtest
+## Steam playtest with virtual controllers
+
+Windows Steam 4.1.9, disposable Classic slot 5, two ViGEm Xbox 360 devices, normal release build. These checks used real game events. Physical controllers have not been tested for this version.
+
+| Test | Result on the first 1.3.4-dev build |
+| --- | --- |
+| Join and reconnect | Start joined P2. Dropping the virtual device with Build and Skills open returned to solo play. Reconnecting and pressing Start brought P2 back. |
+| Animal prompts and mining | P2 saw A near a chicken and collected an egg. The log recorded two chicken actions and one sheep action over the session. Both pick cursors appeared at target bases. P2 felled trees and collected three wood per tested drop. |
+| Personal controls | P1 opened Team Skills and consumed one berry during P2 settings. P1 sent the last berry using X. P2 ate it with A in Supplies. A later simultaneous Down consumed one serving per player. |
+| Furnace | Both panels opened on the same station. Six wood split 3/3 became 3/1 after P2 crafted one coal through the full-screen Y handoff. A private P2 order then charged two wood. P1 started five bricks with ten stone and five coal. |
+| Shared skills | Both menus showed one point at level 2. Early release spent nothing. P2 completed a hold, both menus showed Industry learned and the log recorded a single 1 to 0 point change. The P1 warning during P2 settings overlapped the XP bar, prompting a layout fix. |
+| Save | P1 used Save and Exit to Menu. The slot 5 partner profile closed with no pending writes. |
+
+The initial gameplay build had SHA-256 4E1526A9D4AE7DCA4777B246E1A5F15586844665CD58B3989715E88A354C54A8. The follow-up changes add a dark backing inside personal panels and reserve space below XP for the settings warning.
+
+### Reload and follow-up checks
+
+The second build (61C93D2D) reloaded level 2, three hearts, 28.9 energy and seven P2 item shares. Industry appeared learned on both panels. Both wood counts matched the previous session, P1 with eight and P2 with twelve. Both players pressed A on berries at the same time. The log recorded two single debits, from six berries to five to four, and each player gained five energy. P2 placed a furnace for thirteen stone while P1 kept browsing, then crafted coal. P1’s open backpack updated from twenty wood to eighteen with the full cost charged to P2.
+
+The new settings and backpack backgrounds were checked in game. The corrected warning location was tested synthetically at four resolutions and three layouts. The second test also showed that P1 had eggs but none of the foods on the quick list. The final change adds eggs as a fallback to that list for both seats.
+
+### Installed package
+
+The final DLL reloaded the same island, built furnace and P2 profile in Steam. With simultaneous Down, P1 consumed one egg (12 to 11), P2 consumed one berry (3 to 2). After sending the remaining berries and citrus to P1, P2 used two eggs. Another Down left P1’s nine eggs untouched. P1 opened the private furnace and recipe book during P2 settings. Once P2 joined the same furnace, simultaneous A started one coal job, charged two wood (18 to 16) and showed Station busy on P2. The P2 chicken action fired once and the prompt cleared. The session ended via Save and Exit with zero pending partner writes.
+
+During the initial save picker check the older world opened first. It was closed before joining P2. Final byte comparisons found all pre-test save and partner files unchanged. Subsequent sessions used the separate test world. The previous mod was restored and its digest checked before the final upgrade. Steam Cloud settings were unchanged.
+
+**Limits.** The installed build has not been through a full campaign. The current controller, rescue, boss, fast travel, discovery card and friendly-fire edge cases still need physical testing. Some native menus still take both players out of play. A moving actor can leave station range during opening. Move close and use LT + A to target a station near animals. For the bed, Void Portal, signpost, obelisk, locomotive, Sleeping Statue, Blood Altar, Slime Portal, Gem Socket Pillar and minecart, use P1. The catalogue also flags 71 cases for further review, including passive objects.
+
+## 1.3.4-dev regression checks
+
+The synthetic fixtures exercise a blocked furnace, an unlock during browsing, an empty bank near a furnace, two chickens on the same axis, P1 door travel after P2 collection, delayed guest dialogue, simultaneous pet and backpack actions, and boss key and NPC readiness at draw time. They also cover per-player settings input, missing warning frames, nonlethal friendly hits, flank and piercing previews, and timers during held actions.
+
+## Interaction coverage
 
 | Feature | Offline evidence | Live check still needed |
 | --- | --- | --- |
 | Pick cursor | The marker uses the installed cursor sprite and selection size. Tests verify the resource and herb drawing order, vertical offsets and absence of a duplicate at the end of the frame. Other pick targets use P2’s own draw pass. | Aim at the same rock, moving chicken and tree from both sides. Compare P1 and P2 when drawing behind each character and while switching camera layouts. Check an empty target, both players targeting the same object and native rewards. |
 | Animal interaction | A ready chicken, sheep or magic deer can receive a single native action as P2. Simulations reject expired targets, blocked or invisible animals, cooldowns, droid targeting and failed gap checks. Tests cover a 16-pixel collision gap and a moving target. | Check whether the installed A glyph follows the animal, disappears promptly after collection and returns after the cooldown. Press A simultaneously and check for a single set of drops and the expected pickup ownership. |
-| Shared pet | The simulated event runs as P2. Simultaneous A prioritizes P1. Cows have no free collection action. | Toggle sit and follow. Test a flock beside a furnace and check LT + A for station selection. Feed and milking require separate item actions. |
+| Shared pet | The simulated event runs as P2. The first actual pet event wins. A in the other backpack does not block the pet. Cows have no free collection action. | Toggle sit and follow. Test a flock beside a furnace and check LT + A for station selection. Feed and milking require separate item actions. |
 | Spirit Forge | Both controllers queue Great Skull, Void Steel and Cosmic Steel using simulated material costs at object 134. Checks reject mismatched IDs and names. | Check recipe unlocks, exact materials and queue results on a real Spirit Forge. Try both pads on the same station. |
 | Shrine, slots and Giant Beet | Both owners recheck the shrine timer, price, funds, focus, visibility and obstruction before one simulated event. P2 can confirm Beet dialogue without a quest row. | Confirm each screen opens under the correct controller, release A and check the first choice, coin change, cooldown and interrupted partner panel. Check insufficient funds. |
 | Controls and inventory | Mixed navigation and transfer gestures, changed shares, disconnects, expired prompts, deadzones and held actions have regression tests. | Test two physical controllers. Try simultaneous stack transfers, light movement during a B tap, Down after a prompt expires and a door with a partner menu open. |
 | HUD | Simulated drawing checks cover the A glyph, empty collections, duplicate prompts, settings warnings, placement vitals, land pins and personal confirmation positions. | Compare shared and both split directions at 16∶9 and 4∶3. Capture a reward, adjacent players, moving animal, station, placement, pins, dialogue and a partner decision. |
-| Upgrade | The installer accepts the exact packaged 1.3.1-dev and 1.3.2-dev DLLs. A fixture verifies upgrade, rollback and repeated use. | Check the real Steam upgrade from 1.3.1-dev and launch with a separate Classic island. |
+| Upgrade | The installer accepts the exact packaged 1.3.1-dev, 1.3.2-dev and 1.3.3-dev DLLs. A fixture verifies upgrade, rollback and repeated use. | The local upgrade from 1.3.3-dev succeeded. Keep the matching rollback file with the installer. |
 
-**Offline results** — 508 groups across 17 suites. Input 19, bags 151, actors 81, view 23, craft 59, trade 12, placement 11, save 29, backup 6, skills 10, XP 16, dig 10, meals 15, combat 25, buffs 15, spawning 8 and installer 18. Separate checks passed for recovery, the controller checker, seven catalogue cases, 16 log reader cases and three package integrity cases. The offline checks do not execute Forager’s animation, reward or save scripts.
+**Offline results** — 528 groups across 17 suites. Input 19, bags 159, actors 85, view 25, craft 62, trade 13, placement 11, save 29, backup 6, skills 10, XP 16, dig 10, meals 16, combat 25, buffs 15, spawning 8 and installer 19. Separate checks passed for recovery, the controller checker, seven catalogue cases, 16 log reader cases and three package integrity cases. The offline checks do not execute Forager’s animation, reward or save scripts.
 
 ## Interaction coverage
 
