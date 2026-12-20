@@ -384,9 +384,9 @@ bool Step(CInstance* first,const couch_input::Pad& pad,int owner) {
     if(a) q.held=0;
     const int before=q.held;
     q.held=q.clock.Step(before);
-    if(before<12 && q.held>=12) {
+    if(q.held>0) {
         const std::string square={char('a'+q.tile%side),char('1'+q.tile/side)};
-        home::Notify(std::string(owner==1?"p1  ":"p2  ")+"land "+square+"  "+Amount(q.price.value)+" coins",3-owner);
+        home::Decision(owner,"land "+square+"  "+Amount(q.price.value)+" coins",q.held,60);
     }
     if(q.held>=60) {
         purchasing=true;

@@ -37,6 +37,7 @@ bool menu=false,death=false,hints=true;
 int covering=-1,originalPasses=0,hudPasses=0,beginPasses=0,endPasses=0,assetQueries=0;
 std::string scriptText;
 std::vector<std::string> labels;
+double playerX[2]{};
 std::map<int,yyc::RValue> edges;
 int writes=0;
 unsigned epoch=0;
@@ -287,6 +288,7 @@ double GuiHeight(){return sim::height;}
 void Text(double x,double y,const std::string& str,double scale,int,int) {
     CHECK(x>=0 && x<=sim::width && y>=0 && y<=sim::height && scale>0);
     sim::labels.push_back(str);
+    if(str=="p1" || str=="p2") sim::playerX[str=="p1"?0:1]=x;
 }
 void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
 void Fill(const Rect& r,int,double) {
@@ -414,6 +416,19 @@ int main() {
     cameras[1].visible=true;frame();CHECK(cameras[0].visible && cameras[1].visible);
     cameras[1].visible=false;StopViews(&one);
     puts("PASS direction cues, menu suppression, missing actors, dungeon transition and occupied camera fallback");
+    {
+        const auto color=home::Config().color2;
+        home::Config().color2=home::Config().color1;
+        two.x=one.x;two.y=one.y;home::Config().view=0;frame();
+        CHECK(labels.size()==2 && labels[0]=="p1" && labels[1]=="p2");
+        CHECK(std::abs(playerX[1]-playerX[0])>width*.02);
+        browsing[0]=true;frame();CHECK(labels.empty());
+        browsing[0]=false;menu=true;frame();CHECK(labels.empty());
+        menu=false;two.x=one.x+42;frame();CHECK(labels.empty());
+        home::Config().color2=color;
+        StopViews(&one);
+    }
+    puts("PASS overlapping players have separated IDs, even with matching colors, hidden during menus");
     using namespace couch_land;
     two.x=686;home::Config().view=0;
     CHECK(Open(&one,1) && Open(&one,2));
@@ -424,7 +439,9 @@ int main() {
     CHECK(!press(1,4) && !press(2,8));
     CHECK(!press(1,128|4096) && !press(2,128));
     CHECK(Marker(1)==23 && Marker(2)==25 && !writes);
+    two.x=one.x+42;
     frame();CHECK(labels.size()==2);
+    two.x=686;
     couch_land::Draw(1,false);couch_land::Draw(2,true);
     CHECK(!press(1,128) && Marker(1)==-1 && Marker(2)==25);
     pins[1].until=0;CHECK(Marker(2)==-1);
@@ -736,7 +753,7 @@ int main() {
         for(int energy:{0,25,100,200}) {
             hearts=partials=frames=0;
             home::vitals::Draw(width,height,stacked,1.5,cap,energy,100,true,0,1,false);
-            CHECK(hearts==cap && partials==1 && frames==(energy?4:2));
+            CHECK(hearts==cap && partials==1 && frames==4+(energy?4:2)); // 2 backgrounds and 2 badge stripes
         }
     }
     puts("PASS mirrored P2 HUD, 128 cases for heart upgrades, half hearts, stamina limits and stacked views");
@@ -789,4 +806,27 @@ int main() {
     shared=false;frame();CHECK(layout.active);
     room=9;frame();CHECK(!layout.active && cameras[0].visible);
     puts("PASS occupied indoor views and render targets untouched, native menu handoff and skill screen restoration");
+    home::Decision(1,"learn magic",20,60);
+    home::Decision(2,"buy land",30,60);
+    home::Decision(3,"ignore",40,60);
+    CHECK(home::decisions[0].action=="learn magic" && home::decisions[1].held==30);
+    home::CancelDecision(1);CHECK(!home::decisions[0].held && home::decisions[1].held==30);
+    home::Decision(2,"buy land",60,60);CHECK(!home::decisions[1].held);
+    for(auto res:{std::pair{640,360},{1024,768},{1280,720},{1920,1080},{3840,2160}}) {
+        width=res.first;height=res.second;
+        const double s=(std::min)({width/1120.,height/650.,1.45});
+        for(int p:{1,2}) for(bool stacked:{false,true}) {
+            const auto lane=home::vitals::Feedback(width,height,stacked,p,true,true);
+            const double a=lane.x-lane.width*.5,b=lane.x+lane.width*.5;
+            CHECK(0<=a && a<b && b<=width);
+            if(stacked){
+                const double ps=(std::min)({width/1000.,height/878.,1.4});
+                CHECK(p==1?a>(width>1.55*height?.109*width:24*ps)+432*ps:b<width-456*ps);
+            } else CHECK(lane.y+18*s<height*.5-207*(std::min)({width/1000.,height/660.,1.4}));
+            labels.clear();
+            home::vitals::DecisionMeter(lane,"buy land",3-p,19,60,0,s);
+            CHECK(labels.size()==1 && labels[0]==(p==1?"p2  buy land":"p1  buy land"));
+        }
+    }
+    puts("PASS independent spend warnings, cancellation and completion, partner ID and clearance around personal panels");
 }

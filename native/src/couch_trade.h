@@ -13,6 +13,7 @@ int Bookmark(int owner);
 bool Resume(yyc::CInstance* first,yyc::CInstance* actor,int owner,int id);
 bool Active(int owner);
 void Close(int owner);
+void Reset(); // discard both previews and all interrupted selections
 // True only when this controller requested and invoked the native menu.
 bool Step(yyc::CInstance* first,yyc::CInstance* second,const couch_input::Pad& pad,int owner);
 void Draw(yyc::CInstance* world,bool bottom,int owner);

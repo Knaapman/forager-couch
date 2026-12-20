@@ -1,4 +1,4 @@
-> **Private 1.3.0-dev build.** The controls and balance notes below describe work in progress. The download and screenshots show **1.2.0**, the public release. [1.2.0 controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md) · [Development test results](TESTS.md)
+> **Private 1.3.2-dev build.** The controls and balance notes below describe work in progress. The download and screenshots show **1.2.0**, the public release. [1.2.0 controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md) · [Development test results](TESTS.md)
 
 <h1 align="center"><img src="docs/forager-couch.svg" width="960" alt="Forager Couch"></h1>
 
@@ -24,9 +24,9 @@
 **You’ll need** Windows, [Forager on Steam](https://store.steampowered.com/app/751780/Forager/) **4.1.9** (build **6160665**) and **two XInput controllers**. One copy runs both players. No second account, server or keyboard is needed to play.
 
 1. **Back up your island.** Close Forager. Copy `%LOCALAPPDATA%\Forager` and, if present, `%LOCALAPPDATA%\ForagerCouch\Profiles` somewhere safe.
-2. **Install once.** For the public release, extract [Forager-Couch-1.2.0.zip](https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip). For private testing, use the built 1.3.0-dev package. In a new writable folder, run **Install.cmd** and keep the folder for removal. The [installer](Deploy.ps1) places the unsigned mod file `version.dll` beside `Forager.exe`. [Upgrade instructions](COUCH.md#install-or-remove)
+2. **Install once.** For the public release, extract [Forager-Couch-1.2.0.zip](https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip). For private testing, use the built 1.3.2-dev package. In a new writable folder, run **Install.cmd** and keep the folder for removal. The [installer](Deploy.ps1) places the unsigned mod file `version.dll` beside `Forager.exe`. [Upgrade instructions](COUCH.md#install-or-remove)
 3. **Start in Steam.** Connect both pads and choose **Controller** if asked.
-4. **Check the main menu.** In 1.3.0-dev, look for a green **Couch Co-op Ready** at the top right. **0 mods** is normal here. That counter tracks Workshop mods separately.
+4. **Check the main menu.** In 1.3.2-dev, look for a green **Couch Co-op Ready** at the top right. **0 mods** is normal here. That counter tracks Workshop mods separately.
 5. **Join with Start.** Load a Classic island or choose **Play → + → Classic** for a fresh world. Try it without other mods first. Once P1 can walk, press <kbd>Start</kbd> on pad 2. Look for the second set of hearts on the right. Try opening your backpack with <kbd>↑</kbd> while your partner chops a tree.
 
 **Test status** · Steam testing used two virtual Xbox controllers. Physical pads and a full campaign still need playtesting. [Results and known limits →](TESTS.md)
@@ -46,7 +46,13 @@
 
 [Follow an island from the first bridge to the next land purchase](docs/PLAY.md) · [See the boss fights and rewards](docs/PLAY.md#boss-fights-and-rewards)
 
-## Planning and automation in 1.3.0-dev
+## Private controller changes in 1.3.2-dev
+
+P2’s pick cursor now uses the game’s ground markers. P2 can tap **A** near ready chickens, sheep, magic deer and the shared pet. These changes have only been tested offline. [Test coverage](TESTS.md)
+
+## Planning and automation in 1.3.2-dev
+
+Preview a market bill with **Left / Right** or press **X** on a vault item to find more of it in active vaults. Your recipe and building pins stay with you if you reconnect before leaving the world. The native trade menu still handles actual purchases and transfers.
 
 - At a furnace, open **LT + A**. Choose coal, brick, iron or gold. **X** still selects up to ten. Hold **RT** and tap **X** for up to 100. Release both, check the materials and press **A** to start. Your partner can keep playing.
 - Open a station’s **recipe book** with **Start**. Follow an ingredient with **RT**, pin a batch with **R3** and click **L3** for your shopping list. Press **X** there to combine both lists. If you each need four wood and the team has five, you’ll see three missing.
@@ -80,12 +86,12 @@ To adjust these settings, press **View on pad 2**. Use **LB / RB** to switch pag
 
 ## Keep this handy on the couch
 
-**1.3.0-dev controls.** Use the four D-pad shortcuts while walking. In a backpack, Up and Down browse items while Left and Right transfer them. If you downloaded **1.2.0**, use the [controls for that release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
+**1.3.2-dev controls.** Use the four D-pad shortcuts while walking. In a backpack, Up and Down browse items while Left and Right transfer them. If you downloaded **1.2.0**, use the [controls for that release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
 
 | Action | Controller |
 | --- | --- |
 | Harvest or attack | Hold **X**. P2 can also use **RT**. |
-| Open your pack | Tap **D-pad Up** or **B**. P2 should stand still and tap B briefly, or tap **Y**. Use **Start** for item details and **B** to go back. |
+| Open your pack | Tap **D-pad Up** or **B**. P2 should stand still and release B in under 0.3 seconds, or tap **Y**. Use **Start** for item details and **B** to go back. |
 | Eat one quick meal | Tap **D-pad Down** alone when hurt or hungry. Only the player who eats recovers. |
 | Learn a skill | **D-pad Left** opens Team Skills. Choose an available skill and hold **A** for one second to spend one shared point. |
 | Build or buy land | **D-pad Right** opens Build. Press **X** for land. Tap **A** to review, then hold **A** for one second to buy. |

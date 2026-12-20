@@ -1,17 +1,17 @@
-# Forager Couch 1.3.0-dev • Quick start
+# Forager Couch 1.3.2-dev • Quick start
 
-**Private test build.** For the public 1.2.0 release, use [that version’s controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md). For this build, see [combat presets and mining XP](BALANCE.md) and [test results](TESTS.md). Tap **View** on P2, then use **LB / RB** to reach settings page 3. Use the D-pad to adjust combat settings. Save with **A** or **B**.
+**Private test build.** The new pick cursor and animal interactions still need live testing. For the public 1.2.0 release, use [that version’s controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md). For this build, see [combat presets and mining XP](BALANCE.md) and [test results](TESTS.md). Tap **View** on P2, then use **LB / RB** to reach settings page 3. Use the D-pad to adjust combat settings. Save with **A** or **B**.
 
-**Install or upgrade from 1.2.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 1.2.0 mod. These scripts leave your saves in place.
+**Install or upgrade from 1.2.0 or the packaged 1.3.1-dev.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore your previous mod. These scripts leave your saves in place.
 
-**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.0-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
+**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.2-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
 
 ## Play with two controllers
 
 1. Turn on two XInput controllers and open **Forager** in Steam. On **Input Method**, press **Right** on the first D-pad to highlight **Controller**, then **A**. On the title screen, leave the other pad idle and tap **Start** alone on the controller you want for P1.
 2. Look for green **Couch Co-op Ready** at the top right of the main menu. **0 mods** is normal because that counter tracks Workshop mods separately. Select **Play → + → Classic** for a fresh world, or load your existing Classic co-op world.
 3. When you can walk, press **Start** on controller 2. Look for the coloured P2 character and the second set of hearts on the right. If P2 does not appear, close any menu and release both sticks before pressing Start again. If co-op was disabled, tap View on the second controller, switch co-op back on, close with B and press Start.
-4. Press **D-pad Up** on either pad. You can also tap **B**. On P2, stand still and tap B briefly, since holding B while moving makes you sprint. While the backpack is open, the other player can walk and harvest or open their own backpack. Press **B** to close yours. Auto view leaves space for each panel. When you are close together with both packs open, look between the two panels for both characters.
+4. Press **D-pad Up** on either pad. You can also tap **B**. On P2, stand still and release B in under 0.3 seconds, since holding B while moving makes you sprint. While the backpack is open, the other player can walk and harvest or open their own backpack. Press **B** to close yours. Auto view leaves space for each panel. When you are close together with both packs open, look between the two panels for both characters.
 
 **On one TV/monitor**, use Forager’s Fullscreen option on the flag tab. In a world, aim at a tree and hold **X** to harvest. P2 can also hold **RT**.
 
@@ -92,7 +92,7 @@ Your personal panels keep the world running. Choose a safe spot. The other playe
 2. Use **LB / RB** or **Up / Down** to browse the station’s verified recipes, including locked ones. **Left / Right** changes the planned quantity even when you have nothing. Hold the direction to count faster.
 3. Read **Have / Need** and **Short**. For example, two batches of coal cost four wood. If your partner collects two wood, the shortage drops to two. A dash means you have enough of that material. A question mark means the stock could not be read. **Locked** still applies when the materials are ready.
 4. If the recipe shows an ingredient link, press **X** to choose a linked ingredient and **RT** to see how to make it. **B** goes back one step. The book shows unlock hints when it can match the skill to game data.
-5. On the recipe you want to track, click the **right stick (R3)** to pin the current quantity. Click R3 on the same recipe and quantity to clear it. A new pin replaces your previous one.
+5. On the recipe you want to track, click the **right stick (R3)** to pin the current quantity. Click R3 on the same recipe and quantity to clear it. A new pin replaces your previous one. Recipe and building pins survive a reconnect in the same session. They clear when you leave the world.
 6. Click the **left stick (L3)** to see **My list**. Press **X** there to switch between your list and **Team list**. The team list adds both pins before counting shared stock once. If each recipe needs four wood and the backpack and vaults hold five in total, the team is short three. Browse pages with **LB / RB** or **Up / Down**. **B** returns to the book.
 
 Each player can track one recipe, one building and one running job. The HUD cycles through active goals as stock and jobs change. Open **D-pad Right** to see building costs and use **R3** there to track a building.
@@ -112,7 +112,7 @@ The book is for planning only. It never reserves materials, spends, queues a job
 **The boss appears near P1**, even when P2 uses the sigil. Pick an open spot in the overworld, get both players on their feet and make sure you are both ready. Finish any current boss fight first.
 
 1. On either controller, press **D-pad Up** and highlight a **Slime Sigil**, **Skull Sigil**, **Beet Sigil** or **Toxic Sigil**. With item shares on, the caller needs one in their share. In the grid, **D-pad Right** takes one from your partner.
-2. Tap **Start** to inspect the sigil. Check for **Summons a boss near P1**. Release the other controls, then hold **A alone** until the percentage fills (75 steps, about 1¼ seconds at 60 steps per second). Release early to cancel.
+2. Tap **Start** to inspect the sigil. Check for **Summons a boss near P1**. Release the other controls, then hold **A alone** until the percentage fills (1¼ seconds). Release early to cancel.
 3. A successful summon spends one sigil. If stock changes during the hold, release A and check your share before trying again. If you see **Check sigil stock**, look for the boss and check the count before using another.
 
 **Fight as P2.** Cycle tools with **LB / RB**. Aim with the right stick and use **X** or **RT**. Swords can hit several enemies in one swing, including a large boss near its edge. Dodge hostile arrows, boomerangs, ice bolts and other shots with **LT + X**. Release X before attacking. Your personal menu keeps the battle running.
@@ -160,8 +160,8 @@ Press **A** when targeting a supported station in the overworld. If a nearby ani
 
 Either player can press **A** beside a vault or market in the overworld. In a crowd, aim with the right stick and use **LT + A**. Your partner can keep walking, open another panel or inspect the same building.
 
-- **Vault** shows each stack beside the amount in the team backpack. The backpack total includes both shares and excludes stored items.
-- **Market** shows stock, the price per item and the team’s coins. Highlight a row to see how many you already carry together.
+- **Vault** shows each stack beside the amount in the team backpack. The backpack total includes both shares and excludes stored items. Select a stack and tap **X** to find that item in other active vaults. Use **LB / RB** to turn pages, **A** to refresh and **B** or **X** to go back.
+- **Market** shows stock, the price per item and the team’s coins. Use **Left / Right** to plan a quantity and see its total price. **X** switches between one and the affordable maximum. The native market opens with its own selection.
 - Use **Up / Down** or move the **left stick** to inspect a row. The panel refreshes every 15 game steps. Tap **A** to refresh immediately. Press **B** to close your panel.
 - To **deposit, withdraw, buy or sell**, release all buttons, then **hold Y alone for 0.45 seconds**. This opens Forager’s shared menu and can pause both players. Check the highlighted item and current amount there before confirming. The preview spends nothing and reserves no stock.
 
@@ -181,7 +181,9 @@ Either player can press **A** beside a vault or market in the overworld. In a cr
 
 **Learn for both.** In the overworld, choose an **Available** skill, release other controls and **hold A alone for one second**. Check for **Learned** and one fewer team point. If your partner changes the tree during your hold, release A and check the updated choices.
 
-**Want a pet?** Either player can learn **Pet** from Team skills when available. It costs one shared point. Look for one companion near P1 after purchase, even if P2 chose the skill.
+**Farm animals.** Stand within reach of a ready chicken, sheep or magic deer. Tap **A alone** to collect its product. Use the right stick to pick a target in a crowd. The animal needs time before either of you can collect again. **LT + A** still targets stations. Using animal feed or milking a cow is a separate item action.
+
+**Want a pet?** Either player can learn **Pet** from Team skills when available. It costs one shared point. Look for one companion near P1 after purchase, even if P2 chose the skill. P2 can tap **A** when the pet is available to toggle sitting or following.
 
 **Prefer Forager’s original skill tree?** Either player can open it from the backpack with **D-pad Up → hold Y → LB → Gear → Skills**. Use this shared screen if the private panel cannot complete a purchase. Press **A** on **Skills**. The small P1 or P2 in the corner shows who has control. Choose a skill, press A to inspect it, then hold A until the tree expands and the point count changes. This can take several seconds. B returns to the tree or the island. Release both sticks while returning. If P2 does not reappear, press Start on pad 2 once you can walk.
 
@@ -215,7 +217,7 @@ After the full menu closes, leave the other pad neutral for a moment to return t
 | LT + B | Regroup near P1 |
 | Tap left stick | With the pack closed, borrow or return P1’s controls. |
 | Tap View / Back | Co-op settings. Tap Y for Controls. Use LB or RB to change page, arrows to adjust and A or B to save. |
-| Hold View / Back and press Start | Leave co-op immediately. Release both buttons and tap Start to join again. |
+| Hold View / Back and press Start | Leave co-op outside a rescue. Release both buttons and tap Start to join again. |
 
 ## Boss keys and dungeon rewards
 
@@ -245,7 +247,7 @@ P2 can aim at supported objects such as the tower bookcase, the Druid Tree wardr
 2. If separated, P2 can **hold LT + B for 1.5 seconds** to regroup. Release the buttons and start the rescue separately. The countdown keeps running. The helper can tap **D-pad Down** for a quick meal before holding A.
 3. After a successful rescue, the fallen player returns with half their maximum hearts rounded up, at least 30 energy up to their limit and brief protection.
 
-Moving away, dodging or disconnecting interrupts the hold. Reconnect promptly and release A before trying again. The timer continues during active play, even with a controller disconnected. A shared screen can pause the countdown. Leaving co-op ends the attempt. If time runs out or you both fall, Forager handles the defeat. Reload the Classic world and press Start on the second controller. A downed P2 returns beside P1 with one heart.
+Moving away, dodging or disconnecting interrupts the hold. Reconnect promptly and release A before trying again. The timer continues during active play, even with a controller disconnected. A shared screen can pause the countdown. View + Start is disabled during rescue. If time runs out or you both fall, Forager handles the defeat. Reload the Classic world and press Start on the second controller. A downed P2 returns beside P1 with one heart.
 
 ## Trade roles without passing the controllers
 

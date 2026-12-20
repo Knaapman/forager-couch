@@ -10,6 +10,8 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <set>
+#include <vector>
 
 namespace coop::couch_trade {
 namespace {
@@ -30,10 +32,25 @@ struct Target {
     double x=0,y=0;
     Kind kind=Kind::None;
 };
+constexpr int kVault=114,kScanLimit=96,kPerPage=6;
+struct Location {
+    std::string island;
+    double count;
+    bool here;
+};
+struct Search {
+    int item=kEmpty,page=0;
+    std::string label;
+    std::vector<Location> hits;
+    double total=-1;
+    int Pages() const { return (std::max)(1,(int(hits.size())+kPerPage-1)/kPerPage); }
+};
 struct Panel : Target {
     int rows=0,selected=0,axis=0,tick=0;
     double coins=-1;
     std::array<Row,kRows> stock{};
+    int quantity=1;
+    Search search;
 };
 Panel panels[2];
 struct Mark { Target target; int row=0,item=kEmpty; };
@@ -49,7 +66,7 @@ Kind Identify(CInstance* target) {
     if(!Id(arg.real)) return Kind::None;
     const auto name=CallBuiltin("object_get_name",target,1,&arg,&out)?ToString(out):"";
     Free(&out);
-    if(arg.real==114 && name=="objVault") return Kind::Vault;
+    if(arg.real==kVault && name=="objVault") return Kind::Vault;
     return name=="objMarket"?Kind::Market:Kind::None;
 }
 bool Host(CInstance* first,int id) {
@@ -104,25 +121,82 @@ bool ReadRows(CInstance* first,Panel& ui,RValue& slots,int n) {
     }
     return true;
 }
+bool Load(CInstance* first,Panel& ui) {
+    const int n=Id(Read(ui.id,kCapacity));
+    RValue slots{};
+    const bool ok=(n==6 || n==9) && ReadRows(first,ui,slots,n);
+    Free(&slots);
+    if(ok) ui.rows=n;
+    return ok;
+}
+// Search only active vaults. Retain plain display data, never remote
+// instances, menus, or transfer targets. Discard a partial or duplicate scan.
+void Locate(CInstance* first,Panel& ui) {
+    auto& query=ui.search;
+    query.hits.clear();
+    query.total=-1;
+    ui.tick=0;
+    const int n=Id(CallReal(first,"instance_number",{kVault}));
+    if(n<=0 || n>kScanLimit) return;
+    std::vector<Location> hits;
+    std::set<int> seen;
+    double total=0;
+    for(int i=0;i<n;++i) {
+        const int id=Id(CallReal(first,"instance_find",{kVault,double(i)}));
+        if(!id || !seen.insert(id).second) return;
+        auto* vault=FindInstance(id);
+        if(Identify(vault)!=Kind::Vault || Instance(vault)!=id) return;
+        Panel data;
+        data.kind=Kind::Vault;
+        data.id=id;
+        if(!Load(first,data)) return;
+        double stored=0;
+        for(const auto& row:data.stock) if(row.item==query.item) {
+            if(row.count>9007199254740991.-stored) return;
+            stored+=row.count;
+        }
+        if(stored<=0) continue;
+        if(stored>9007199254740991.-total) return;
+        total+=stored;
+        // Same 7-by-7 overworld and tile size as the land map.
+        const double x=GetBuiltinReal(vault,va::YYVar_x),y=GetBuiltinReal(vault,va::YYVar_y);
+        std::string code="?";
+        if(x>=0 && y>=0 && x<7*192 && y<7*192) code={char('a'+int(x)/192),char('1'+int(y)/192)};
+        hits.push_back({code,stored,id==ui.id});
+    }
+    if(!seen.count(ui.id) || CallReal(first,"instance_number",{kVault})!=n) return;
+    std::stable_sort(hits.begin(),hits.end(),[](const auto& a,const auto& b) {
+        return a.here!=b.here?a.here:a.island<b.island;
+    });
+    query.hits=std::move(hits);
+    query.total=total;
+    query.page=(std::min)(query.page,query.Pages()-1);
+}
+int Limit(const Row& r) {
+    return r.item!=kEmpty && r.count>0?int((std::min)(r.count,1000000000.)):1;
+}
+int Affordable(const Row& r,double coins) {
+    if(!Count(coins) || !Count(r.price) || r.price<=0 || r.count<1) return 1;
+    const auto n=static_cast<long long>(coins)/static_cast<long long>(r.price);
+    return int(std::clamp<long long>(n,1,Limit(r)));
+}
 void Refresh(CInstance* first,Panel& ui) {
     const int focused=ui.rows?ui.stock[ui.selected].item:kEmpty;
     ui.tick=0;
     ui.rows=0;
     ui.stock={};
     ui.coins=ui.kind==Kind::Market ? Read(ui.host,kWallet) : -1;
-    const int n=Id(Read(ui.id,kCapacity));
-    RValue slots{};
-    const bool ok=(n==6 || n==9) && ReadRows(first,ui,slots,n);
-    Free(&slots);
     // Never display a stale snapshot after a failed validation.
-    if(!ok) { ui.stock={}; return; }
-    ui.rows=n;
+    if(!Load(first,ui)) { ui.stock={};ui.quantity=1;return; }
+    const int n=ui.rows;
     ui.selected=(std::min)(ui.selected,n-1);
     // Keep the inspected item in focus when another player sorts or moves
     // the stack. A sold-out item leaves the cursor on the same slot.
     if(focused!=kEmpty && ui.stock[ui.selected].item!=focused) {
         for(int i=0;i<n;++i) if(ui.stock[i].item==focused) {ui.selected=i;break;}
     }
+    const auto& choice=ui.stock[ui.selected];
+    ui.quantity=choice.item==focused?(std::min)(ui.quantity,Limit(choice)):1;
     std::map<int,int> bag;
     const bool known=couch_items::Backpack(first,bag);
     for(auto& row:ui.stock) if(row.item!=kEmpty) {
@@ -132,11 +206,27 @@ void Refresh(CInstance* first,Panel& ui) {
     }
 }
 std::string Amount(double n) { return Count(n)?std::to_string(static_cast<long long>(n)):"-"; }
+std::string Estimate(const Row& row,int qty,double coins,bool nl) {
+    if(qty<1 || qty>row.count || !Count(row.price) || row.price<=0 ||
+       static_cast<long long>(row.price)>9007199254740991LL/qty)
+        return nl?"prijs onbekend":"price unavailable";
+    const double price=row.price*qty;
+    std::string line="x"+std::to_string(qty)+"   "+Amount(price)+(nl?" munten":" coins");
+    if(!Count(coins)) return line;
+    line+="   "+Amount(std::abs(coins-price));
+    if(coins<price) return line+(nl?" tekort":" short");
+    return line+(nl?" over":" left");
+}
 } // namespace
 
 bool Supports(CInstance* target) { return Identify(target)!=Kind::None; }
 bool Active(int owner) { return (owner==1 || owner==2) && panels[owner-1].id>0; }
 void Close(int owner) { if(Active(owner)) panels[owner-1]={}; }
+void Reset() {
+    Close(1);
+    Close(2);
+    marks[0]=marks[1]={};
+}
 
 bool Inspect(CInstance* first,CInstance* target,int owner) {
     if((owner!=1 && owner!=2) || !first || !target) return false;
@@ -181,11 +271,26 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     if(!Active(owner)) return false;
     auto& ui=panels[owner-1];
     CInstance* target=FindInstance(ui.id);
-    if(!pad.connected || (pad.pressed&XINPUT_GAMEPAD_B) || !Host(first,ui.host) ||
+    if(!pad.connected || !Host(first,ui.host) ||
        !Same(target,ui) || !Near(owner==1?first:second,ui) || couch_input::SharedMenu()) {
         Close(owner);
         return false;
     }
+    constexpr unsigned b=XINPUT_GAMEPAD_B,x=XINPUT_GAMEPAD_X;
+    if(ui.search.item!=kEmpty) {
+        if((pad.pressed&b) || pad.pressed==x) {
+            ui.search={};
+            Refresh(first,ui);
+            return false;
+        }
+        const int page=int(bool(pad.pressed&XINPUT_GAMEPAD_RIGHT_SHOULDER))-
+                       int(bool(pad.pressed&XINPUT_GAMEPAD_LEFT_SHOULDER));
+        if(++ui.tick>=90 || page || pad.pressed==XINPUT_GAMEPAD_A) Locate(first,ui);
+        const int pages=ui.search.Pages();
+        ui.search.page=(ui.search.page+page+pages)%pages;
+        return false; // no native menu while inspecting remote vaults
+    }
+    if(pad.pressed&b) {Close(owner);return false;}
     // PanelButtons emits this edge only after a fresh, uninterrupted Y hold.
     // The full menu re-reads current funds, stock and capacity itself.
     if(pad.pressed==XINPUT_GAMEPAD_Y && pad.down==XINPUT_GAMEPAD_Y) {
@@ -199,8 +304,25 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     int delta=int(bool(pad.pressed&XINPUT_GAMEPAD_DPAD_DOWN))-int(bool(pad.pressed&XINPUT_GAMEPAD_DPAD_UP));
     if(!delta && axis!=ui.axis) delta=axis;
     ui.axis=axis;
-    if(++ui.tick>=15 || delta || pad.pressed==XINPUT_GAMEPAD_A) Refresh(first,ui);
-    if(delta && ui.rows) ui.selected=(ui.selected+ui.rows+delta)%ui.rows;
+    const int adjust=int(pad.pressed==XINPUT_GAMEPAD_DPAD_RIGHT)-int(pad.pressed==XINPUT_GAMEPAD_DPAD_LEFT);
+    const int prior=ui.rows?ui.stock[ui.selected].item:kEmpty;
+    if(++ui.tick>=15 || delta || adjust || pad.pressed==x || pad.pressed==XINPUT_GAMEPAD_A) Refresh(first,ui);
+    if(!ui.rows) return false;
+    if(delta) {
+        ui.selected=(ui.selected+ui.rows+delta)%ui.rows;
+        ui.quantity=1;
+        return false;
+    }
+    const auto& row=ui.stock[ui.selected];
+    if(row.item==kEmpty || row.item!=prior) return false;
+    if(ui.kind==Kind::Market) {
+        if(adjust) ui.quantity=std::clamp(ui.quantity+adjust,1,Limit(row));
+        if(pad.pressed==x) ui.quantity=ui.quantity>1?1:Affordable(row,ui.coins);
+    } else if(pad.pressed==x) {
+        ui.search.item=row.item;
+        ui.search.label=row.label;
+        Locate(first,ui);
+    }
     return false;
 }
 
@@ -224,6 +346,31 @@ void Draw(CInstance* world,bool bottom,int owner) {
     const auto title=std::string(owner==1?"p1 ":"p2 ")+(market?(nl?"markt":"market"):(nl?"kluis":"vault"));
     text(18,30,title,1.03,accent,182);
     if(market) text(414,30,(nl?"munten ":"coins ")+Amount(ui.coins),.83,gold,205,true);
+    if(ui.search.item!=kEmpty) {
+        const auto& q=ui.search;
+        const int offset=q.page*kPerPage;
+        text(414,30,std::to_string(q.page+1)+"/"+std::to_string(q.Pages()),.75,white,130,true);
+        couch_items::DrawIcon(world,q.item,x+32*s,y+70*s,28*s);
+        text(56,70,q.label,.93,white,354);
+        if(q.total<0) text(18,168,nl?"zoeken mislukt":"scan unavailable",.90,white,392);
+        else {
+            text(18,108,nl?"actieve kluizen":"active vaults",.83,gold,218);
+            text(414,108,Amount(q.total),.83,gold,160,true);
+            for(int i=offset;i<(std::min)(int(q.hits.size()),offset+kPerPage);++i) {
+                const auto& hit=q.hits[i];
+                const auto name=(nl?"eiland ":"island ")+hit.island+
+                    (hit.here?(nl?"   hier":"   here"):"");
+                const double cy=144.+(i-offset)*30.;
+                text(20,cy,name,.78,hit.here?accent:white,222);
+                text(414,cy,Amount(hit.count),.78,white,160,true);
+            }
+            if(q.hits.empty()) text(18,178,nl?"geen voorraad":"none in active vaults",.8,white,390);
+        }
+        text(18,327,nl?"alleen actieve kluizen":"active vaults only",.76,gold,395);
+        text(18,356,nl?"lb rb pagina   a vernieuw":"lb rb pages   a refresh",.72,white,395);
+        text(18,384,nl?"b terug naar kluis":"b back to nearby vault",.74,white,395);
+        return;
+    }
     if(ui.rows) {
         text(20,59,nl?"voorwerp":"item",.67,gold,201);
         text(296,59,nl?"aantal":"qty",.67,gold,68,true);
@@ -244,11 +391,18 @@ void Draw(CInstance* world,bool bottom,int owner) {
         }
         const auto& selected=ui.stock[ui.selected];
         if(selected.item!=kEmpty) {
-            text(18,326,selected.label,.82,accent,245);
-            text(414,326,(nl?"teamtas ":"team pack ")+Amount(selected.pack),.74,white,142,true);
+            text(18,318,selected.label,.76,accent,235);
+            text(414,318,(nl?"teamtas ":"team pack ")+Amount(selected.pack),.72,white,154,true);
+            if(market) text(18,340,Estimate(selected,ui.quantity,ui.coins,nl),.69,gold,395);
         }
     } else text(18,180,nl?"voorraad onbekend":"stock unavailable",.89,white,395);
-    text(18,355,nl?"omhoog/omlaag   a vernieuw   b terug":"up/down   a refresh   b back",.72,white,395);
+    if(!ui.rows || ui.stock[ui.selected].item==kEmpty)
+        text(18,352,nl?"omhoog/omlaag   a vernieuw   b terug":"up/down   a refresh   b back",.72,white,395);
+    else if(market) {
+        const auto hint=std::string(nl?"l/r aantal   x ":"l/r qty   x ")+(ui.quantity>1?"1":"max")+
+                        (nl?"   a vernieuw   b terug":"   a refresh   b back");
+        text(18,362,hint,.68,white,395);
+    } else text(18,352,nl?"x zoek   a vernieuw   b terug":"x locate   a refresh   b back",.72,white,395);
     const auto full=market?(nl?"houd y   handel pauzeert beiden":"hold y   trade menu pauses both"):
                            (nl?"houd y   verplaatsen pauzeert":"hold y   transfers pause both");
     text(18,384,full,.72,gold,395);

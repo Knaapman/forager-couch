@@ -2,6 +2,7 @@
 #include "couch_land.h"
 #include "couch_compass.h"
 #include "couch_home.h"
+#include "couch_vitals.h"
 #include "couch_items.h"
 #include "couch_place.h"
 #include "log.h"
@@ -39,7 +40,7 @@ struct Layout {
     double mainCamera=-1;
     Lens lens[2]{};
     int mode=1;
-    bool split=false, initialized=false;
+    bool split=false, initialized=false,closePlayers=false;
     double cx=0,cy=0,zoom=1,blend=0,menuPan=0;
     double l=0,r=0,t=0,b=0;
     double portWidth=0,portHeight=0;
@@ -47,12 +48,50 @@ struct Layout {
     bool checkCull=true;
 };
 Layout layout;
+// Keep the world sprites untouched. Project a short name above each head
+// only while the pair is hard to distinguish. In forced split, label the
+// player who owns that view. No duplicate names across the divider.
+void ClosePlayers(double w,double h,double s) {
+    if(!layout.closePlayers || P1Down() || home::Data().hp<=0 ||
+       layout.lens[0].placing || layout.lens[1].placing ||
+       couch_items::BagOpen(1) || couch_items::BagOpen(2)) return;
+    const auto& c=home::Config();
+    const int mode=layout.mode;
+    const double pw=mode==2?w*.5:w,ph=mode==3?h*.5:h;
+    struct Point { double x=0,y=0; } pts[2];
+    for(int i=0;i<2;++i){
+        const auto& actor=layout.lens[i];
+        const auto& eye=layout.lens[mode==1?0:i];
+        if(!(eye.appliedWidth>0 && eye.appliedHeight>0)) return;
+        const double left=mode==2?pw*i:0,top=mode==3?ph*i:0;
+        const double px=left+pw*(actor.actorX-eye.left)/eye.appliedWidth;
+        const double py=top+ph*(actor.actorY-eye.top-16)/eye.appliedHeight-16*s;
+        const double floor=top+(mode==3 && i?28:106)*s;
+        if(!std::isfinite(px) || !std::isfinite(py) || py<floor || py>top+ph-40*s) return;
+        pts[i]={std::clamp(px,left+24*s,left+pw-24*s),py};
+    }
+    if(mode==1 && std::abs(pts[0].x-pts[1].x)<48*s && std::abs(pts[0].y-pts[1].y)<32*s){
+        const auto mid=std::clamp(.5*(pts[0].x+pts[1].x),48*s,w-48*s);
+        const int left=pts[0].x<=pts[1].x?0:1;
+        pts[left].x=mid-24*s;
+        pts[1-left].x=mid+24*s;
+        pts[0].y=pts[1].y=(std::min)(pts[0].y,pts[1].y);
+    }
+    for(int i=0;i<2;++i) {
+        const double x=std::round(pts[i].x),y=std::round(pts[i].y);
+        const int tint=home::Color(i?c.color2:c.color1);
+        home::vitals::Badge(x,y,i?"p2":"p1",s,tint);
+        gui::Fill({x-4*s,y+11*s,x+4*s,y+14*s},tint);
+        gui::Fill({x-2*s,y+14*s,x+2*s,y+16*s},tint);
+    }
+}
 void Markers(double w,double h) {
     const auto& c=home::Config();
     if(!c.hud || !layout.active || !layout.initialized || layout.room!=kRoomGame || !Active() ||
        home::SettingsOpen() || couch_input::SharedMenu() || w<120 || h<120) return;
     const int mode=layout.mode;
     const double s=(std::min)({w/1120.,h/650.,1.45});
+    ClosePlayers(w,h,s);
     const int marks[]={couch_land::Marker(1),couch_land::Marker(2)};
     for(int i=0;i<(mode==1?1:2);++i) {
         auto& eye=layout.lens[i];
@@ -321,6 +360,9 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
                 (std::min)(y[0],y[1])-32,(std::max)(y[0],y[1])+32};
     const int requested=indoor?0:home::Config().view;
     const double dx=std::abs(x[0]-x[1]),dy=std::abs(y[0]-y[1]);
+    // Hysteresis prevents flicker while crossing the edge of a sprite.
+    const double threshold=layout.closePlayers?30.:24.;
+    layout.closePlayers=dx<=threshold && dy<=threshold;
     const double scale=(std::max)((dx+98)/baseW,(dy+132)/baseH);
     // Hysteresis avoids repeatedly splitting at the edge of a shared view.
     const double distance=(std::max)(dx/(std::min)(baseW*.6,146.),dy/(std::min)(baseH*.51,108.));

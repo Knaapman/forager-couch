@@ -74,7 +74,7 @@ struct Local {
     float x = 0, y = 0, aimX = 1, aimY = 0;
     float facing = 1, stride = 0;
     int exhaust = 0, recoil = 0;
-    int cooldown = 0, invulnerable = 0;
+    int cooldown = 0, invulnerable = 0, iced = 0;
     double previousHp=-1;
     unsigned frames = 0;
     Dodge dodge;
@@ -273,6 +273,7 @@ void Pose(CInstance* p1, float py) {
     const float bounce = std::sin(g.stride) * 0.07f;
     s.swing = {actor::ToolSwing(g.facing,recoil), 1 + bounce + 0.15f*recoil, 1 - bounce - 0.12f*recoil, g.facing, 0};
     s.blend = g.invulnerable > 0 && g.invulnerable % 10 < 5 ? gui::Rgb(255,130,130) : home::Color(home::Config().color2);
+    if(g.iced>0) s.blend=gui::Rgb(105,208,255);
     if(g.dodge.frames>0) {
         s.swing.squashX=1.18f;
         s.swing.squashY=.68f;
@@ -417,6 +418,7 @@ void RestorePartner(bool respawn=false) {
     p.hp=respawn?1.f:float(HalfHearts(p.hpMax));
     p.energy=float(ReviveEnergy(p.energy,p.energyMax));
     g.invulnerable=kReviveProtection;
+    g.iced=0;
     g.exhaust=0;
     puppet::SetEnemiesSeeAll(true);
     home::Dirty();
@@ -503,7 +505,7 @@ static void NativeDeath(CInstance* first) {
     g.rescue.failed=true;
     g.recall=0;
     home::ResetPanel();
-    couch_items::Reset();
+    couch_items::Reset(true);
     StopViews(first);
 }
 
@@ -584,8 +586,9 @@ void BeforeP1Step(CInstance* p1) {
         Log("couch: P%d down host=%d window=%ds",r.down,id,r.window/kSecond);
     } else {
         const bool both=P1Down()?second:first;
-        const bool failed=r.abort || both || (!arriving && !puppet::Instance(kPeer)) ||
-                          !home::Config().enabled;
+        // A missing actor may be rebuilt after a reconnect or room load.
+        // Only a failed recreation, both players falling, or expiry ends it.
+        const bool failed=r.abort || both || !home::Config().enabled;
         // Always resample, including menus, transitions and unplugged
         // pads. Only active gameplay spends the countdown; unplugging a
         // pad cancels the hold but cannot stop time in a running world.
@@ -646,18 +649,38 @@ void Draw(CInstance* p2) {
     }
     couch_items::Draw(p2);
 }
-void Reset() {
+// A departed seat can return to this save with its pinned recipes. The
+// world ID outlives that seat so a title or slot change still clears them.
+static void CloseSeat(bool keepGoals) {
     rescueInput=false;
     balance::End();
     couch_input::Reward(0);
     couch_xp::Reset();
     returning={};
-    if (!g.joined) return;
-    puppet::SetEnemiesSeeAll(false);
-    actor::Reset();
-    couch_items::Reset();
-    g = {};
-    Log("couch: P2 left");
+    if(!g.joined && g.world<0) return;
+    const int world=keepGoals?g.world:-1;
+    if(g.joined) {
+        puppet::SetEnemiesSeeAll(false);
+        actor::Reset();
+        Log("couch: P2 left");
+    }
+    couch_items::Reset(world>=0);
+    g={};
+    g.world=world;
+}
+void Reset() { CloseSeat(false); }
+
+// Native IceBolt sets other.freeze after DmgPlayer confirms a hit. P2's
+// player Step and End Step are suppressed, so keep a bounded local timer.
+// It never writes a player field or survives a room change, death or leave.
+void IceHit(int steps) {
+    if(!g.joined || g.rescue.failed || g.invulnerable==kReviveProtection ||
+       home::Data().hp<=0 || steps<=0 || steps>480) return;
+    if(!g.iced) home::Notify("p2 frozen",2);
+    g.iced=(std::max)(g.iced,steps);
+    g.dodge.frames=0;
+    g.stride=0;
+    InterruptAssist();
 }
 
 void Hurt(int argc, yyc::RValue** args) {
@@ -677,6 +700,7 @@ void Hurt(int argc, yyc::RValue** args) {
         if(couch_items::BagOpen(2)) home::Alert(2);
         couch_input::Vibrate(2,.6f,120);
         g.invulnerable = diff==0 ? 90 : diff==2 ? 45 : 60;
+        if(!p.hp) g.iced=0;
         if(!p.hp && first && !puppet::IsActing() && !yyc::IsDeactivated(first) &&
            int(GetBuiltinReal(first,yyc::va::YYVar_room))==g.room && couch_items::TryFairy(first)) {
             g.invulnerable=120;
@@ -739,38 +763,46 @@ void Tick(CInstance* p1) {
         couch_input::Vibrate(2,.4f,140);
     }
     const bool start = (pad.pressed & XINPUT_GAMEPAD_START) != 0;
-    if (g.joined && world>=0 && g.world>=0 && world!=g.world) {
-        StopViews(p1);
-        puppet::Destroy(p1,kPeer);
-        Reset();
-        return;
+    const bool leave=start && (pad.down&XINPUT_GAMEPAD_BACK);
+    const bool soloRoom=room==9;
+    if((IsPartyRoom(room) && (world<0 || (g.world>=0 && world!=g.world))) ||
+       (!IsPartyRoom(room) && !soloRoom && g.world>=0)) {
+        const bool active=g.joined;
+        if(active) {
+            StopViews(p1);
+            puppet::Destroy(p1,kPeer);
+        }
+        if(active || g.world>=0) Reset();
+        if(active || world<0) return;
     }
     // A fatal hit can occur after Begin Step and before this input sample.
     // Keep the seat until the next Begin Step starts the real rescue. An
     // unplug on that exact frame must not turn a fall into a fresh join.
     if(g.joined && !arriving && !Reviving() && !g.rescue.failed && !g.returnAfterDeath &&
-       home::Config().enabled && IsPartyRoom(room) && home::Data().hp<=0 &&
-       (!pad.connected || g.slot!=pad.slot)) return;
+       home::Config().enabled && IsPartyRoom(room) && (!pad.connected || g.slot!=pad.slot || leave) &&
+       (home::Data().hp<=0 || PlayerStat(player,yyc::slot::hp,1)<1)) return;
     // Never let a held button, unplug or slot change complete an assist.
     // Time keeps running while the players reconnect either controller.
     if(Reviving() && home::Config().enabled && IsPartyRoom(room)) {
         auto& r=g.rescue;
         const bool missing=!pad.connected || !couch_input::Primary().connected;
-        if(start && (pad.down&XINPUT_GAMEPAD_BACK)) {r.abort=true;return;}
+        // View + Start cannot abandon the other actor to native defeat.
+        // Ignore the leave edge without restarting a timer or P1 hold.
+        if(leave) home::Notify("revive before leaving",2);
         if(missing || r.missing || g.slot!=pad.slot) {
             if(missing!=r.missing) Log("couch: rescue pads connected=%d",int(!missing));
             r.missing=missing;
             InterruptAssist();
-            if(missing) return;
-            g.slot=pad.slot;
+            // Process a same-world arrival once even with a missing pad,
+            // or every subsequent Begin Step would see an endless fade.
+            if(missing && !arriving) return;
+            if(!missing) g.slot=pad.slot;
         }
     }
-    if (g.joined && (!home::Config().enabled || !pad.connected || g.slot != pad.slot ||
-                     (start && (pad.down & XINPUT_GAMEPAD_BACK)))) {
-        if (Reviving()) { g.rescue.abort=true; return; }
+    if (g.joined && !Reviving() && (!home::Config().enabled || !pad.connected || g.slot != pad.slot || leave)) {
         StopViews(p1);
         puppet::Destroy(p1, kPeer);
-        Reset();
+        CloseSeat(true);
         // Consume a pending Back press so releasing the leave chord does
         // not immediately open the settings on top of solo play.
         if (!pad.connected || (start && (pad.down & XINPUT_GAMEPAD_BACK))) home::Handle(p1,pad);
@@ -778,7 +810,6 @@ void Tick(CInstance* p1) {
         return;
     }
     const bool overworld=room==yyc::kRoomGame;
-    const bool soloRoom=room==9;
     if(returning.pad>=0 && (!pad.connected || pad.slot!=returning.pad ||
        !home::Config().enabled || (start && (pad.down & XINPUT_GAMEPAD_BACK)) ||
        (!soloRoom && room!=returning.room))) returning={};
@@ -787,7 +818,7 @@ void Tick(CInstance* p1) {
             const ReturnSeat seat{g.world,pad.slot,12,g.room};
             StopViews(p1);
             puppet::Destroy(p1, kPeer);
-            Reset();
+            CloseSeat(soloRoom);
             if(soloRoom && seat.slot>=0) returning=seat;
         }
         if (home::SettingsOpen()) home::ResetPanel();
@@ -796,7 +827,7 @@ void Tick(CInstance* p1) {
     if(arriving){
         StopViews(p1);
         puppet::Destroy(p1,kPeer);
-        couch_items::Reset();
+        couch_items::Reset(true);
         home::ResetPanel();
         actor::Reset();
         // A held confirm, attack or dodge from before the fade must not
@@ -804,7 +835,7 @@ void Tick(CInstance* p1) {
         couch_input::GuardGuestExit();
         pad.down=pad.pressed=pad.released=0;
         pad.x=pad.y=pad.rx=pad.ry=0;
-        g.recoil=0;
+        g.recoil=g.iced=0;
         g.stride=0;
         Log("couch: party changed room %d -> %d, host %d -> %d",g.room,room,g.player,player);
     }
@@ -826,6 +857,8 @@ void Tick(CInstance* p1) {
     couch_input::Reward(0);
     if (g.rescue.failed) return;
     if (Reviving() && native) {SetViews(nullptr,nullptr,false);return;}
+    const bool frozen=g.joined && g.iced>0 && !native && home::Data().hp>0;
+    if(frozen) --g.iced;
     if (!Reviving() && home::Handle(p1,pad)) {
         g.dodge.frames=g.recall=0;
         auto* partner=g.joined && !arriving ? puppet::Instance(kPeer) : nullptr;
@@ -896,12 +929,13 @@ void Tick(CInstance* p1) {
         if (!p2) {
             StopViews(p1);
             if(Reviving()) g.rescue.abort=true;
-            else Reset();
+            else CloseSeat(true);
             return;
         }
         puppet::SetEnemiesSeeAll(p.hp>0);
         Log("couch: P2 regroup %.1f,%.1f", g.x, g.y);
     }
+    if(Reviving() && g.rescue.missing) return;
     if(g.returnAfterDeath && !couch_items::NativeUI(p1)) {
         // Never start a second wipe cycle from the same party defeat.
         // Restore a downed partner only after a verified native respawn.
@@ -925,7 +959,12 @@ void Tick(CInstance* p1) {
         couch_items::HostStep(p1);
         if(!pair.Valid()) return;
         if(p.hp>0) {
-            consumed=couch_items::Tick(p1,p2,pad);
+            auto input=pad;
+            if(frozen && !couch_items::BagOpen(2)) {
+                input.down=input.pressed=input.released=0;
+                input.x=input.y=input.rx=input.ry=0;
+            }
+            consumed=couch_items::Tick(p1,p2,input);
             if(!pair.Valid()) return;
         }
     }
@@ -982,6 +1021,14 @@ void Tick(CInstance* p1) {
         }
         p.x=g.x;
         p.y=g.y;
+        Pose(p1,py);
+        return;
+    }
+    if(frozen) {
+        if(g.dodge.cooldown>0) --g.dodge.cooldown;
+        actor::Aim(nullptr,0,0,0,0,false);
+        InterruptAssist();
+        Survive(p1,couch_input::Pad{});
         Pose(p1,py);
         return;
     }

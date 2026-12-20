@@ -2,6 +2,7 @@
 // only. The companion record holds counts attributed to P2, never additional items.
 #include "couch_items.h"
 #include "couch_buffs.h"
+#include "couch_hold.h"
 #include "couch.h"
 #include "couch_loadout.h"
 #include "couch_place.h"
@@ -35,6 +36,7 @@ struct TransferHold {
 struct Detail {
     int item=-1,total=0,second=0,flash=0;
     int summon=0;
+    ConfirmHold summonClock;
     unsigned summonEpoch=0;
     bool food=false,split=false;
     MealEffect effect;
@@ -597,8 +599,8 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         }
         d.flash=0;
         if(start) d.summon=0;
-        if(++d.summon==12)
-            home::Notify(owner==1?"p1  summoning boss":"p2  summoning boss",3-owner);
+        d.summon=d.summonClock.Step(d.summon,kSummonSteps);
+        home::Decision(owner,"summoning boss",d.summon,kSummonSteps);
         if(d.summon>=kSummonSteps) {
             d.summon=0;
             Summon(first,owner,item,total,second,split);

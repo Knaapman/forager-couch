@@ -26,14 +26,14 @@ constexpr uint32_t kCollect = 0x00FF5580; // parResource Other_10
 int hostId = kNoOne;
 unsigned frames = 0;
 unsigned hint = 0;
-unsigned guestPackTime=0, guestPackEpoch=0;
+PackTap guestTap;
 int focusId = kNoOne;
 unsigned focusFrame=0;
 int focusRoom=-1,focusObject=-1;
 double focusX=0,focusY=0,focusReach=0;
 std::string focusText;
 int interactionDelay = 0;
-enum class Interaction { Station, Talk, Treasure, Puzzle, Bell, Bookcase, Wardrobe, Museum, Door, BossKey, Frozen };
+enum class Interaction { Station, Animal, Talk, Treasure, Puzzle, Bell, Bookcase, Wardrobe, Museum, Door, BossKey, Frozen };
 Interaction focusKind=Interaction::Station;
 struct Offer {
     int id=-1,object=-1,item=-1,amount=0,room=-1,bundle=-1;
@@ -403,6 +403,42 @@ KeyState BossKeyState(CInstance* target) {
     if(freeze>0 && std::isfinite(freeze)) return KeyState::Frozen;
     return freeze==0 && ReadFlag(target,0x8CA)?KeyState::Ready:KeyState::Unavailable;
 }
+// Only native critter User 1 actions that take no item or currency.
+// Cow milking and animal feed use different, item-specific scripts.
+constexpr int kChicken=71,kSheep=72,kDeer=73,kPet=79;
+// Broad phase only. Native parEntity Step_2 measures the actual gap
+// between collision masks. Selection size one permits up to 16 pixels.
+constexpr double kAnimalReach=48.;
+constexpr uint32_t kAnimalAlpha=0x01AD8790;
+bool InAnimalRange(CInstance* actor,CInstance* target) {
+    if(!(GetBuiltinReal(target,kAnimalAlpha)>0)) return false;
+    RValue who=Real(Id(actor)),gap{};
+    const bool within=CallBuiltin("distance_to_object",target,1,&who,&gap) &&
+                      IsNumber(gap) && ToReal(gap)>=0 && ToReal(gap)<=16;
+    Free(&gap);
+    return within;
+}
+bool Animal(int kind) {
+    return kind==kChicken || kind==kSheep || kind==kDeer || kind==kPet;
+}
+bool AnimalReady(CInstance* target,int kind) {
+    if(!Animal(kind) || !ReadFlag(target,0x8CA)) return false;
+    if(kind==kPet) return true;
+    const auto delay=NumericField(target,0x6DF);
+    return std::isfinite(delay) && delay<=0 && !ReadFlag(target,0x856);
+}
+// Animals move while the focus cache is live. Check the current location
+// at draw and again at activation, including newly built obstructions.
+bool AnimalInReach(CInstance* actor,CInstance* target,int kind) {
+    if(!actor || !target || IsDeactivated(target) ||
+       GetBuiltinReal(actor,va::YYVar_room)!=kRoomGame ||
+       GetBuiltinReal(target,va::YYVar_object_index)!=kind || !AnimalReady(target,kind)) return false;
+    const double x=GetBuiltinReal(actor,va::YYVar_x),y=GetBuiltinReal(actor,va::YYVar_y);
+    const double tx=GetBuiltinReal(target,va::YYVar_x),ty=GetBuiltinReal(target,va::YYVar_y);
+    if(!(std::hypot(tx-x,ty-y)<=kAnimalReach) || !InAnimalRange(actor,target)) return false;
+    const double solid=CallReal(actor,"collision_line",{x,y-2,tx,ty,271,1,1});
+    return std::isfinite(solid) && (solid<=0 || solid==Id(target));
+}
 // P2 needs to be in reach and have a clear line. Aiming wins in crowded areas.
 CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
     const int room=int(GetBuiltinReal(actor,va::YYVar_room));
@@ -418,7 +454,8 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
     std::string label;
     for(int parent : {obj::parStructure,47,150,151,152,164,180,181,182,190,191,193,200,205,207,
                       kBookcase,kWardrobe,kBundle,165,171,185,192,197,198,203,kExit,kBossKey,kIceChest,
-                      kTower,kGalaxyExit}) {
+                      kTower,kGalaxyExit,kChicken,kSheep,kDeer,kPet}) {
+        if(Animal(parent) && !outside) continue;
         if(parent==kBossKey && (room<14 || room>17 || interactionDelay)) continue;
         if(parent==kIceChest && room!=16) continue;
         const bool station=parent==obj::parStructure;
@@ -430,9 +467,26 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         else if(inside) {
             if(!InteriorTarget(room,parent)) continue;
         } else if(furnishing || (!outside && (station || parent==47))) continue;
-        const double reach=door?(outside?46.:28.):parent==kBundle?kDisplayReach+kDisplayWave:station?38.:26.;
+        const double reach=Animal(parent)?kAnimalReach:door?(outside?46.:28.):parent==kBundle?kDisplayReach+kDisplayWave:station?38.:26.;
         auto* candidate=Nearby(actor,parent,reach,20*ax,20*ay);
-        if(!candidate && mag>.25) candidate=Nearby(actor,parent,reach);
+        if(Animal(parent)) {
+            // A resting animal can be closest to the stick. Probe the
+            // player's position and near neighbours before giving up.
+            if(candidate && !AnimalInReach(actor,candidate,parent)) {
+                auto* nearest=candidate;
+                candidate=nullptr;
+                for(int offset:{0,-1,1}) {
+                    auto* other=Nearby(actor,parent,reach,offset*12.,0);
+                    if(other && other!=nearest && AnimalInReach(actor,other,parent)) {
+                        candidate=other;
+                        break;
+                    }
+                }
+            } else if(!candidate && mag>.25) {
+                candidate=Nearby(actor,parent,reach);
+                if(candidate && !AnimalInReach(actor,candidate,parent)) continue;
+            }
+        } else if(!candidate && mag>.25) candidate=Nearby(actor,parent,reach);
         if(!candidate) continue;
         const int id=Id(candidate);
         const int object=int(GetBuiltinReal(candidate,va::YYVar_object_index));
@@ -467,6 +521,10 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         if(door) {
             title=door;
             type=Interaction::Door;
+        } else if(Animal(parent)) {
+            if(object!=parent) continue;
+            type=Interaction::Animal;
+            title=object==kChicken?"chicken":object==kSheep?"sheep":object==kDeer?"magic deer":"pet";
         } else if(parent==kBossKey) {
             if(object!=kBossKey) continue;
             const auto state=BossKeyState(candidate);
@@ -622,6 +680,7 @@ bool ContinueTrip(CInstance* first,CInstance* second,const couch_input::Pad& gue
         return false;
     }
     trip.held=trip.clock.Step(trip.held);
+    if(!trip.held) {trip={};return false;}
     if(trip.held<60) return false;
     Log("couch: P%d confirmed party travel at %d",owner,now.id);
     trip={};pendingUse={};interrupted={};
@@ -726,7 +785,7 @@ bool Ready(CInstance* target) {
     return ready;
 }
 
-void DungeonAction(CInstance* target,CInstance* second) {
+void GuestAction(CInstance* target,CInstance* second) {
     puppet::BeginActing(couch::kPeer);
     __try { PerformEvent(target,second,kEvOther,kEvUser0+1); }
     __finally { puppet::EndActing(); }
@@ -1003,18 +1062,12 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     // press and LT+B still belong to sprint/regroup on the guest pad.
     bool openFromTap=false;
     const bool walking=std::hypot(pad.x,pad.y)>.25;
-    if(native || !hostReady || BagOpen() || home::SettingsOpen() || trip.owner ||
-       couch_input::SharedMenu() || walking || (pad.down&~XINPUT_GAMEPAD_B))
-        guestPackTime=0;
-    else if(pad.pressed==XINPUT_GAMEPAD_B) {
-        guestPackTime=1;
-        guestPackEpoch=couch_input::FocusEpoch();
-    } else if(guestPackTime) {
-        if(pad.released&XINPUT_GAMEPAD_B) {
-            openFromTap=guestPackTime<18 && guestPackEpoch==couch_input::FocusEpoch() && !pad.down;
-            guestPackTime=0;
-        } else if(!pad.down || ++guestPackTime>=18) guestPackTime=0;
-    }
+    constexpr unsigned b=XINPUT_GAMEPAD_B;
+    if(native || !pad.connected || !hostReady || BagOpen() || home::SettingsOpen() || trip.owner ||
+       couch_input::SharedMenu() || walking || ((pad.pressed|pad.down)&~b))
+        guestTap={};
+    else openFromTap=guestTap.Step(pad.pressed==b,pad.down==b,(pad.released&b)!=0,
+                                   pad.slot,couch_input::FocusEpoch());
     if(trip.owner && ContinueTrip(first,second,pad)) return true;
     couch_craft::Observe(first,second,native);
     const bool guestOwns=couch_input::SharedMenu();
@@ -1107,6 +1160,22 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
             return true;
         }
         if (CInstance* structure = Focus(second,pad)) {
+            if(focusKind==Interaction::Animal) {
+                // P1 has already stepped. Never double-toggle the shared pet.
+                // Product events update petDelay before usable is refreshed.
+                if(pad.pressed!=XINPUT_GAMEPAD_A || pad.down!=XINPUT_GAMEPAD_A ||
+                   (focusObject==kPet && (couch_input::Primary().pressed & XINPUT_GAMEPAD_A)) ||
+                   FindInstance(focusId)!=structure || puppet::Instance(couch::kPeer)!=second ||
+                   !AnimalInReach(second,structure,focusObject)) return true;
+                const int id=focusId,kind=focusObject;
+                const double x=GetBuiltinReal(structure,va::YYVar_x),y=GetBuiltinReal(structure,va::YYVar_y);
+                focusId=kNoOne;focusText.clear();pendingUse={};interactionDelay=12;
+                GuestAction(structure,second);
+                if(kind!=kPet && FindInstance(id)==structure && !IsDeactivated(structure) &&
+                   NumericField(structure,0x6DF)>0) Harvest(x,y);
+                Log("couch: P2 animal action object=%d id=%d",kind,id);
+                return true;
+            }
             if(focusKind==Interaction::Frozen) {
                 home::Notify(focusText,2);
                 return true;
@@ -1157,7 +1226,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
                 if(FindInstance(hostId)!=first) return true;
                 if(!before.empty()) ReconcileSpend(first,before);
             }
-            else DungeonAction(structure,second);
+            else GuestAction(structure,second);
             if(FindInstance(hostId)!=first) return true;
             if (Menu(first)) HandOff(true, true);
             else if(confirmation) dialogueWait=8;
@@ -1193,7 +1262,9 @@ bool NativeCue(CInstance* target) {
 void DrawAction(CInstance* p,CInstance* target) {
     const double x=GetBuiltinReal(target,va::YYVar_x),y=GetBuiltinReal(target,va::YYVar_y);
     const double top=GetBuiltinReal(target,va::YYVar_bbox_top);
-    const double cy=std::round(y-std::clamp(y-top+7.,15.,36.));
+    const double offset=focusKind==Interaction::Animal?NumericField(target,0x8CF):-1.;
+    const double lift=offset>=0 && offset<=64?offset+16.:std::clamp(y-top+7.,15.,36.);
+    const double cy=std::round(y-lift);
     if(!std::isfinite(x) || !std::isfinite(cy) || NativeCue(target)) return;
     // Use the installed controller glyph for action 18. No embedded assets.
     RValue action=Real(18),index{},sheet{};
@@ -1209,7 +1280,9 @@ void DrawAction(CInstance* p,CInstance* target) {
         const double w=CallReal(p,"sprite_get_width",{sprite});
         const double h=CallReal(p,"sprite_get_height",{sprite});
         if(w>=1 && h>=1 && w<=512 && h<=512) {
-            const double scale=14./(std::max)(w,h);
+            // parEntity draws a fully raised 100px controller glyph at 1/6.
+            const double scale=focusKind==Interaction::Animal && w==100 && h==100
+                               ?1./6.:14./(std::max)(w,h);
             gui::SpritePart(int(sprite),int(frame),0,0,w,h,std::round(x-w*scale*.5),
                             std::round(cy-h*scale*.5),scale,scale);
             return;
@@ -1228,8 +1301,12 @@ void Draw(CInstance* p) {
         auto* target=focusId>0?FindInstance(focusId):nullptr;
         if(!target || IsDeactivated(target) || frames-focusFrame>5 ||
            GetBuiltinReal(p,va::YYVar_room)!=focusRoom ||
-           GetBuiltinReal(target,va::YYVar_object_index)!=focusObject ||
-           GetBuiltinReal(target,va::YYVar_x)!=focusX ||
+           GetBuiltinReal(target,va::YYVar_object_index)!=focusObject) return;
+        if(focusKind==Interaction::Animal) {
+            if(AnimalInReach(p,target,focusObject)) DrawAction(p,target);
+            return;
+        }
+        if(GetBuiltinReal(target,va::YYVar_x)!=focusX ||
            std::abs(GetBuiltinReal(target,va::YYVar_y)-focusY)>4 ||
            std::hypot(GetBuiltinReal(p,va::YYVar_x)-focusX,
                       GetBuiltinReal(p,va::YYVar_y)-focusY)>focusReach ||
@@ -1242,12 +1319,18 @@ void Draw(CInstance* p) {
     gui::Text(x,y,hintText,.29,gui::kWhite,gui::kAlignCenter);
 }
 
-void Reset() {
+void Reset(bool keepGoals) {
     interrupted={};
     SideStep(nullptr,{},0);
     ClosePersonal();
-    couch_craft::Reset();
-    couch_build::ClearTracking();
+    if(keepGoals) {
+        couch_craft::SuspendTracking();
+        couch_build::SuspendTracking();
+    } else {
+        couch_craft::Reset();
+        couch_build::ClearTracking();
+    }
+    couch_trade::Reset();
     CloseBag();
     focusText.clear();
     pendingUse={};
@@ -1259,7 +1342,7 @@ void Reset() {
     couch_input::SetSharedMenu(false);
     hostId = kNoOne;
     automatic = false;
-    guestPackTime=0;
+    guestTap={};
     frames = hint = buildDelay = tabsOwner = tabsLeft = focusDelay = 0;
     landRequest=false;
     couch_land::Reset();

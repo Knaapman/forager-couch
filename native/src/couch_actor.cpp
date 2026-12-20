@@ -215,8 +215,11 @@ struct Preview {
     double cx=0, cy=0;
     ULONGLONG updated=0;
     bool danger=false,explicitAim=false;
+    int parent=0;
+    CInstance* resource=nullptr; // identity only. Never dereference this cached address.
 };
 Preview preview;
+bool objectLayer=false,herbLayer=false;
 int host=0;
 
 // Both prediction and the attack use this selection. The attack always
@@ -232,6 +235,7 @@ struct SwingTarget {
     int id=0,object=0;
     double score=0, x=0, y=0;
     bool puzzle=false;
+    int parent=0;
 };
 struct SwingHits {
     std::array<SwingTarget,4> list{};
@@ -294,7 +298,7 @@ SwingHits MeleeTargets(CInstance* p2, float x, float y, float ax, float ay) {
             if(distance>5 && dx*ax+dy*ay<.5*distance) return;
         } else if(score>=23) return;
         if(!Clear(p2,x,y-2,x+dx,y+dy-2,id)) return;
-        hits.Add({id,int(object),score+(cut && (parent==kHerb || parent==kObject)?40:0),ox,oy},sword?4:1);
+        hits.Add({id,int(object),score+(cut && (parent==kHerb || parent==kObject)?40:0),ox,oy,false,parent},sword?4:1);
     };
     for (const int parent : {obj::parEnemy, kHerb, kObject}) {
         if (sword && !cut && parent!=obj::parEnemy) continue;
@@ -451,40 +455,16 @@ bool ShowAim() {
            !home::SettingsOpen() && !couch_items::BagOpen() && !couch_input::SharedMenu();
 }
 
-// Match the native controller's open, outlined corners in room pixels.
-// Both camera passes use the same world location without a HUD transform.
-void PickMarker(double x,double y,int color) {
-    static const char* rect=BuiltinAddress("draw_rectangle_color")?"draw_rectangle_color":
-                            BuiltinAddress("draw_rectangle_colour")?"draw_rectangle_colour":nullptr;
-    auto block=[&](double l,double t,double r,double b,double shade) {
-        if(rect) gui::Call(rect,{l,t,r,b,shade,shade,shade,shade,0});
-        else gui::Fill({l,t,r,b},int(shade));
-    };
-    for(int outline:{1,0}) {
-        const int tint=outline?0:color;
-        for(double sx:{-1.,1.}) for(double sy:{-1.,1.}) {
-            const double u=x+sx*7., v=y+sy*7.;
-            const double hx=u-2.*sx, vy=v-3.*sy;
-            block(hx-3.-outline,v-1.-outline,hx+3.+outline,v+1.+outline,tint);
-            block(u-1.-outline,vy-2.-outline,u+1.+outline,vy+2.+outline,tint);
-        }
-    }
-}
-
+// Keep ranged sights and projectiles in Draw End. A controller pick
+// cursor belongs on the ground, behind the player's sprite.
 void DrawAim() {
+    if(current.kind==Pick) return;
     if (!preview.updated || GetTickCount64()-preview.updated>300 || preview.tool!=current.id || !ShowAim()) return;
     if(preview.target>0) {
         auto* target=FindInstance(preview.target);
         if(!target || IsDeactivated(target) || (current.kind==Pick && Health(preview.target)<=0)) return;
     }
     const double x=std::round(preview.cx), y=std::round(preview.cy);
-    if(current.kind==Pick) {
-        if(preview.target || preview.danger) {
-            PickMarker(x,y,preview.danger?gui::Rgb(255,131,129):home::Color(home::Config().color2));
-            return;
-        }
-        if(!preview.explicitAim) return;
-    }
     const int navy=gui::Rgb(15,26,44);
     const int color=preview.danger ? gui::Rgb(255,131,129) : preview.target>0 ? gui::Rgb(255,230,117) : home::Color(home::Config().color2);
     // Open centre keeps the sprite visible. Draw with explicit colours
@@ -633,7 +613,16 @@ void EnemyContact(CInstance* attacker,CInstance* partner,int argc,RValue** args)
     // Skeleton arrow/boomerang, Dark Beet projectile and toxic projectile
     // are hostile-only. Ice bolts are shared with players and need an
     // identified enemy source. None of these projectiles has enemy HP.
-    if(kind==308) {
+    if(kind==38) {
+        // objElectricSpikes.Collision passes its own dmg directly. A
+        // live trap can have no enemy HP. Reject stale or unrelated calls.
+        if(argc!=1 || !args || !args[0] || !IsNumber(*args[0])) return;
+        RValue value{};
+        const bool valid=GetVar(id,kDamage,&value) && IsNumber(value) &&
+            ToReal(value)==ToReal(*args[0]) && ToReal(value)>0 && std::isfinite(ToReal(value));
+        Free(&value);
+        if(!valid) return;
+    } else if(kind==308) {
         RValue owner{};
         const double value=GetVar(id,slot::owner,&owner) && IsNumber(owner)?ToReal(owner):0;
         Free(&owner);
@@ -653,6 +642,13 @@ void EnemyContact(CInstance* attacker,CInstance* partner,int argc,RValue** args)
        overlaps(va::YYVar_bbox_top,va::YYVar_bbox_bottom)) {
         const auto before=home::Data().hp;
         couch::Hurt(argc,args);
+        if(kind==308 && argc==1 && args && args[0] && IsNumber(*args[0]) &&
+           home::Data().hp>0 && home::Data().hp<before && puppet::Instance(couch::kPeer)==partner) {
+            // objIceBolt.Collision at 0106A405 applies two room-seconds
+            // only after DmgPlayer returns 1. Never freeze on a blocked hit.
+            const double speed=GetBuiltinReal(partner,kRoomSpeed);
+            if(speed>=1 && speed<=240 && speed==std::floor(speed)) couch::IceHit(int(speed)*2);
+        }
         if(before!=home::Data().hp)
             Log("couch: P2 contact object=%d hp=%.1f -> %.1f",kind,before,home::Data().hp);
     }
@@ -706,7 +702,10 @@ void Aim(CInstance* p2,float x,float y,float ax,float ay,bool enabled,bool expli
     } else {
         preview.danger=false;
         if (refresh) {
-            preview.target=MeleeTargets(p2,x,y,ax,ay).list[0].id;
+            const auto best=MeleeTargets(p2,x,y,ax,ay).list[0];
+            preview.target=best.id;
+            preview.parent=best.parent;
+            preview.resource=(best.parent==kHerb || best.parent==kObject)?FindInstance(best.id):nullptr;
             preview.delay=4;
             preview.x=x; preview.y=y;
             preview.ax=ax; preview.ay=ay;
@@ -741,6 +740,50 @@ void Aim(CInstance* p2,float x,float y,float ax,float ay,bool enabled,bool expli
     preview.updated=now;
     preview.tool=current.id;
     preview.explicitAim=explicitAim;
+}
+
+void EnableGroundLayer(bool herb,bool enabled) {
+    (herb?herbLayer:objectLayer)=enabled;
+}
+static bool PickVisible() {
+    return current.kind==Pick && preview.updated && preview.tool==current.id &&
+           GetTickCount64()-preview.updated<=300 && couch::Active() && !couch::NativeDeathActive() && ShowAim();
+}
+static double CursorFrame(CInstance* p2) {
+    const double n=GetBuiltinReal(p2,va::YYVar_image_index);
+    return n>=0 && n<10?std::floor(n):0;
+}
+static double MarkerField(int id,int key) {
+    RValue v{};
+    const auto value=GetVar(id,key,&v) && IsNumber(v)?ToReal(v):0.;
+    Free(&v);
+    return std::isfinite(value)?value:0.;
+}
+void DrawResourceAim(CInstance* target,bool herb) {
+    // All scenery passes through here. Only query fields on the live, selected instance.
+    if(!target || target!=preview.resource || preview.target<=0 ||
+       preview.parent!=(herb?kHerb:kObject) || !PickVisible() ||
+       FindInstance(preview.target)!=target || IsDeactivated(target) || Health(preview.target)<=0) return;
+    auto* p2=puppet::Instance(couch::kPeer);
+    if(!p2) return;
+    const auto size=herb?1.:MarkerField(preview.target,0x799);
+    const double sprite=size==2?1211:size==3?1212:size==4?1213:1209;
+    const double x=GetBuiltinReal(target,va::YYVar_x);
+    const double y=GetBuiltinReal(target,va::YYVar_y)+(herb?0.:MarkerField(preview.target,0x432));
+    if(std::isfinite(x) && std::isfinite(y))
+        CallReal(target,"draw_sprite",{sprite,CursorFrame(p2),x,y});
+}
+void DrawGroundAim(CInstance* p2) {
+    if(!p2 || !PickVisible()) return;
+    if(preview.target>0) {
+        if((preview.parent==kObject && objectLayer) || (preview.parent==kHerb && herbLayer)) return;
+        auto* target=FindInstance(preview.target);
+        if(!target || IsDeactivated(target) || Health(preview.target)<=0) return;
+    } else if(!preview.danger) return;
+    const double x=std::round(preview.cx),y=std::round(preview.cy);
+    if(preview.danger)
+        CallReal(p2,"draw_sprite_ext",{1209,CursorFrame(p2),x,y,1,1,0,double(gui::Rgb(255,131,129)),1});
+    else CallReal(p2,"draw_sprite",{1209,CursorFrame(p2),x,y});
 }
 
 void DrawShot() {
@@ -816,7 +859,16 @@ bool AttackReady(CInstance* p1) {
         scepter=owned.scepter;
         return true;
     }
-    if(current.kind!=Bow || quiver) return true;
+    if(current.kind!=Bow) return true;
+    if(!p1 || IsDeactivated(p1) || couch_items::NativeUI(p1) ||
+       !(home::Data().hp>0) || current.id!=home::Data().tool) return false;
+    if(retryAmmo && !quiver) return false;
+    // The host can obtain or replace a bow or Quiver between periodic
+    // refreshes. Decide payment from the same live gear sample as the shot.
+    const auto owned=couch_tools::Read(p1,false);
+    if(owned.best[Bow].id!=current.id) {Equip(p1,0);return false;}
+    quiver=owned.quiver;
+    if(quiver) return true;
     if(retryAmmo) return false;
     if (!couch_items::ConsumeArrow(p1)) {
         if (!warning) {

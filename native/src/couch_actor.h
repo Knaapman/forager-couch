@@ -6,6 +6,9 @@ namespace coop::actor {
 void Reset();
 void Equip(yyc::CInstance* p1, int direction);
 void Aim(yyc::CInstance* p2, float x, float y, float ax, float ay, bool enabled, bool explicitAim=true);
+void EnableGroundLayer(bool herb,bool enabled);
+void DrawResourceAim(yyc::CInstance* target,bool herb);
+void DrawGroundAim(yyc::CInstance* p2);
 void DrawShot();
 void FriendlySwing(yyc::CInstance* p1, float dx, float dy);
 void EnemyContact(yyc::CInstance* attacker, yyc::CInstance* partner, int argc, yyc::RValue** args);

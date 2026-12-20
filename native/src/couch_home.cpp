@@ -277,6 +277,7 @@ void Alert(int player){
     ui.danger[player-1]=GetTickCount64()+1650;
 }
 void Joined(){
+    CancelDecision(1);CancelDecision(2);
     ui.danger[0]=ui.danger[1]=0;
     ui.welcomeEnd=0;
     for(auto& note:ui.toast) if(!note.important) note={};
@@ -293,8 +294,11 @@ void Notify(const std::string& msg,int player){
 }
 bool SettingsOpen(){return ui.open;}
 bool Testing(){return ui.open && ui.testing;}
-void ResetPanel(){couch_input::Inspect(false);ui={};}
+void ResetPanel(){couch_input::Inspect(false);ui={};CancelDecision(1);CancelDecision(2);}
 bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
+    // Both panel steps publish their live decisions after Handle. Renew
+    // each warning from the actual hold, never a timer or pickup toast.
+    CancelDecision(1);CancelDecision(2);
     if(ui.open || (pad.pressed & XINPUT_GAMEPAD_BACK)) couch_items::CancelOffer();
     ui.host=int(yyc::GetBuiltinReal(first,yyc::va::YYVar_id));
     if(pad.connected && !ui.connected) ui.hintEnd=GetTickCount64()+6500;
@@ -454,7 +458,7 @@ void Draw(yyc::CInstance* world,int view) {
         vitals::Progress(w,h,!c.progression,partner.level,partner.xp,Color(c.color1),Color(c.color2),unspent);
     }
     if(c.hud && gui::ContextHintsAllowed() && !couch::P1Down() && Data().hp>0) for(int i=0;i<2;++i) {
-        if(i?right:left) continue;
+        if((i?right:left) || decisions[1-i].held) continue;
         // Advance each list exactly once per visible turn. Independent
         // clocks can skip a deficit permanently when two goals rotate.
         const auto turn=unsigned(now/3000);
@@ -490,21 +494,24 @@ void Draw(yyc::CInstance* world,int view) {
             }
         }
     }
-    // Two simultaneous results stay on their owners' halves. A notification
-    // above a panel follows that panel, including the stacked presentation.
+    // An active shared decision gets the partner's feedback lane, independent
+    // of ordinary toasts and pickup messages. Never cover native menus.
     for(int i=0;i<2;++i) {
-        const auto& note=ui.toast[i];
-        if(note.end<=now || (!note.important && !gui::ContextHintsAllowed())) continue;
         if(couch::P1Down() || Data().hp<=0) continue;
         const bool panel=i?right:left;
-        // The shared camera still has two owners. Line the feedback up
-        // with their hearts instead of stacking identical text in the middle.
-        const double tx=view==3 ? w*.5 : w*(i?.75:.25);
-        const double ty=panel ? (view==3?h*(i?.53:.03):h*.14) :
-            view==3 ? h*(i?.88:.38) : h*.78;
-        const double avail=view==3?w*.94:w*.46;
-        const double scale=(std::min)(s,avail/(Translate(note.text).size()*16+28));
-        Label(tx,ty,note.text,note.important?colors[4]:Color(i?c.color2:c.color1),scale,gui::kAlignCenter);
+        const auto& warning=decisions[1-i];
+        if(warning.held && (i?left:right) && gui::ContextHintsAllowed()){
+            const auto lane=vitals::Feedback(w,h,view==3,i+1,panel,true);
+            vitals::DecisionMeter(lane,Translate(warning.action),2-i,warning.held,warning.limit,
+                                  Color(i?c.color1:c.color2),s);
+            continue;
+        }
+        const auto& note=ui.toast[i];
+        if(note.end<=now || note.text.empty() || (!note.important && !gui::ContextHintsAllowed())) continue;
+        if(panel && note.text.front()=='+') continue;
+        const auto lane=vitals::Feedback(w,h,view==3,i+1,panel,false);
+        const double scale=(std::min)(s,lane.width/(Translate(note.text).size()*16+28));
+        Label(lane.x,lane.y,note.text,note.important?colors[4]:Color(i?c.color2:c.color1),scale,gui::kAlignCenter);
     }
     if(couch::P1Down() || Data().hp<=0) {
         const bool firstDown=couch::P1Down();

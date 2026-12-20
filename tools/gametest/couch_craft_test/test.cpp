@@ -39,6 +39,8 @@ std::string note;
 std::map<int,std::string> labels;
 bool missingSlot=false,menu=false,locked=false,failedWrite=false,brokenBag=false;
 bool replaced=false;
+int room=kRoomGame;
+int structureType=109,stonePrice=13;
 int fresh=0;
 int debits=0,gains=0,reads=0,time=90,limit=10,failItem=-1,jobSize=2,rowSize=7,fault=0,recipient=0;
 std::set<std::string> text;
@@ -61,7 +63,7 @@ double GetBuiltinReal(CInstance* actor,uint32_t key) {
     if(key==va::YYVar_object_index) return actor->kind;
     if(key==va::YYVar_x) return actor->x;
     if(key==va::YYVar_y) return 0;
-    CHECK(key==va::YYVar_room); return kRoomGame;
+    CHECK(key==va::YYVar_room); return sim::room;
 }
 void PerformEvent(CInstance*,CInstance* actor,int ev,int which) {
     CHECK(actor==&sim::p1 && ev==kEvOther && which==kEvUser0+1);
@@ -74,6 +76,8 @@ RValue Tag(int id,uint32_t kind=kArray){ RValue v{};v.kind=kind;v.i32=id;return 
 void Free(RValue*){}
 std::string ToString(const RValue& x){
     CHECK(x.kind==kString);
+    if(x.i32==1903) return "Forager";
+    if(x.i32==1904) return "furnace";
     if(x.i32==504) return "objCookpot";
     if(x.i32==505) return "objMill";
     if(x.i32==506) return "objInscriptionTable";
@@ -85,6 +89,7 @@ std::string ToString(const RValue& x){
     return x.i32==501?"objForge":x.i32==502?"objSewingStation":"objBank";
 }
 bool GetVar(int id,int key,RValue* out) {
+    if(id==200 && key==0x83E){ *out=Tag(1900); return true; }
     if(id==200 && key==0x5cc){ *out=Tag(1000); return true; }
     auto* a=FindInstance(id);
     CHECK(a && a->kind!=503 && !a->asleep);
@@ -109,6 +114,9 @@ void SetVar(int id,int key,RValue* in) {
 }
 constexpr int kRowsBase=1100,kPricesBase=1500,kItemRows=320;
 int LengthOf(int id) {
+    if(id==1900) return 1;
+    if(id==1901) return 15;
+    if(id==1902) return 2;
     if(id==100 || id==101) return sim::jobSize;
     if(id==1000) return kItemRows;
     if(id>=kRowsBase && id<kRowsBase+kItemRows) return sim::rowSize;
@@ -118,6 +126,15 @@ int LengthOf(int id) {
 RValue ArrayElement(RValue* array,int index) {
     const int id=array->i32;
     CHECK(array->kind==kArray && index>=0 && index<LengthOf(id));
+    if(id==1900) return Tag(1901);
+    if(id==1901) {
+        if(index==0) return Real(-1);
+        if(index==1) return Real(sim::structureType);
+        if(index==2) return Tag(1904,kString);
+        if(index==5) return Tag(1902);
+        CHECK(index==14); return Tag(1903,kString);
+    }
+    if(id==1902) return Real(index?sim::stonePrice:1);
     if(id==1000) return Tag(kRowsBase+index);
     if(id>=kRowsBase && id<kRowsBase+kItemRows) {CHECK(index==6);return Tag(kPricesBase+id-kRowsBase);}
     if(id>=kPricesBase && id<kPricesBase+kItemRows) return Real(sim::Price(id-kPricesBase).at(index));
@@ -207,7 +224,15 @@ RValue* __cdecl Gain(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
     if(sim::fault==15) sim::replaced=true;
     return out;
 }
+RValue* __cdecl Structure(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
+    CHECK((argc==1 || argc==2) && args[0]->real==0);
+    if(argc==1) *out=Real(sim::bag[1]>=sim::stonePrice?1:0);
+    else if(args[1]->real==5) *out=Tag(1902);
+    else {CHECK(args[1]->real==11);*out=Real(1);}
+    return out;
+}
 template<> ScriptFn At<ScriptFn>(uint32_t key) {
+    if(key==0x0070DD60 || key==0x00840EA0) return Structure;
     if(key==0x006C5F10) return Item;
     if(key==0x006AB090) return Stock;
     if(key==0x008406F0) return Max;
@@ -242,6 +267,7 @@ std::string Label(yyc::CInstance*,int id){
 void DrawIcon(yyc::CInstance*,int,double,double,double){}
 }
 namespace gui {
+void SpritePart(int,int,double,double,double,double,double,double,double,double,int){CHECK(false);}
 double GuiWidth(){return sim::screenW;}
 double GuiHeight(){return sim::screenH;}
 void Box9(int,int,const Rect& r,double,double,int){
@@ -267,6 +293,7 @@ void Text(double x,double y,const std::string& s,double scale,int,int align){
 }
 
 #include "couch_craft.cpp"
+#include "couch_build.cpp"
 
 namespace sim {
 using namespace coop::couch_craft;
@@ -626,6 +653,36 @@ void IngredientBooks() {
     CHECK(Shows("10 / 8") && Progress(1).empty() && Progress(2)=="team   materials ready");
     Press(2,a);Press(2,rt);Press(2,pin);Press(2,b);Press(2,b);Press(2,b);
     CHECK(Progress(2)=="team   materials ready" && !debits && !gains && !menu);
+    room=14;
+    Observe(&p1,&p2,false);
+    CHECK(Progress(2).empty() && combined[1] && !Active(1) && !Active(2) && learned.empty());
+    room=kRoomGame;bag[0]=1;
+    Observe(&p1,nullptr,false);Observe(&p1,&p2,true);
+    CHECK(Progress(2).empty() && combined[1]);
+    p2.asleep=true;Observe(&p1,&p2,false);CHECK(Progress(2).empty());
+    p2.asleep=false;Observe(&p1,&p2,false);
+    CHECK(Progress(2)=="team   need 7 wood" && combined[1] && !combined[0]);
+    SuspendTracking();bag[0]=32;Observe(&p1,&p2,false);
+    CHECK(Progress(2)=="team   materials ready" && !debits && !gains && !menu);
+    SuspendTracking();labels[4]="different";Observe(&p1,&p2,false);
+    CHECK(Progress(2).empty() && goals[1].recipe.cost.empty());
+    namespace build=coop::couch_build;
+    bag[1]=7;labels[1]="stone";
+    couch_input::Pad select{};select.connected=true;select.pressed=select.down=pin;
+    for(int owner:{1,2}) {
+        CHECK(build::Open(&p1,owner));
+        CHECK(build::Step(&p1,select,owner)==build::Action::None);
+    }
+    build::Track(&p1);
+    CHECK(build::Progress(1)=="furnace   6 stone" && build::Progress(2)==build::Progress(1));
+    room=14;build::Track(&p1);
+    CHECK(!build::Active(1) && !build::Active(2) && build::Progress(2).empty());
+    room=kRoomGame;stonePrice=5;build::Track(&p1);CHECK(build::Progress(1)=="furnace ready");
+    build::SuspendTracking();stonePrice=10;build::Track(&p1);CHECK(build::Progress(2)=="furnace   3 stone");
+    build::SuspendTracking();structureType=123;build::Track(&p1);
+    CHECK(build::Progress(1).empty() && build::Progress(2).empty());
+    build::ClearTracking();
+    std::puts("PASS room and reconnect restore validated recipes, building costs and HUD choices from fresh stock");
     Reset();CHECK(!combined[0] && !combined[1] && Progress(2).empty());
     std::puts("PASS opt-in team lists add both requested quantities before one shared stock read and preserve each pad's display preference");
 

@@ -27,6 +27,21 @@ void Dirty(); // mark partner state changed
 void SaveSettings();
 int Color(int index); // 0..5
 void Notify(const std::string& msg, int player=2);
+// A shared spend is visible on the partner's half for every step of its
+// hold. The actor's own panel already shows their selection and progress.
+struct PendingDecision {
+    std::string action;
+    int held=0,limit=0;
+};
+inline PendingDecision decisions[2];
+inline void CancelDecision(int owner) {
+    if(owner==1 || owner==2) decisions[owner-1]={};
+}
+inline void Decision(int owner,const std::string& action,int held,int limit) {
+    if(owner!=1 && owner!=2) return;
+    if(action.empty() || held<=0 || held>=limit) {CancelDecision(owner);return;}
+    decisions[owner-1]={action,held,limit};
+}
 bool SettingsOpen();
 bool Testing();
 bool Handle(yyc::CInstance* p1, const couch_input::Pad& pad); // true if settings consumed P2 tick

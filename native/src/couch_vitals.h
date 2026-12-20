@@ -4,6 +4,48 @@
 #include <cmath>
 
 namespace coop::home::vitals {
+constexpr int badgeInk=gui::Rgb(15,24,42);
+// Keep player IDs readable over torches, power plants and white effects,
+// even if the two players choose identical colours.
+inline void Badge(double x,double y,const char* text,double s,int color,bool down=false){
+    const double r=(down?52.:19.)*s;
+    gui::Fill({x-r,y-10*s,x+r,y+10*s},badgeInk,.96);
+    gui::Fill({x-r,y+9*s,x+r,y+11*s},color);
+    gui::Text(x,y,text,.8*s,color,gui::kAlignCenter);
+}
+struct Lane { double x,y,width; };
+// Horizontal split panels can extend almost to the divider. Put feedback
+// beside the player's panel in that mode, above it in the other two.
+inline Lane Feedback(double w,double h,bool stacked,int player,bool panel,bool warning){
+    const double s=(std::min)({w/1120.,h/650.,1.45});
+    const bool second=player==2;
+    if(stacked && panel) {
+        const double ps=(std::min)({w/1000.,h/878.,1.4});
+        const double edge=second?w-456*ps:(w>1.55*h?.109*w:24*ps)+432*ps;
+        const double lo=second?16*s:edge+16*s,hi=second?edge-16*s:w-16*s;
+        return {(lo+hi)*.5,h*(second?.58:.16),hi-lo};
+    }
+    if(stacked) return {w*.5,h*(warning?(second?.66:.16):(second?.88:.38)),w*.92};
+    if(panel || warning) {
+        const double start=182*s,end=w*.49;
+        const double x=(start+end)*.5;
+        const double ps=(std::min)({w/1000.,h/660.,1.4});
+        return {second?w-x:x,(std::min)(h*.15,h*.5-207*ps-22*s),end-start};
+    }
+    return {w*(second?.75:.25),h*.78,w*.46};
+}
+inline void DecisionMeter(const Lane& lane,const std::string& action,int owner,int held,int limit,
+                          int color,double scale){
+    if(held<=0 || held>=limit || !(scale>0 && lane.width>0)) return;
+    const auto text=std::string(owner==1?"p1  ":"p2  ")+action;
+    const double units=16.*text.size()+28;
+    const double s=(std::min)(scale,lane.width/units);
+    const double x=lane.x,y=lane.y,r=units*s*.5;
+    gui::Fill({x-r,y-15*s,x+r,y+18*s},badgeInk,.98);
+    gui::Fill({x-r,y+14*s,x+r,y+18*s},gui::Rgb(67,82,106));
+    gui::Fill({x-r,y+14*s,x-r+2*r*held/limit,y+18*s},color);
+    gui::Text(x,y,text,.89*s,gui::Rgb(255,230,151),gui::kAlignCenter);
+}
 // Forager draws P1 in GUI pixels. Mirror its corner in the same coordinate
 // system, even when the game draws the room using two different cameras.
 inline void Draw(double w,double h,bool stacked, double hp,double cap,
@@ -41,14 +83,12 @@ inline void Draw(double w,double h,bool stacked, double hp,double cap,
     // autosaving. Do not promise that heart to the fallen player.
     if(down1) gui::SpritePart(1269,1,0,0,36,36,6*s,6*s,s,s);
     if(tags) {
-        // Small type in the native font. Avoid covering the P1 bar as
-        // permanent upgrades make it longer.
-        auto tag=[&](double x,double top,const char* text,int color,int align){
-            gui::Text(x+2*s,top+2*s,text,.85*s,0,align);
-            gui::Text(x,top,text,.85*s,color,align);
-        };
-        tag(down1?61*s:46*s,87*s,down1?"p1 down":"p1",down1?gui::Rgb(255,154,131):p1,gui::kAlignCenter);
-        tag(w-(hearts<=0?61:46)*s,y+87*s,hearts<=0?"p2 down":"p2",hearts<=0?gui::Rgb(255,154,131):p2,gui::kAlignCenter);
+        // Forager's buff icon and timer occupy the first 112 GUI pixels
+        // under P1's stamina. Leave that space to the native timer.
+        const double x=(std::min)(114.,w*.19)+(down1?56.:24.)*s;
+        Badge(x,87*s,down1?"p1 down":"p1",s,down1?gui::Rgb(255,154,131):p1,down1);
+        Badge(w-(hearts<=0?64:46)*s,y+87*s,hearts<=0?"p2 down":"p2",s,
+              hearts<=0?gui::Rgb(255,154,131):p2,hearts<=0);
     }
 }
 

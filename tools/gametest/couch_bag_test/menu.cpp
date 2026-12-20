@@ -8,3 +8,6 @@ template<> EventFn At<EventFn>(uint32_t);
 }
 #include "couch_items.cpp"
 bool ReadyForCollection(yyc::CInstance* object) {return coop::couch_items::Ready(object);}
+bool CurrentAnimal(yyc::CInstance* p,yyc::CInstance* target,int kind) {
+    return coop::couch_items::AnimalInReach(p,target,kind);
+}

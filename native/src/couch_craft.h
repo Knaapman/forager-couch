@@ -4,9 +4,11 @@
 namespace couch_input { struct Pad; }
 namespace coop::couch_craft {
 // Recognized supplies and verified batches can be crafted without a global menu.
-// Call Observe on the gameplay thread and Reset on world/partner teardown.
+// Call Observe on the gameplay thread. Use SuspendTracking for a same-world
+// transition or disconnect, and Reset when leaving the world session.
 bool Supports(yyc::CInstance* station);
 void Observe(yyc::CInstance* first,yyc::CInstance* second,bool menu);
+void SuspendTracking();
 void Reset();
 // Each pad has one recipe pin, an independent personal/team display
 // preference and one optional job watch. The HUD cycles cached lines.

@@ -1,4 +1,4 @@
-# Forager Couch 1.3.0-dev
+# Forager Couch 1.3.2-dev
 
 **Private development build.** See [combat presets and current scope](BALANCE.md), [live checks and limits](TESTS.md) and [controls for the public 1.2.0 release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
 
@@ -12,13 +12,18 @@ The installer locates app 751780 in the configured Steam libraries. It checks bu
 
 Launch Forager normally through Steam. On the main menu, look for green **Couch Co-op Ready** in the top right. **0 mods** is normal because the counter tracks Workshop mods separately. **Couch Co-op Off** means you can turn co-op back on from the second controller’s View menu. Start a new Classic world without other mods or load your existing Classic co-op world. Once P1 can walk, press **Start** on the second pad. For solo play, leave P2 unjoined. This design uses a single game license and Steam session.
 
-## Changes to try in 1.3.0-dev
+## Changes to try in 1.3.2-dev
 
-- Tap **B** to open your own backpack. On P2, stand still for a short tap. Moving with B held still sprints.
+- P2’s pick cursor uses Forager’s installed sprites. The game draws trees, rocks and herbs over their cursor. Other pick targets use the player draw pass. Ranged sights stay in the foreground.
+- P2 can use the native **A** action with ready chickens, sheep, magic deer and the shared pet. The game handles drops and cooldowns. Test reach and prompt positions on a real farm before relying on them.
+
+- Tap **B** to open your own backpack. On P2, stand still and release B within 0.3 seconds. Moving with B held still sprints.
 - Follow ingredients in the recipe book, combine your shopping lists and track the running job at a station. Either player can inspect a vault or market while the other plays.
 - Hold **A** for one second to learn a skill, buy land or travel together at a supported door. Your partner can see the shared decision in progress.
 - Rescue either player with the same **1.5-second A hold**. Both players get the same recovery rules, based on their individual capacity.
 - A small **A** prompt marks supported interactions. Ordinary interaction hints make room for dialogue, rewards and transitions. Use **View** on P2, then **Y** for controller help.
+
+- Enemy ice bolts can freeze P2 for two seconds after damage. Electric spikes check P2 contact. Bow shots recheck the equipped bow and Quiver before spending ammo. These changes have passed simulated checks and still need in-game testing.
 
 ## Changes in 1.2.0
 
@@ -51,15 +56,15 @@ In diagnostic Steam worlds with two virtual Xbox controllers, P2 tapped A briefl
 
 **Set up in the overworld.** Choose open ground near P1. Either player opens a backpack with **D-pad Up**, highlights a Slime, Skull, Beet or Toxic Sigil and taps **Start** for the card. With individual shares, the caller needs one in their share. In the grid, D-pad Right takes one from the other share.
 
-**Hold A alone** on the sigil card for 75 game steps (about 1¼ seconds at 60 steps per second). Release early to cancel. Both characters must be up, travel must be finished and there must be no active boss. If the stock changes, release A and check the new count. The game handles the summon and spends one sigil on success. If you see **Check sigil stock**, check the world and your remaining stack before trying again.
+**Hold A alone** on the sigil card for 1¼ seconds. Release early to cancel. Both characters must be up, travel must be finished and there must be no active boss. If the stock changes, release A and check the new count. The game handles the summon and spends one sigil on success. If you see **Check sigil stock**, check the world and your remaining stack before trying again.
 
 **Fight as P2.** Cycle weapons with LB / RB, aim with the right stick and use X or RT. A sword can hit up to four targets, including nearby enemies around the boss. The game’s own hit event handles boss damage and the shared Destruction skill. The mod checks for a visible boss and a clear line. Each target takes at most one hit per swing or volley. Enemy attacks and hunger continue while personal panels are open. Some effects and special attacks can behave differently for P2.
 
 ## What runs independently
 
 - Both controllers have their own backpack panel, help page, selection, item-share controls and quick crafting panel. Open the pack with **D-pad Up**. Either player can also tap **B**. P2 should stand still and tap briefly to avoid sprinting, or tap **Y**. Click the right stick in the pack for help. For P2’s control list, tap **View**, then tap **Y**. Neither personal panel requests a pause. The overworld camera leaves space for personal panels. In Auto, two nearby players browsing at once share a view between the panels. The camera can split when you move apart or one person keeps walking. The rest of the world stays live. The controller tester is an exception and captures both controllers.
-- The [recipe book](START.md#plan-a-recipe-before-you-have-the-materials) opens with **Start** at a supported crafting station. **X** selects a linked ingredient and **RT** opens its recipe. **B** returns a page. Links go up to six levels deep and skip loops or ambiguous recipes. Unlock hints require matching game data. **R3** pins the displayed recipe and quantity. **L3** shows the shopping list, where **X** switches between your own plan and both players’ plans. The combined list totals each material before counting the shared stock once. Planning never reserves materials or starts a job.
-- At a [vault or market](START.md#check-a-vault-or-market), press **A** nearby or aim with the right stick and use **LT + A**. Up and Down or the left stick highlight a row. **A** refreshes immediately, and **B** closes your preview. Vaults compare stored quantities with the combined backpack. Markets show stock, price per item and team coins. A dash indicates missing data. Release the opening controls and hold **Y** for the native transfer or trade menu. This may pause both players. Check the selection and price there before confirming.
+- The [recipe book](START.md#plan-a-recipe-before-you-have-the-materials) opens with **Start** at a supported crafting station. **X** selects a linked ingredient and **RT** opens its recipe. **B** returns a page. Links go up to six levels deep and skip loops or ambiguous recipes. Unlock hints require matching game data. **R3** pins the displayed recipe and quantity. **L3** shows the shopping list, where **X** switches between your own plan and both players’ plans. The combined list totals each material before counting the shared stock once. Recipe and building pins survive reconnects in the same world session. Planning never reserves materials or starts a job.
+- At a [vault or market](START.md#check-a-vault-or-market), press **A** nearby or aim with the right stick and use **LT + A**. Up and Down or the left stick highlight a row. **A** refreshes immediately, and **B** closes your preview. Vaults compare stored quantities with the combined backpack. Press **X** on a vault item to locate it in up to 96 active vaults. On market rows **Left / Right** change the preview quantity and **X** switches between one and the affordable maximum. The subtotal is for planning only. A dash indicates missing data. Release the opening controls and hold **Y** for the native transfer or trade menu. This may pause both players. Check the selection and price there before confirming.
 - Quick crafting checks the installed recipe data, quantities, ingredient counts, unlock and idle state. Ordinary X previews up to ten. On the four basic furnace recipes, hold RT and tap X to preview up to 100, then release both and press A to pay. The panel checks stock again before payment. The native inventory provides the materials. Forager advances each accepted job and grants the output. If two people choose one furnace, only one job can start. P1 is checked first on a simultaneous frame. A stale selection or changed inventory can require a fresh selection or confirmation.
 - D-pad Right opens a personal structure list. LB and RB change categories. A starts an independent placement preview. Aim with the D-pad or stick, press A to build and B to cancel. Both cursors use the game’s placement rules and shared stock. Two players can confirm on the same frame. The first accepted placement can use the last materials or occupy a tile.
 - **X** on a running job toggles a personal reminder. The HUD cycles its progress with your pinned recipe and building. A free station can also mean the previous job was cancelled. Press **A** on a running job to choose the next recipe and quantity. For one more run of the same recipe, press **RT** instead. **No quick repeat** means that recipe is unavailable in the quick panel. Check the preview and press **A** to queue the order. Stay close with that panel open. The queue holds one follow-up across both players at a station. Materials remain available until the station is free. The mod rechecks the full order before starting. **B** cancels the follow-up. Losing the station, leaving, disconnecting, opening a shared screen or running short on materials can also cancel it.
@@ -95,17 +100,17 @@ Dungeons (14–17), Galaxies (18–21), the Wizard Tower (22), Druid Tree (23) a
 
 P2 can try the tower bookcase, P1’s wardrobe, museum bundles, the archaeologist and eligible reward chests. Aim nearby with a clear path, tap A alone, check the prompt and tap A again within 2.4 seconds. The game handles menus, donations and rewards. Unsupported interactions stay with P1. Testing is incomplete for puzzles, late bosses, doors, very large islands and long sessions.
 
-**Rescue either player in Classic.** When a player falls, the other normally has 12 seconds to get close with a clear path, release A and **hold A for 1.5 seconds**. The combat page of P2’s **View** menu offers 9, 12 or 18 seconds. The window is fixed when the rescue starts. Use the ring and countdown on screen. These rules also apply in party rooms 14–24.
+**Rescue either player in Classic.** When a player falls, the other normally has 12 seconds to get close with a clear path, release A and **hold A for 1.5 seconds**. The combat page of P2’s **View** menu offers 9, 12 or 18 seconds. The window is fixed when the rescue starts. View + Start cannot end a rescue. Use the ring and countdown on screen. These rules also apply in party rooms 14–24.
 
 **Getting to your partner.** If far apart, P2 can hold **LT + B for 1.5 seconds** to regroup. Release those controls before helping. The surviving player can tap **D-pad Down** for a quick meal. The countdown continues through regrouping and controller disconnects during active play. A shared menu or transition can pause the clock. Moving out of reach, dodging, losing a controller or hitting a long frame stall can interrupt the A hold. Release A and start again.
 
-**Recovery and defeat.** A successful rescue restores half the fallen player’s maximum hearts rounded up, raises energy to at least 30 up to their capacity, and grants 120 game steps of protection. If both fall, time runs out or you leave co-op during a rescue, Forager handles the defeat. In a Classic world, reload after Game Over and press Start on the second pad. A saved P2 with zero health rejoins a living P1 with one heart. Reconnecting a controller during an active rescue keeps the existing countdown. A fatal hit during arrival may skip the rescue window. The game holds a downed P1 at one heart during rescue, so an autosave could capture that state.
+**Recovery and defeat.** A successful rescue restores half the fallen player’s maximum hearts rounded up, raises energy to at least 30 up to their capacity, and grants 120 game steps of protection. If both fall or time runs out, Forager handles the defeat. In a Classic world, reload after Game Over and press Start on the second pad. A saved P2 with zero health rejoins a living P1 with one heart. Reconnecting a controller during an active rescue keeps the existing countdown. A fatal hit during arrival may skip the rescue window. The game holds a downed P1 at one heart during rescue, so an autosave could capture that state.
 
 ## Saves and backups
 
 Forager owns world objects, shared stock, currency, active crafting jobs and the P1 save. The mod stores `controls.txt` and the partner record under `%LOCALAPPDATA%\ForagerCouch\Profiles`. Controls are shared on this Windows login. Changing Team XP pace creates `xp-pace.txt` in the same folder so the controls file stays readable after a rollback. The partner record stores stats, location, tool, cosmetic, personal level and item shares. It stays on this PC. Steam Cloud can sync the world separately. A rejoin tries the previous nearby walkable position or regroups by P1.
 
-**Upgrading from 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0** preserves the profile format. For releases older than 1.2.0, use their uninstaller before installing 1.3.0-dev. Among public releases, only the supported 1.2.0 DLL upgrades directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
+**Upgrading from 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0** preserves the profile format. For releases older than 1.2.0, use their uninstaller before installing 1.3.2-dev. Among public releases, only the supported 1.2.0 DLL upgrades directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
 
 The mod checks the active Steam account and the local Auto-Cloud marker when present. An unverified account suspends P2 saving. It matches records by account, slot, folder creation time and a stamp of `Data.cin`. Existing records can follow normal solo saves after a match. An old unstamped record, a different world in the same slot or changes made elsewhere can cause a new P2 profile to appear. The old copy is preserved. Identical world contents cannot be distinguished. Replacing files while Forager is running can look like a normal autosave.
 
@@ -123,7 +128,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.3.0-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.3.2-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 

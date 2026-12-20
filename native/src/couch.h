@@ -36,5 +36,6 @@ void BeforeP1Step(yyc::CInstance* p1);
 void Tick(yyc::CInstance* p1);
 void Draw(yyc::CInstance* p2);
 void Hurt(int argc, yyc::RValue** args);
+void IceHit(int steps);
 void Reset();
 } // namespace coop::couch

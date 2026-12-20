@@ -56,6 +56,8 @@ bool Purchase(yyc::CInstance* first,int skill,int owner);
 struct Page {
     Tree tree;
     ConfirmHold hold;
+    unsigned epoch=0;
+    int device=-1;
     int skill=0,charge=0,axis=0,repeat=0,refresh=0,notice=0;
     bool open=false,release=false,fallback=false;
     bool shortcut=false,waitLeft=false;
@@ -91,7 +93,8 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
         page.fallback=false;
         page.notice=0;
     }
-    if(!pad.connected || axis || pad.down!=confirm) {
+    const bool interrupted=page.charge && (page.epoch!=couch_input::FocusEpoch() || page.device!=pad.slot);
+    if(!pad.connected || axis || pad.down!=confirm || interrupted) {
         page.charge=0;
         page.release=(pad.down&confirm)!=0;
     }
@@ -118,10 +121,12 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
     }
     page.notice=0;
     page.fallback=false;
-    const bool warn=page.charge<12 && nextCharge>=12;
+    if(!page.charge) {
+        page.epoch=couch_input::FocusEpoch();
+        page.device=pad.slot;
+    }
     page.charge=nextCharge;
-    if(warn)
-        home::Notify(std::string(owner==1?"p1  ":"p2  ")+"learn "+DisplayName(page.skill),3-owner);
+    home::Decision(owner,"learn "+DisplayName(page.skill),page.charge,kHold);
     if(page.charge<kHold) return;
     page.charge=0;
     page.release=true;

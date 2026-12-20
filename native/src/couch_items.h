@@ -9,7 +9,7 @@ namespace coop::couch_items {
 // Tick outside BeginActing. True means the second pad should not also move its puppet.
 bool Tick(yyc::CInstance* p1, yyc::CInstance* p2, const couch_input::Pad& pad);
 void Draw(yyc::CInstance* p2);
-void Reset();
+void Reset(bool keepGoals=false);
 void ClosePersonal();
 void HostStep(yyc::CInstance* first);
 bool HostStation(yyc::CInstance* station); // native P1 interaction, never the explicit full menu

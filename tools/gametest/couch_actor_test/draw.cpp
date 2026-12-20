@@ -39,6 +39,17 @@ namespace coop {
 void Log(const char*,...) {}
 namespace couch_place { int TimerOwner(yyc::CInstance*) {CHECK(false);} }
 namespace actor {
+int grounds=0;
+void EnableGroundLayer(bool,bool) {}
+int groundPhase=0;
+void DrawResourceAim(yyc::CInstance* target,bool herb) {
+    CHECK(target==&yyc::p2 && groundPhase==(herb?2:0));
+    ++groundPhase;
+}
+void DrawGroundAim(yyc::CInstance* p) {
+    CHECK(p==&yyc::p2);
+    ++grounds;
+}
 void EnemyContact(yyc::CInstance*,yyc::CInstance*,int,yyc::RValue**) {CHECK(false);}
 bool ToxicBeam(yyc::CInstance*,int,yyc::RValue**) {CHECK(false);}
 }
@@ -79,6 +90,7 @@ double Read(CInstance* self,int key) {
 }
 void __cdecl FakeDraw(CInstance* self,CInstance*) {
     ++draws;
+    CHECK(actor::grounds==(draws+1)/2);
     const auto& guest=g_puppets.front();
     const bool aimed=self==&p2 && guest.hasAim;
     CHECK(Read(self,mx)==(aimed?guest.aimX:500+mx));
@@ -96,7 +108,16 @@ void DrawAndCheck(bool interrupt=false) {
     fail=false;
     DrawHook(&p1,&p1);
 }
+void __cdecl ResourceBody(CInstance* self,CInstance* other) {
+    CHECK(self==&p2 && other==&p1 && (actor::groundPhase==1 || actor::groundPhase==3));
+    ++actor::groundPhase;
+}
 void Test() {
+    originalObjectDraw=originalHerbDraw=ResourceBody;
+    ResourceDraw<false>(&p2,&p1);
+    ResourceDraw<true>(&p2,&p1);
+    CHECK(actor::groundPhase==4);
+    puts("PASS both resource and herb draw wrappers paint the cursor before the original sprite");
     g_origDraw=FakeDraw;
     g_origGetBuiltin=FakeBuiltin;
     g_mouseXId=mx;g_mouseYId=my;
@@ -111,7 +132,8 @@ void Test() {
         DrawAndCheck();
     }
     DrawAndCheck(true);
-    CHECK(draws==724);
+    CHECK(draws==724 && actor::grounds==362);
+    puts("PASS one ground cursor pass before each P2 sprite and none on P1");
     puts("PASS native draw wrapper routes both P2 aim axes at 360 headings, restores P1 after a simulated draw fault");
     ShowSwing(62,{140,1,1,-1,0},true);CHECK(drawnSwing==140);
     ShowSwing(62,{-105,1,1,1,0},true);CHECK(drawnSwing==-105);

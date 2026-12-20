@@ -72,6 +72,7 @@ struct Shopping {
     std::vector<std::string> lines;
 };
 Plan goals[2];
+bool suspended=false;
 Shopping lists[3]; // P1, P2, both. Each pad chooses its own HUD.
 bool combined[2]{};
 const Shopping& List(int owner) { return lists[combined[owner-1]?2:owner-1]; }
@@ -1022,23 +1023,53 @@ std::string Progress(int owner,unsigned page) {
     return index==lines.size()?job:lines[index];
 }
 bool Supports(CInstance* station) { return !Kind(station).empty(); }
-void Reset() {
+void SuspendTracking() {
     observation={};
     learned.clear();
     singles.clear();
     reminders[0]=reminders[1]={};
     bookmarks[0]=bookmarks[1]={};
-    goals[0]=goals[1]={};
     for(auto& list:lists) list={};
-    combined[0]=combined[1]=false;
+    for(auto& p:goals) {
+        p.recipe.stock.clear();
+        p.recipe.available=0;
+        p.unlocked=-1;
+        p.skill.clear();
+        p.names.clear();
+    }
+    suspended=true;
     polling=0;
     Close(1);
     Close(2);
 }
+void Reset() {
+    SuspendTracking();
+    goals[0]=goals[1]={};
+    combined[0]=combined[1]=false;
+    suspended=false;
+}
 void Observe(CInstance* first,CInstance* second,bool menu) {
     if(!first || !second || GetBuiltinReal(first,va::YYVar_room)!=kRoomGame) {
-        Reset();
+        SuspendTracking();
         return;
+    }
+    if(suspended) {
+        if(menu) return;
+        // A new puppet or host ID is normal after a room change. Resolve
+        // each current actor, then rebuild display data from the catalog.
+        // No station, order or observation is restored from a recipe pin.
+        if(!goals[0].recipe.cost.empty() || !goals[1].recipe.cost.empty()) {
+            for(auto* p:{first,second})
+                if(!LivePlayer(p,Integer(GetBuiltinReal(p,va::YYVar_id)))) return;
+            for(auto& p:goals) if(!p.recipe.cost.empty()) {
+                auto name=couch_items::Label(first,p.recipe.item);
+                if(p.recipe.recognized)
+                    for(auto& c:name) if(c>='A' && c<='Z') c=char(c+('a'-'A'));
+                if(name!=p.recipe.name) p={};
+            }
+            UpdateGoals(first); // validates cost, duration and unlock state
+        }
+        suspended=false;
     }
     if(!menu) {
         if(observation.menu) Learn(first,second);

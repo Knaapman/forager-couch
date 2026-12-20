@@ -1,8 +1,8 @@
 # Vault and market previews
 
-Run `run.cmd` from this folder on Windows with the MSVC x86 Build Tools and Windows SDK installed. The standalone program includes the production panel code and uses synthetic game objects, input reports and bounded array doubles. A successful run prints nine PASS lines and exits with code zero.
+Run `run.cmd` from this folder on Windows with the MSVC x86 Build Tools and Windows SDK installed. The standalone program includes the production panel code and uses synthetic game objects, input reports and bounded array doubles. A successful run prints twelve PASS lines and exits with code zero.
 
-The suite covers two simultaneous panels, navigation, stock and price refresh, malformed tables, invalid counts, disconnects, stale targets, one-shot native menu dispatch, recovery of the partner's selection, and approximate bounds in both view layouts. It provides no item, currency or storage mutation functions to the panel. The simulated Y edge represents a completed hold. The input layer owns the hold interval.
+The suite covers two simultaneous panels, navigation, stock and price refresh, malformed tables, invalid counts, disconnects, stale targets, one-shot native menu dispatch, recovery of the partner's selection, and approximate bounds in both view layouts. It provides no item, currency or storage mutation functions to the panel. The simulated Y edge represents a completed hold. The input layer owns the hold interval. The tests also check market quantity and price changes, vault pages and refresh, and safe failure on incomplete or duplicate vault scans.
 
 ## Basis for the preview
 

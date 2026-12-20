@@ -402,13 +402,25 @@ int __cdecl GetBuiltinHook(yyc::CInstance* self,int varId,int index,yyc::RValue*
     return result;
 }
 
+// Ground markers belong behind their target, in each camera pass.
+yyc::EventFn originalObjectDraw=nullptr,originalHerbDraw=nullptr;
+template<bool Herb>
+void __cdecl ResourceDraw(yyc::CInstance* self,yyc::CInstance* other) {
+    actor::DrawResourceAim(self,Herb);
+    (Herb?originalHerbDraw:originalObjectDraw)(self,other);
+}
+
 void __cdecl DrawHook(yyc::CInstance* self, yyc::CInstance* other) {
     if (!IsPuppetInstance(self)) {
         deferredActor=BehindStructure(self)?self:nullptr;
         if(!deferredActor) DrawPrimary(self,other);
         return;
     }
-    const int who = WhoIs(self);  // kLocalPlayer: the skill tree's avatar, drawn with no pose
+    const int who = WhoIs(self);
+    // Other pick targets, including creatures, have no harvestable Draw event.
+    // Draw once per view, before the partner body, never over the HUD.
+    if(who==couch::kPeer && couch::Active()) actor::DrawGroundAim(self);
+    // kLocalPlayer: the skill tree's avatar, drawn with no pose
     const int previous = g_actorId;
     g_actorId = static_cast<int>(yyc::GetBuiltinReal(self, yyc::va::YYVar_id));
     const DrawAim saved=g_drawAim;
@@ -468,7 +480,17 @@ yyc::RValue* __cdecl DmgPlayerHook(yyc::CInstance* self, yyc::CInstance* other, 
     if (IsPuppetInstance(other)) {
         // Enemy-side contact events put the victim in other. Never let
         // native DmgPlayer redirect a guest's contact damage to the host.
-        if (couch::Active()) actor::EnemyContact(self,other,argc,args);
+        if (couch::Active() && self) {
+            // Only the supported native collision event may damage a
+            // player through a spike without enemy HP or an enemy ice bolt.
+            const auto kind=yyc::GetBuiltinReal(self,yyc::va::YYVar_object_index);
+            if((kind==38 && _ReturnAddress()!=yyc::At<void*>(0x00A9BCE6)) ||
+               (kind==308 && _ReturnAddress()!=yyc::At<void*>(0x0106A40A))) return result;
+            actor::EnemyContact(self,other,argc,args);
+            // Its native success path would set a timer on a puppet whose
+            // normal End Step never runs. The local actor owns that timer.
+            if(kind==308 && result) {yyc::Free(result);*result=yyc::Real(0);}
+        }
         return result;
     }
     // Steam 6160665 objToxicLaser Step_0. Its collision_line asks for
@@ -668,6 +690,10 @@ bool InstallHooks(LocalStepFn onLocalStep, LocalStepFn beforeLocalStep1) {
     ok = Hook(kScriptDmgPlayer, reinterpret_cast<void*>(&DmgPlayerHook), &g_origDmgPlayer) && ok;
     ok = Hook(kDroidDraw, reinterpret_cast<void*>(&DroidDrawHook), &g_origDroidDraw) && ok;
     ok = Hook(kDrawSpriteExt, reinterpret_cast<void*>(&DrawSpriteExtHook), &g_origDrawSpriteExt) && ok;
+    // Steam 6160665 parObject and parHerb Draw_0. If either is missing,
+    // use the ordinary P2 sprite pass for that category instead.
+    actor::EnableGroundLayer(false,Hook(0x00B6CCF0,reinterpret_cast<void*>(&ResourceDraw<false>),&originalObjectDraw));
+    actor::EnableGroundLayer(true,Hook(0x00B7D4B0,reinterpret_cast<void*>(&ResourceDraw<true>),&originalHerbDraw));
     // Missing a cosmetic hook must not break joining, input or combat.
     if (!Hook(yyc::va::Variable_GetBuiltin,reinterpret_cast<void*>(&GetBuiltinHook),&g_origGetBuiltin))
         Log("couch: P2 using native tool orientation, independent targeting still active");

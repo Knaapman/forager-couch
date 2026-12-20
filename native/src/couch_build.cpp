@@ -73,8 +73,9 @@ bool Check(CInstance* first,int index,uint32_t fn) {
     return fn==kStructureGet ? n==1 : std::isfinite(n) && n>0;
 }
 int Table(CInstance* first,RValue& table) {
-    const int data=int(CallReal(first,"instance_find",{2,0}));
-    if (data<=0 || !GetVar(data,kStructures,&table)) return -1;
+    const double data=CallReal(first,"instance_find",{2,0});
+    if (!(data>0 && data<=2147483647. && data==std::floor(data)) ||
+        !GetVar(int(data),kStructures,&table)) return -1;
     const int count=Length(first,table);
     return count<=1024 ? count : -1;
 }
@@ -164,6 +165,20 @@ void Trace(const Panel& ui,int owner) {
 } // namespace
 
 void ClearTracking() { for(auto& goal:goals) goal={}; }
+void SuspendTracking() {
+    for(int owner:{1,2}) {
+        Close(owner);
+        auto& goal=goals[owner-1];
+        const auto& e=goal.entry;
+        // The current price, sprite, stock and readiness belong to the old
+        // scene. Only keep the catalog key needed by Current on return.
+        if(!e.name.empty()) {
+            Entry key{e.index,e.object,-1,e.name,{}};
+            goal={};
+            goal.entry=std::move(key);
+        }
+    }
+}
 std::string Progress(int owner,unsigned page) {
     if(owner!=1 && owner!=2) return {};
     const auto& lines=goals[owner-1].lines;
@@ -172,10 +187,18 @@ std::string Progress(int owner,unsigned page) {
 void Track(CInstance* first) {
     // Update from native prices and counts, including storage. This never
     // reserves materials. The other player can still spend them at any time.
+    if(!first || GetBuiltinReal(first,va::YYVar_room)!=kRoomGame) {
+        SuspendTracking();
+        return;
+    }
+    if(goals[0].entry.name.empty() && goals[1].entry.name.empty()) return;
+    const double id=GetBuiltinReal(first,va::YYVar_id);
+    if(!(id>0 && id<=2147483647. && id==std::floor(id)) || FindInstance(int(id))!=first ||
+       IsDeactivated(first)) { SuspendTracking();return; }
     for(int i=0;i<2;++i) {
         auto& goal=goals[i];
         auto& entry=goal.entry;
-        if(!first || entry.name.empty() || goal.ticks++%30!=0) continue;
+        if(entry.name.empty() || goal.ticks++%30!=0) continue;
         if(!Current(first,entry) || !Check(first,entry.index,kStructureGet) || !Materials(first,entry)) {
             goal={};
             continue;

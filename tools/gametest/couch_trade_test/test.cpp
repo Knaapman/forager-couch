@@ -17,13 +17,23 @@ struct CInstance { int id,kind; double x; bool asleep=false; };
 }
 namespace sim {
 using namespace yyc;
-using namespace coop::couch_trade;
+using coop::couch_trade::Supports;
+using coop::couch_trade::Inspect;
+using coop::couch_trade::Active;
+using coop::couch_trade::Close;
+using coop::couch_trade::Bookmark;
+using coop::couch_trade::Resume;
+using coop::couch_trade::Step;
+using coop::couch_trade::Draw;
 struct Table {
     int capacity=6,height=9;
     std::vector<std::vector<double>> rows=std::vector<std::vector<double>>(9,{-4,0,0});
 };
 CInstance p1{1,22,0},p2{2,22,18},vault{10,114,10},market{11,555,20},bank{12,567,2};
 Table chest,shop;
+std::map<int,CInstance> remote;
+std::map<int,Table> contents;
+std::vector<int> active;
 int room=kRoomGame,opens=0,last=0,reads=0,icons=0;
 double wallet=450;
 bool native=false,borrowed=false,brokenBag=false,badType=false;
@@ -38,7 +48,14 @@ namespace yyc {
 CInstance* FindInstance(int id) {
     for(auto* obj:{&sim::p1,&sim::p2,&sim::vault,&sim::market,&sim::bank})
         if(obj->id==id) return obj;
-    return nullptr;
+    auto it=sim::remote.find(id);
+    return it==sim::remote.end()?nullptr:&it->second;
+}
+double CallReal(CInstance* first,const char* name,std::initializer_list<double> args) {
+    CHECK(first==&sim::p1 && args.size() && *args.begin()==114);
+    if(std::string(name)=="instance_number") return double(sim::active.size());
+    CHECK(std::string(name)=="instance_find" && args.size()==2);
+    return sim::active.at(size_t(args.begin()[1]));
 }
 bool IsDeactivated(const CInstance* p) { return p->asleep; }
 double GetBuiltinReal(CInstance* p,uint32_t key) {
@@ -59,6 +76,7 @@ std::string ToString(const RValue& x) {
     return x.i32==114?"objVault":x.i32==555?"objMarket":"objBank";
 }
 sim::Table& TableFor(int id) {
+    if(id>=20) return sim::contents.at(id);
     CHECK(id==10 || id==11);
     return id==10?sim::chest:sim::shop;
 }
@@ -94,7 +112,7 @@ bool GetVarAt(int id,int key,int index,RValue* out) {
     auto& t=TableFor(id);
     const int row=index/kArray2dStride,col=index%kArray2dStride;
     CHECK(row<t.height && row<t.capacity && col<int(t.rows.at(row).size()));
-    if(id==10) CHECK(col<2);
+    if(id!=11) CHECK(col<2);
     ++sim::reads;
     *out=Real(t.rows[row][col]);
     return true;
@@ -160,7 +178,8 @@ void Text(double x,double y,const std::string& str,double scale,int,int align) {
 namespace sim {
 constexpr unsigned a=XINPUT_GAMEPAD_A,b=XINPUT_GAMEPAD_B,y=XINPUT_GAMEPAD_Y;
 void Reset() {
-    Close(1);Close(2);
+    coop::couch_trade::Reset();
+    remote.clear();contents.clear();active={10};
     p1={1,22,0};p2={2,22,18};vault={10,114,10};market={11,555,20};
     native=borrowed=brokenBag=badType=false;
     room=kRoomGame;wallet=450;opens=last=reads=0;
@@ -251,6 +270,55 @@ int main() {
     CHECK(Inspect(&p1,&market,2) && Bookmark(2)==id);Close(2);market.x+=1;
     CHECK(!Resume(&p1,&p2,2,id) && !Active(2) && !opens);
     std::puts("PASS one-use bookmark rechecks identity, position and stock before recovering a moved selection");
+    constexpr unsigned x=XINPUT_GAMEPAD_X,right=XINPUT_GAMEPAD_DPAD_RIGHT,left=XINPUT_GAMEPAD_DPAD_LEFT;
+    Reset();wallet=30;CHECK(Inspect(&p1,&market,1) && Inspect(&p1,&market,2));
+    CHECK(!Key(1,x));Paint(1);CHECK(lines.count("x3   27 coins   3 left"));
+    CHECK(lines.count("l/r qty   x 1   a refresh   b back"));
+    Paint(2);CHECK(lines.count("x1   9 coins   21 left"));
+    CHECK(!Key(1,right));Paint(1);CHECK(lines.count("x4   36 coins   6 short"));
+    CHECK(!Key(1,left));Paint(1);CHECK(lines.count("x3   27 coins   3 left"));
+    shop.rows[0]={23,2,20};wallet=17;
+    CHECK(!Key(1,a));Paint(1);CHECK(lines.count("x2   40 coins   23 short"));
+    CHECK(!Key(1,x));Paint(1);CHECK(lines.count("x1   20 coins   3 short"));
+    CHECK(wallet==17 && shop.rows[0][1]==2 && !opens);
+    shop.rows[0]={23,5,9007199254740991.};CHECK(!Key(1,right));Paint(1);
+    CHECK(lines.count("price unavailable"));
+    shop.rows[0]={4,1,7};CHECK(!Key(1,a));Paint(1);CHECK(lines.count("x1   7 coins   10 left"));
+    std::puts("PASS separate market estimates, maximum, shortfall, repricing, stock limits and exact integer guard");
+    Reset();CHECK(Inspect(&p1,&vault,1) && Inspect(&p1,&vault,2));
+    for(int i=20;i<27;++i) {
+        active.push_back(i);remote[i]={i,114,double(192*(i-20))};
+        contents[i].rows[0]={4,2,0};
+    }
+    CHECK(!Key(2,x)); Paint(2);
+    CHECK(lines.count("active vaults") && lines.count("47") && lines.count("island a1   here") && lines.count("1/2"));
+    CHECK(!Key(2,XINPUT_GAMEPAD_RIGHT_SHOULDER));Paint(2);CHECK(lines.count("island g1") && lines.count("2/2"));
+    CHECK(!Key(2,y) && !opens);Paint(1);CHECK(lines.count("team pack 30") && !lines.count("active vaults"));
+    active={10,20};contents[20].rows[0][1]=8;
+    CHECK(!Key(2,a));Paint(2);CHECK(lines.count("41") && lines.count("1/1"));
+    CHECK(!Key(2,b) && Active(2));Paint(2);CHECK(lines.count("team pack 30"));
+    CHECK(!Key(2,x));
+    contents[20].rows[0][1]=100;
+    for(int tick=0;tick<90;++tick) CHECK(!Key(2));
+    Paint(2);CHECK(lines.count("133") && !lines.count("41"));
+    CHECK(!Key(2,x) && Active(2));
+    std::puts("PASS read-only active vault lookup, island labels, paging, independent input and no remote menu");
+    for(int error=0;error<7;++error) {
+        Reset();active.push_back(20);remote[20]={20,114,200.};contents[20].rows[0]={4,2,0};
+        CHECK(Inspect(&p1,&vault,1));CHECK(!Key(1,x));Paint(1);CHECK(lines.count("35"));
+        if(error==0) remote[20].asleep=true;
+        if(error==1) active.push_back(10);
+        if(error==2) contents[20].rows[3].resize(1);
+        if(error==3) remote[20].kind=555;
+        if(error==4) active.resize(100);
+        if(error==5) contents[20].rows[0][1]=9007199254740991.;
+        if(error==6) active={20};
+        CHECK(!Key(1,a));Paint(1);
+        CHECK(lines.count("scan unavailable") && !lines.count("35") && !opens);
+        CHECK(Bookmark(1)==10);coop::couch_trade::Reset();
+        CHECK(!Active(1) && !Resume(&p1,&p1,1,10));
+    }
+    std::puts("PASS invalid vault scans suppress partial results and teardown discards all local selections");
     Reset();shop.capacity=shop.height=chest.capacity=9;
     wallet=9007199254740991.;shop.rows[8]={27,9007199254740991.,9007199254740991.};
     CHECK(Inspect(&p1,&market,1) && Inspect(&p1,&vault,2));

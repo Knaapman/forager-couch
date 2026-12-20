@@ -1,4 +1,61 @@
-# Forager Couch 1.3.0-dev test results
+# Forager Couch 1.3.2-dev
+
+**Offline-tested candidate.** This package has not been installed or run in Steam. The previous build is still installed on the development PC. Screenshots from 1.3.1-dev show the original cursor problem.
+
+The packaged DLL has SHA-256 `0801184C534CDB2D792C646CA10FCFCED47C1DBBFA3E6DBEC1E171388D749A98`. It targets Steam Forager 4.1.9, build 6160665. See [controller guide](START.md), [rebuild instructions](COUCH.md#rebuild) and [rollback](tools/gametest/deploy_test/README.md).
+
+## Changes since the last Steam playtest
+
+| Feature | Offline evidence | Live check still needed |
+| --- | --- | --- |
+| Pick cursor | The marker uses the installed cursor sprite and selection size. Tests verify the resource and herb drawing order, vertical offsets and absence of a duplicate at the end of the frame. Other pick targets use P2’s own draw pass. | Aim at the same rock, moving chicken and tree from both sides. Compare P1 and P2 when drawing behind each character and while switching camera layouts. Check an empty target, both players targeting the same object and native rewards. |
+| Animal interaction | A ready chicken, sheep or magic deer can receive a single native action as P2. Simulations reject expired targets, blocked or invisible animals, cooldowns, droid targeting and failed gap checks. Tests cover a 16-pixel collision gap and a moving target. | Check whether the installed A glyph follows the animal, disappears promptly after collection and returns after the cooldown. Press A simultaneously and check for a single set of drops and the expected pickup ownership. |
+| Shared pet | The simulated event runs as P2. Simultaneous A prioritizes P1. Cows have no free collection action. | Toggle sit and follow. Test a flock beside a furnace and check LT + A for station selection. Feed and milking require separate item actions. |
+| Upgrade | The installer accepts the exact packaged 1.3.1-dev DLL. A fixture verifies upgrade, rollback and repeated use. | Check the real Steam upgrade from 1.3.1-dev and launch with a separate Classic island. |
+
+**Offline results** — 488 groups across 17 suites. Input 18, bags 136, actors 81, view 21, craft 58, trade 12, placement 11, save 29, backup 6, skills 10, XP 16, dig 10, meals 15, combat 25, buffs 15, spawning 8 and installer 17. Separate checks passed for recovery, the controller checker, 16 log reader cases and three package integrity cases. The offline checks do not execute Forager’s animation, reward or save scripts.
+
+# Earlier 1.3.1-dev test results
+
+Steam Forager 4.1.9 on Windows, build 6160665. The installable DLL has SHA-256 `2AEDFDC8C39237FB51D98650E49F4B09CB4ACD8B1C55C224FCF166A22A8FD0F2`.
+
+## What passed
+
+All **482 simulated groups in 17 offline suites** passed. The Windows installer upgraded the existing 1.3.0-dev polish build. Rollback restored the original DLL byte for byte, and the installer put 1.3.1-dev back. The previous binary stays in the installation kit.
+
+| Area | Evidence from automated tests |
+| --- | --- |
+| Controller input and spending | Input 18, bags and menus 134, skills 10. Simulated 30, 38, 60 and 120 Hz clocks for one-second confirmations and 1.25-second sigil holds. B tap boundaries, controller reassignment, lost focus and long gaps cancel stale input. |
+| Rescue and hazards | Actor 78, combat 25, buffs 15. View + Start cannot end a rescue. Tests cover disconnects, ice and spike hits, protection, bow changes and Quiver use. |
+| HUD and personal menus | View 21, craft and build 58, trade 12, placement 11. Includes paired warnings, overlapping badges, plans across reconnects, price refresh, subtotal estimates and active vault pages. Layout checks use synthetic positions. |
+| World state and progression | Saves 29, backups 6, XP 16, digging 10, meals 15, spawns 8 and installer 16. These tests use isolated fixtures. |
+
+## In-game checks on 1.3.1-dev
+
+Windows initially reported no active display path. After the TV connected, the installed build reached the Steam title screen and showed **Couch Co-op Ready**. Two virtual Xbox controllers operated a disposable Classic island. This was a real game process, with simulated controller input. No physical controllers were tested.
+
+| Scenario | What happened |
+| --- | --- |
+| Join and tap | P2 joined on Start. A 0.51-second stationary B press left the backpack closed. Both 0.15-second taps opened separate backpacks. |
+| Two plans | At one furnace P1 pinned two bricks and P2 pinned two cooked meat. The HUD showed four missing stone and two missing meat. Both pins returned after leaving and rejoining. |
+| Reconnect while building | Both pinned a furnace needing 13 stone. Disconnecting both virtual devices closed both panels. After reconnect and Start both recipe pins returned. Each Build panel offered Untrack on the furnace. |
+| Repeated input | In 136.9 seconds the pads completed 24 cycles of two backpacks, both pairings of Skills and Build, then both furnace books. The full log recorded 50 backpack opens, 52 Build pickers, 50 furnace previews and no logged exceptions. Process checks every five seconds stayed responsive. Private memory during the loop stayed around 317–319 MiB. This short run cannot establish long-term memory stability. |
+| Exit | Save and exit returned to the world list with the test island updated. The log showed a clean partner close. We archived the test island without reopening it. All 15 original game files and 72 profile files matched their backup hashes after cleanup. |
+
+The separate extracted package also rebuilt and passed all 482 groups, 16 report tests, three package checks and the partner recovery and controller self-tests. Local rebuilds can have different DLL hashes.
+
+The old P2 pick marker still draws over the character in **1.3.1-dev**, and that build does not provide animal prompts. Both are tracked for the next build. Door transitions, successful purchases, hazards, vault and market screens, physical pads and a full campaign still need in-game checks.
+
+### Next playtest on a separate Classic island
+
+1. Confirm **Couch Co-op Ready** at the title, choose Controller and have P2 join with Start. Tap B on both pads, then sprint with P2 and release B. Only the tap should open P2’s pack.
+2. Open the same station on both pads, pin different recipes, leave and rejoin. Check both pins and the combined list. Repeat after changing rooms. Return to the title and reload to check that the goals clear.
+3. Try buying the same island simultaneously. Check for one payment, correct prices, warning placement and an unchanged wallet after cancelling. Repeat with a shared skill point. Try an entrance and exit with each controller.
+4. Trigger a rescue in both directions. During each rescue try View + Start, interrupt a hold and disconnect briefly. Check the original countdown and continue with a fresh A press. Let the timer expire on a separate run and check native defeat and reload.
+5. Check vault locations, market costs and actual transfers in the native screen. Compare frozen hits, electric spikes, bow upgrades, sigil use and boss encounters. Check both layouts during dialogue and item rewards.
+6. Keep both players gathering and switching panels during a longer session, then save and reload. Check health, inventory shares, unlocks and controller assignment.
+
+# Earlier 1.3.0-dev test results
 
 Steam Forager 4.1.9 on Windows, build 6160665. Two sets of tests ran in one game process at a time. We used Windows virtual controllers on the installed build and simulated input on a separate instrumented build. Physical controllers and the full campaign remain untested. See the [settings](BALANCE.md) and [build instructions](COUCH.md#rebuild).
 

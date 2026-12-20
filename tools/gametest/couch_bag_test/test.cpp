@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <string>
 bool ReadyForCollection(yyc::CInstance*);
+bool CurrentAnimal(yyc::CInstance*,yyc::CInstance*,int);
 
 #define CHECK(expr) do { if (!(expr)) { \
     std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#expr); std::exit(1); \
@@ -73,6 +74,9 @@ bool spoken=true;
 int chestKind=0,opened=0,conversations=0,blocker=-4;
 int chestSprite=1001;
 bool usable=true,grounded=true,unloaded=false;
+int animalCalls=0,animalDelay=0;
+bool animalDroid=false,missingDelay=false,rangeMissing=false;
+double animalGap=16,animalAlpha=1;
 int reqLength=2;
 int piece=0,uses=0,area=yyc::kRoomGame,barrier=-4;
 bool acting=false;
@@ -119,6 +123,13 @@ CInstance* FindInstance(int id) {
 bool IsDeactivated(const CInstance* p) { return fake::unloaded && (p==&npc || p==&chest); }
 void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
     if(instance==&puzzle) {
+        if(fake::piece==71 || fake::piece==72 || fake::piece==73 || fake::piece==79) {
+            CHECK(fake::acting && player==fake::guest && type==kEvOther && which==kEvUser0+1);
+            CHECK(fake::usable && !fake::animalDelay && !fake::animalDroid);
+            ++fake::animalCalls;
+            if(fake::piece!=79) fake::animalDelay=1800;
+            return;
+        }
         if(fake::piece==210 || fake::piece==211) {
             CHECK(player==fake::host && !fake::acting && !fake::changing && !fake::menu);
             CHECK(type==kEvOther && which==kEvUser0+1 && fake::usable);
@@ -181,6 +192,7 @@ double GetBuiltinReal(CInstance* actor,uint32_t key) {
     if(actor==&puzzle && key==va::YYVar_y && fake::piece==172) return fake::displayY+fake::wave;
     if(actor==&collection) return key==va::YYVar_object_index ? fake::payoutType : 917;
     if (key==va::YYVar_room) return fake::area;
+    if(actor==&puzzle && key==0x01AD8790)return fake::animalAlpha;
     if(actor==&puzzle && key==va::YYVar_id) return 778;
     if(actor==&puzzle && key==va::YYVar_object_index) return fake::piece;
     if(actor==&npc || actor==&chest) {
@@ -212,6 +224,8 @@ bool GetVar(int id,int slot,RValue* out) {
     }
     if(id==42 && (slot==0x573 || slot==0x576)) { *out=Real(slot==0x573?fake::hostHp:fake::hostMax); return true; }
     if(id==917 && slot==(fake::payoutType==125?0x146:0xf8)) {out->kind=kArray;out->i32=73;return true;}
+    if(id==778 && slot==0x6df) {*out=Real(fake::animalDelay);return !fake::missingDelay;}
+    if(id==778 && slot==0x856) {*out=Real(fake::animalDroid);return true;}
     if(id==778 && fake::piece==210 && (slot==0x68c || slot==0x68d || slot==0x690)) {
         *out=Real(fake::towerRoom+(slot==0x68d?0:slot==0x68c?fake::towerOffset-14:fake::towerGear+11));
         return true;
@@ -319,7 +333,7 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
         CHECK(args.size()==3);
         if(a[2]==47) return fake::requestCount?888:kNoOne;
         if(a[2]>=150 && a[2]<=153) return fake::chestKind==a[2]?777:kNoOne;
-        if(a[2]==75 || (a[2]>=164 && a[2]<=207) || a[2]==210 || a[2]==211 || a[2]==276)
+        if((a[2]>=70 && a[2]<=73) || a[2]==79 || a[2]==75 || (a[2]>=164 && a[2]<=207) || a[2]==210 || a[2]==211 || a[2]==276)
             return fake::piece==a[2]?778:kNoOne;
         if (a[2]==109 || a[2]==obj::parStructure) {
             if(fake::crowded && a[0]<fake::stationX-4) return kNoOne;
@@ -421,7 +435,11 @@ BuiltinFn BuiltinAddress(const char* name) {
     CHECK(std::string(name)=="variable_instance_set");
     return fake::namedEnergy ? Marker : nullptr;
 }
-bool CallBuiltin(const char* name,CInstance*,int argc,RValue* arg,RValue* result) {
+bool CallBuiltin(const char* name,CInstance* self,int argc,RValue* arg,RValue* result) {
+    if(std::string(name)=="distance_to_object") {
+        CHECK(self==&puzzle && argc==1 && arg[0].real==43);
+        *result=Real(fake::animalGap);return !fake::rangeMissing;
+    }
     if(argc>0 && arg[0].kind==kArray && arg[0].i32==902) {
         if(std::string(name)=="array_height_2d"){*result=Real(buffRows);return true;}
         CHECK(std::string(name)=="array_length_2d" && argc==2);
@@ -549,6 +567,7 @@ template<> ScriptFn At<ScriptFn>(uint32_t address) {
 
 #include "couch_bag.cpp"
 namespace coop::couch_trade {
+void Reset(){}
 int Bookmark(int) {return -1;}
 bool Resume(yyc::CInstance*,yyc::CInstance*,int,int) {CHECK(false);return false;}
 bool Supports(yyc::CInstance*) {return false;}
@@ -736,7 +755,12 @@ void TestSkillBrowser(yyc::CInstance* first) {
     puts("PASS missing, truncated and invalid trees, locked and learned skills, unavailable or empty points");
 
     fresh();
-    steps(q,2,a,59);CHECK(q.charge==59 && !fake::skillCalls);
+    steps(q,2,a,29);++fake::epoch;steps(q,2,a,65,false);
+    CHECK(!q.charge && q.release && !fake::skillCalls);
+    steps(q,2,0);steps(q,2,a,35);q.device=99;steps(q,2,a,66,false);
+    CHECK(!q.charge && q.release && !fake::skillCalls);
+    puts("PASS shared skill holds cancel across a focus loss or controller reassignment");
+    steps(q,2,0);steps(q,2,a,59);CHECK(q.charge==59 && !fake::skillCalls);
     steps(q,2,0);steps(q,2,a,34);steps(q,2,a|right);
     CHECK(q.skill==16 && !q.charge && q.release);
     steps(q,2,a,80,false);CHECK(!fake::skillCalls);
@@ -1862,6 +1886,40 @@ int main() {
         fake::chestKind=0;
     }
     std::puts("PASS three treasure events, blocked, unloaded, airborne and already opened chest guards");
+    for(int kind:{71,72,73}) {
+        begin();fake::stationX=128;fake::usable=true;fake::piece=kind;
+        yyc::puzzle.x=second.x+9;
+        const auto count=fake::animalCalls;
+        CHECK(CurrentAnimal(&second,&yyc::puzzle,kind));
+        yyc::puzzle.x+=2;CHECK(CurrentAnimal(&second,&yyc::puzzle,kind));
+        yyc::puzzle.x+=40;CHECK(!CurrentAnimal(&second,&yyc::puzzle,kind));
+        frame(0,confirm);yyc::puzzle.x=second.x+9;
+        fake::blocker=333;frame(0,confirm);fake::blocker=-4;
+        fake::animalGap=16.1;frame(0,confirm);fake::animalGap=16;
+        fake::rangeMissing=true;frame(0,confirm);fake::rangeMissing=false;
+        fake::animalAlpha=0;frame(0,confirm);fake::animalAlpha=1;
+        fake::animalDroid=true;frame(0,confirm);fake::animalDroid=false;
+        fake::missingDelay=true;frame(0,confirm);fake::missingDelay=false;
+        fake::usable=false;frame(0,confirm);fake::usable=true;
+        fake::animalDelay=1;frame(confirm,confirm);fake::animalDelay=0;
+        CHECK(fake::animalCalls==count && !fake::acting && !fake::menu);
+        frame(0,confirm);
+        CHECK(fake::animalCalls==count+1 && !fake::acting && fake::animalDelay==1800);
+        for(int i=0;i<16;++i)frame(0,0);
+        frame(0,confirm);
+        CHECK(fake::animalCalls==count+1 && !fake::debits && !fake::shared && !fake::menu);
+        fake::piece=fake::animalDelay=0;
+    }
+    std::puts("PASS moving chicken, sheep and deer use P2 context once, with cooldown, droid, range and wall checks");
+    begin();fake::stationX=128;fake::piece=70;fake::usable=true;
+    yyc::puzzle.x=second.x+8;
+    const int petBefore=fake::animalCalls;
+    frame(0,confirm);fake::piece=79;
+    frame(confirm,confirm);CHECK(fake::animalCalls==petBefore);
+    frame(0,0);frame(0,confirm);
+    CHECK(fake::animalCalls==petBefore+1 && !fake::acting && !fake::debits && !fake::shared);
+    fake::piece=0;
+    std::puts("PASS shared pet uses one fresh A and skips a simultaneous P1 press, cows have no free action");
     begin();fake::stationX=128;fake::chestKind=150;fake::usable=true;
     frame(0,confirm);CHECK(!Confirmation().empty());
     auto chord=report(confirm);chord.down|=give;
@@ -2018,9 +2076,35 @@ int main() {
             CHECK(n>0 && n<60);
         }
         CHECK(meter.Sample(n,60000)==60);
-        CHECK(meter.Sample(59,610000)==1);
+        CHECK(meter.Sample(59,610000)==0);
     }
     std::puts("PASS one-second shared holds at 30, 38, 60 and 120 Hz, with no free progress through a stall");
+    for(int hz:{30,38,60,120}) {
+        coop::ConfirmHold meter{};
+        int n=meter.Sample(0,0,75);
+        for(int i=1;60000*i/hz<75000;++i) {
+            n=meter.Sample(n,60000*i/hz,75);
+            CHECK(n>0 && n<75);
+        }
+        CHECK(meter.Sample(n,75000,75)==75);
+        CHECK(meter.Sample(74,90001,75)==0);
+    }
+    std::puts("PASS boss sigils require a continuous 1.25 seconds at four frame rates");
+    {
+        coop::PackTap tap;
+        auto start=[&](){
+            CHECK(!tap.Sample(true,true,false,1,7,0));
+            CHECK(!tap.Sample(false,true,false,1,7,9000));
+        };
+        start();CHECK(tap.Sample(false,false,true,1,7,16200));
+        CHECK(!tap.Sample(false,false,true,1,7,16201));
+        start();CHECK(!tap.Sample(false,false,true,1,7,18000));
+        start();CHECK(!tap.Sample(false,false,true,2,7,16200));
+        start();CHECK(!tap.Sample(false,false,true,1,8,16200));
+        CHECK(!tap.Sample(true,true,false,1,7,0));
+        CHECK(!tap.Sample(false,false,true,1,7,15001));
+    }
+    std::puts("PASS pack tap requires a short press, same slot, continuous focus and fresh release");
     for(int owner:{1,2}) {
         begin();fake::area=8;fake::stationX=149;fake::piece=165;
         fake::guestY=28;yyc::puzzle.x=owner==1?first.x:second.x;

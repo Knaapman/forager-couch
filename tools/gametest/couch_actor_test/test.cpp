@@ -17,7 +17,8 @@ template<> ScriptFn At<ScriptFn>(uint32_t);
 namespace sim {
 yyc::CInstance one{1,660,640,3},two{2,676,640,3},mob{3,692,640,20},rock{4,689,640,9};
 yyc::CInstance puzzle{10,0,0,0};
-int puzzleKind=0;
+int puzzleKind=0,groundCursors=0,markerSize=1;
+double markerLift=0;
 int mobKind=23,projectileKind=0;
 int beamMask=0,beamLength=2;
 double beamEnd=740;
@@ -112,6 +113,7 @@ double GetBuiltinReal(CInstance* p,uint32_t k){
     return 0;
 }
 bool GetVar(int id,int k,RValue* r){
+    if(id==rock.id && (k==0x799 || k==0x432)) {*r=Real(k==0x799?markerSize:markerLift);return true;}
     if(k==0x626) {
         CHECK(id==rock.id && projectileKind==318);
         r->kind=kArray;r->i32=933;return true;
@@ -125,6 +127,7 @@ bool GetVar(int id,int k,RValue* r){
         else return false;
         return true;
     }
+    if(k==0x197 && id==rock.id && projectileKind==38){*r=Real(2);return true;}
     if(k==0x197){ CHECK(id==2 && live);*r=Real(damage);return true;}
     if(k==0x535){r->kind=kArray;return true;}
     if(k==0x897)return false;
@@ -168,8 +171,15 @@ RValue ArrayElement(RValue* array,int i) {
     }
     CHECK(i>=0 && i<4);return Real(gear[i]);
 }
-double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
+double CallReal(CInstance* self,const char* fn,std::initializer_list<double> args) {
     auto a=args.begin();std::string n(fn);
+    if(n=="draw_sprite") {
+        CHECK((self==&two || self==&rock) && args.size()==4 && a[1]==0);
+        CHECK(a[0]==(markerSize>=2 && markerSize<=4?1209+markerSize:1209));
+        CHECK(a[2]==rock.x && a[3]==rock.y+markerLift);
+        ++groundCursors;
+        return 0;
+    }
     if(n=="collision_line" && projectileKind==318 && (a[4]==one.id || a[4]==two.id)) {
         CHECK(args.size()==7 && a[0]==rock.x && a[1]==rock.y && a[2]==beamEnd && a[3]==650 &&
               a[5]==1 && a[6]==0);
@@ -350,7 +360,8 @@ bool NativeUI(yyc::CInstance*){return sim::menu;}
 bool BagOpen(int n){return n==2?sim::bag:n==1 && sim::hostBag;}
 void CloseBag(int){sim::bag=false;}
 void ClosePersonal(){sim::bag=false;}
-void Reset(){sim::bag=sim::captured=false;}
+bool pinned=false;
+void Reset(bool keepGoals){sim::bag=sim::captured=false;if(!keepGoals)pinned=false;}
 void HostStep(yyc::CInstance*){if(sim::removeActor==1) sim::hostAlive=false;}
 bool Tick(yyc::CInstance*,yyc::CInstance*,const couch_input::Pad&){
     CHECK(sim::hostAlive);
@@ -400,26 +411,35 @@ int main(){
         CHECK(facing==-1 && aimX==two.x-23 && actor::preview.target==rock.id);
         auto drawMarker=[](){
             gui::marks.clear();gui::recording=true;
+            groundCursors=0;
             actor::DrawShot();
+            CHECK(gui::marks.empty() && groundCursors==0);
+            actor::DrawGroundAim(&two);
             gui::recording=false;
-            return gui::marks.size();
+            return groundCursors;
         };
         hostBag=true;step();
-        CHECK(drawMarker()==16 && actor::preview.target==rock.id);
-        for(const auto& rect:gui::marks) {
-            CHECK(!rect.Contains(rock.x,rock.y));
-            CHECK(rect.x1>=std::round(rock.x)-9 && rect.x2<=std::round(rock.x)+9);
-            CHECK(rect.y1>=std::round(rock.y)-9 && rect.y2<=std::round(rock.y)+9);
-        }
+        CHECK(drawMarker()==1 && actor::preview.target==rock.id);
+        CHECK(actor::preview.parent==80);
+        actor::EnableGroundLayer(false,true);
+        CHECK(drawMarker()==0);
+        actor::DrawResourceAim(&two,false);actor::DrawResourceAim(&rock,true);
+        CHECK(!groundCursors);
+        markerLift=-2.5;
+        for(markerSize=1;markerSize<=5;++markerSize) actor::DrawResourceAim(&rock,false);
+        CHECK(groundCursors==5);
+        markerSize=1;markerLift=0;
+        actor::EnableGroundLayer(false,false);
+        puts("PASS resource cursor follows size and vertical offset without a second foreground copy");
         hostBag=false;
         rock.hp=0;CHECK(drawMarker()==0);rock.hp=9;
         bag=true;step();CHECK(drawMarker()==0);
-        bag=false;step();CHECK(drawMarker()==16);
+        bag=false;step();CHECK(drawMarker()==1);
         menu=true;step();CHECK(drawMarker()==0);
-        menu=false;step();CHECK(drawMarker()==16);
+        menu=false;step();CHECK(drawMarker()==1);
         for(int kind:{287,324,265}) {
             coverKind=kind;step(1,rt);CHECK(drawMarker()==0 && hits==0);
-            coverKind=0;step();CHECK(drawMarker()==16);
+            coverKind=0;step();CHECK(drawMarker()==1);
         }
         home::Config().hud=0;step();CHECK(drawMarker()==0);
         home::Config().hud=1;
@@ -650,6 +670,48 @@ int main(){
     step();CHECK(P2Down() && !p.hp && g.rescue.remaining<left);
     lead(90,a);CHECK(!Reviving() && p.hp==2 && one.hp==3);
     puts("PASS unplug on the lethal frame or mid-hold preserves the original rescue timer and requires a fresh hold");
+    {
+        constexpr unsigned leave=start|XINPUT_GAMEPAD_BACK;
+        p.hp=0;step();lead(60,a);
+        const auto remaining=g.rescue.remaining;
+        step(1,leave,0,0,true,0,0,a);
+        CHECK(P2Down() && !g.rescue.abort && g.rescue.progress==61*unit && g.rescue.remaining==remaining-unit);
+        lead(29,a);CHECK(!Reviving() && !NativeDeathActive() && p.hp==2);
+        one.hp=0;report.down=leave;report.pressed=start;Tick(&one);
+        CHECK(Active());step();CHECK(P1Down());
+        for(int i=0;i<60;++i) step(1,leave);
+        CHECK(P1Down() && !g.rescue.abort && g.rescue.remaining==11*kSecond);
+        step();step(90,a);CHECK(!Reviving() && one.hp==2);
+        g.invulnerable=0;Hurt(1,args);CHECK(!p.hp);
+        report.down=leave;report.pressed=start;Tick(&one);CHECK(Active());
+        step(1,leave);CHECK(P2Down());step(1,0,0,0,false);CHECK(g.rescue.missing);
+        live=false;step(5,0,0,0,false);CHECK(P2Down() && !NativeDeathActive());
+        step(1,leave);CHECK(P2Down() && live && !g.rescue.abort);
+        room=14;live=false;step(60,0,0,0,false);
+        CHECK(P2Down() && g.rescue.missing && g.room==14 && live && g.rescue.remaining<11*kSecond);
+        step();lead(90,a);CHECK(!Reviving() && p.hp==2);
+        room=yyc::kRoomGame;one.hp=3;step();
+        puts("PASS View+Start cannot abort, renew or skip an assist; unplug during a room change keeps the timer running");
+        auto& pin=couch_items::pinned;
+        pin=true;room=14;step();CHECK(pin && Active());
+        room=yyc::kRoomGame;step();CHECK(pin && Active());
+        step(1,leave);CHECK(pin && !Active());
+        step(1,start);CHECK(pin && Active());
+        step(1,0,0,0,false);CHECK(pin && !Active());
+        Reset();CHECK(!pin);
+        step(1,start);pin=true;room=9;step();CHECK(pin && !Active());
+        room=yyc::kRoomGame;step(16);CHECK(pin && Active());
+        p.hp=0;one.hp=0;step();CHECK(NativeDeathActive() && pin);
+        one.hp=3;step();CHECK(pin && p.hp==1);
+        step(1,leave);CHECK(!Active() && pin);
+        slot=2;step();CHECK(!pin && !Active());
+        step(1,start);pin=true;slot=3;step();CHECK(!pin && !Active());
+        step(1,start);pin=true;slot=-1;step();CHECK(!pin && !Active());
+        step(1,start);CHECK(!Active());
+        slot=3;step(1,start);pin=true;room=13;step();CHECK(!pin && !Active());
+        room=yyc::kRoomGame;step(1,start);CHECK(Active());
+        puts("PASS recipe pins survive room changes, defeat, leave and unplug; title, invalid world and slot changes clear them");
+    }
     {
         constexpr unsigned rollNow=couch_input::kLT|XINPUT_GAMEPAD_X;
         one.hp=0;p.energy=60;step();
@@ -901,6 +963,16 @@ int main(){
     for(int i=0;i<8;++i)actor::Step();
     gear[3]=-4;actor::Equip(&one,0);ammo=2;
     puts("PASS quiver fires on an empty backpack, bypasses retry and leaves arrow stock untouched");
+    gear[3]=176;
+    CHECK(actor::AttackReady(&one) && checks==1 && ammo==2);
+    gear[3]=-4;
+    CHECK(actor::AttackReady(&one) && checks==2 && ammo==1);
+    gear[2]=287;
+    CHECK(!actor::AttackReady(&one) && p.tool==287 && checks==2 && ammo==1);
+    gear[2]=126;
+    CHECK(!actor::AttackReady(&one) && p.tool==126 && checks==2 && ammo==1);
+    menu=true;CHECK(!actor::AttackReady(&one) && checks==2 && ammo==1);menu=false;ammo=2;
+    puts("PASS bow tier changes do not spend arrows and live Quiver ownership controls the next shot");
     traceMode=true;extraCount=2;ballistics=2;hits=0;
     place(mob,64,0);place(extras[0],62,-17);place(extras[1],62,17);
     CHECK(actor::AttackReady(&one));strike();
@@ -1071,6 +1143,39 @@ int main(){
         actor::EnemyContact(&rock,&two,0,nullptr);CHECK(p.hp==3 && !g.invulnerable);
     }
     projectileKind=303;actor::EnemyContact(&rock,&two,0,nullptr);CHECK(p.hp==3);
+    {
+        room=g.room;Regroup(&one,float(one.x),float(one.y),Screen(&one,float(one.x),float(one.y)));
+        step();place(rock,0,0);
+        projectileKind=38;
+        auto hit=yyc::Real(2);yyc::RValue* impact[]={&hit};
+        p.hp=3;g.invulnerable=0;
+        actor::EnemyContact(&rock,&two,0,nullptr);CHECK(p.hp==3);
+        hit.real=1;actor::EnemyContact(&rock,&two,1,impact);CHECK(p.hp==3);
+        hit.real=2;rock.x+=4;actor::EnemyContact(&rock,&two,1,impact);CHECK(p.hp==3);rock.x-=4;
+        actor::EnemyContact(&rock,&two,1,impact);CHECK(p.hp==1);
+        actor::EnemyContact(&rock,&two,1,impact);CHECK(p.hp==1 && g.invulnerable==60);
+        puts("PASS electric spike needs direct overlap and exact trap damage, with no enemy HP requirement");
+        projectileKind=308;projectileOwner=mob.id;hit.real=1;p.hp=3;
+        actor::EnemyContact(&rock,&two,1,impact);CHECK(!g.iced && p.hp==3);
+        g.invulnerable=0;g.dodge.frames=8;
+        actor::EnemyContact(&rock,&two,1,impact);CHECK(!g.iced && p.hp==3);
+        g.dodge.frames=0;projectileOwner=one.id;
+        actor::EnemyContact(&rock,&two,1,impact);CHECK(!g.iced && p.hp==3);
+        projectileOwner=mob.id;
+        actor::EnemyContact(&rock,&two,1,impact);CHECK(g.iced==120 && p.hp==2);
+        const auto x=two.x,energy=double(p.energy);
+        menu=true;step(15);CHECK(g.iced==120);
+        menu=false;step(10,rt,1);CHECK(g.iced==110 && x==two.x && p.energy==energy);
+        step(110,XINPUT_GAMEPAD_X|couch_input::kLT,1);
+        CHECK(!g.iced && two.x==x && !g.dodge.frames && p.energy==energy);
+        step(1,0,1);CHECK(two.x>x);
+        step(1,0,-1);
+        place(rock,0,0);p.hp=2;g.invulnerable=0;
+        actor::EnemyContact(&rock,&two,1,impact);CHECK(g.iced==120 && p.hp==1);
+        g.invulnerable=0;actor::EnemyContact(&rock,&two,1,impact);CHECK(!g.iced && !p.hp);
+        step();lead(90,a);CHECK(!Reviving() && !g.iced);
+        puts("PASS hostile ice freezes only on HP loss; native menus pause it, and thaw or revival returns movement");
+    }
     projectileKind=318;
     auto oneHit=yyc::Real(1),flag=yyc::Real(0);
     yyc::RValue* beamArgs[]={&oneHit,&flag};
