@@ -5,6 +5,7 @@
 #include "couch_party.h"
 #include "couch_items.h"
 #include "couch_build.h"
+#include "couch_craft.h"
 #include "gui.h"
 #include "puppet.h"
 #include "log.h"
@@ -452,9 +453,16 @@ void Draw(yyc::CInstance* world,int view) {
         yyc::Free(&points);
         vitals::Progress(w,h,!c.progression,partner.level,partner.xp,Color(c.color1),Color(c.color2),unspent);
     }
-    if(c.hud && !couch::P1Down() && Data().hp>0) for(int i=0;i<2;++i) {
+    if(c.hud && gui::ContextHintsAllowed() && !couch::P1Down() && Data().hp>0) for(int i=0;i<2;++i) {
         if(i?right:left) continue;
-        auto status=couch_build::Progress(i+1);
+        // Advance each list exactly once per visible turn. Independent
+        // clocks can skip a deficit permanently when two goals rotate.
+        const auto turn=unsigned(now/3000);
+        auto status=couch_build::Progress(i+1,turn);
+        auto recipe=couch_craft::Progress(i+1,turn);
+        if(status.empty()) status=recipe;
+        else if(!recipe.empty()) status=turn%2 ? couch_craft::Progress(i+1,turn/2)
+                                             : couch_build::Progress(i+1,turn/2);
         if(status.empty()) continue;
         const double scale=(std::min)(s*.84,w*.43/(Translate(status).size()*16+28));
         Label(i?w-12*s:12*s,(i && view==3?h*.5:0)+(i && view==3?107:136)*s,

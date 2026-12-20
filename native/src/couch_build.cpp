@@ -13,11 +13,12 @@ namespace coop::couch_build {
 namespace {
 using namespace yyc;
 constexpr int kStructures=0x83E;
-constexpr uint32_t kStructureGet=0x0070DD60, kMaxBuild=0x00840EA0;
+constexpr uint32_t kStructureGet=0x0070DD60, kMaxBuild=0x00840EA0, kItemCount=0x006AB090;
 constexpr int kRows=5;
 struct Material {
     int item, quantity;
     std::string name;
+    int have=-1;
 };
 struct Entry {
     int index, object, sprite;
@@ -41,7 +42,7 @@ Panel panels[2];
 struct Goal {
     Entry entry{};
     unsigned ticks=0;
-    std::string status;
+    std::vector<std::string> lines;
 };
 Goal goals[2];
 bool Valid(int owner) { return owner==1 || owner==2; }
@@ -76,6 +77,16 @@ int Table(CInstance* first,RValue& table) {
     if (data<=0 || !GetVar(data,kStructures,&table)) return -1;
     const int count=Length(first,table);
     return count<=1024 ? count : -1;
+}
+// ItemCount includes shared storage. An unknown count must never look
+// like a shortage. MaxBuild remains the game's authority on placement.
+int Stock(CInstance* first,int item) {
+    RValue arg=Real(item),out{};
+    RValue* args[]={&arg};
+    At<ScriptFn>(kItemCount)(first,first,&out,1,args);
+    const double n=IsNumber(out)?ToReal(out):-1;
+    Free(&out);
+    return n>=0 && n<=2147483647. && n==std::floor(n)?int(n):-1;
 }
 // StructureGet applies the game's current discounts and rounding. Copy the
 // numeric fields before freeing its array. Never display raw base prices.
@@ -141,6 +152,7 @@ void Refresh(CInstance* first,Panel& ui) {
         row.cost.clear();
         row.ready=Current(first,row) && Check(first,row.index,kStructureGet) &&
                   (i!=ui.row || Materials(first,row)) && Check(first,row.index,kMaxBuild);
+        if(i==ui.row) for(auto& part:row.cost) part.have=Stock(first,part.item);
     }
 }
 void Trace(const Panel& ui,int owner) {
@@ -152,7 +164,11 @@ void Trace(const Panel& ui,int owner) {
 } // namespace
 
 void ClearTracking() { for(auto& goal:goals) goal={}; }
-std::string Progress(int owner) { return Valid(owner)?goals[owner-1].status:""; }
+std::string Progress(int owner,unsigned page) {
+    if(owner!=1 && owner!=2) return {};
+    const auto& lines=goals[owner-1].lines;
+    return lines.empty()?std::string{}:lines[page%lines.size()];
+}
 void Track(CInstance* first) {
     // Update from native prices and counts, including storage. This never
     // reserves materials. The other player can still spend them at any time.
@@ -167,18 +183,14 @@ void Track(CInstance* first) {
         const bool ready=Check(first,entry.index,kMaxBuild);
         if(ready && !entry.ready) home::Notify(entry.name+" ready",i+1);
         entry.ready=ready;
-        if(ready) {goal.status=entry.name+" ready";continue;}
-        std::vector<std::string> missing;
+        goal.lines.clear();
+        if(ready) {goal.lines.push_back(entry.name+" ready");continue;}
         for(const auto& part:entry.cost) {
-            RValue arg=Real(part.item),out{};
-            RValue* args[]={&arg};
-            At<ScriptFn>(0x006AB090)(first,first,&out,1,args);
-            const double n=IsNumber(out)?ToReal(out):-1;
-            Free(&out);
-            if(n>=0 && n<part.quantity && n==std::floor(n))
-                missing.push_back(std::to_string(part.quantity-int(n))+" "+part.name);
+            const int have=Stock(first,part.item);
+            if(have>=0 && have<part.quantity)
+                goal.lines.push_back(entry.name+"   "+std::to_string(part.quantity-have)+" "+part.name);
         }
-        goal.status=entry.name+"   "+(missing.empty()?"check cost":missing[(goal.ticks/120)%missing.size()]);
+        if(goal.lines.empty()) goal.lines.push_back(entry.name+"   check cost");
     }
 }
 bool Active(int owner) { return Valid(owner) && !panels[owner-1].groups.empty(); }
@@ -301,33 +313,46 @@ void Draw(CInstance* world,int owner,bool bottom) {
     const int start=ui.start();
     for (int i=start;i<start+kRows && i<int(group.rows.size());++i) {
         const auto& entry=group.rows[i];
-        const int cy=105+(i-start)*34;
-        if (i==ui.row) band(cy-16,32,gui::Rgb(34,81,104));
+        const int cy=101+(i-start)*30;
+        if (i==ui.row) band(cy-14,28,gui::Rgb(34,81,104));
         if (entry.width>0 && entry.height>0) {
-            const double scale=28*s/(std::max)(entry.width,entry.height);
+            const double scale=25*s/(std::max)(entry.width,entry.height);
             gui::SpritePart(entry.sprite,0,0,0,entry.width,entry.height,
                 x+27*s-entry.width*scale*.5,y+cy*s-entry.height*scale*.5,scale,scale);
         }
         text(51,cy,entry.name,fit(entry.name,.88,15.),i==ui.row?white:soft);
         text(414,cy,entry.ready?(nl?"klaar":"ready"):"-",.74,entry.ready?accent:soft,gui::kAlignRight);
     }
-    band(261,2,gui::Rgb(46,66,92));
-    text(18,280,nl?"materiaal":"materials",.75,gold);
-    if (!selected.ready)
-        text(414,280,"need materials",.74,ui.warning?red:soft,gui::kAlignRight);
+    band(237,2,gui::Rgb(46,66,92));
     const int count=int(selected.cost.size());
     const int pages=(std::max)(1,(count+3)/4);
     const int page=(ui.ticks/135)%pages;
-    if (pages>1) text(179,280,std::to_string(page+1)+"/"+std::to_string(pages),.67,soft);
+    const bool missing=std::any_of(selected.cost.begin(),selected.cost.end(),[](const Material& m){
+        return m.have>=0 && m.have<m.quantity;
+    });
+    if(count) {
+        std::string heading=nl?"materiaal":"material";
+        if(pages>1) heading+=" "+std::to_string(page+1)+"/"+std::to_string(pages);
+        text(18,252,heading,.70,gold);
+        text(313,252,nl?"heb / nodig":"have / need",.70,soft,gui::kAlignRight);
+        text(414,252,nl?"tekort":"short",.70,missing?red:soft,gui::kAlignRight);
+    } else text(18,252,nl?"kosten onbekend":"cost unavailable",.75,soft);
     for (int i=0;i<4 && page*4+i<count;++i) {
         const auto& material=selected.cost[page*4+i];
-        const double left=27+204*(i%2), cy=308+28*(i/2);
-        couch_items::DrawIcon(world,material.item,x+left*s,y+cy*s,23*s);
-        const auto label=std::to_string(material.quantity)+" "+material.name;
-        text(left+17,cy,label,fit(label,.75,9.5),white);
+        const int cy=274+22*i;
+        const bool known=material.have>=0;
+        const int deficit=known?(std::max)(0,material.quantity-material.have):0;
+        const auto counts=(known?std::to_string(material.have):"?")+" / "+std::to_string(material.quantity);
+        const auto shortage=known?std::to_string(deficit):"?";
+        couch_items::DrawIcon(world,material.item,x+27*s,y+cy*s,20*s);
+        text(44,cy,material.name,fit(material.name,.74,8.3),white);
+        text(313,cy,counts,fit(counts,.74,7.9),deficit?red:white,gui::kAlignRight);
+        text(414,cy,shortage,fit(shortage,.74,5.3),deficit?red:soft,gui::kAlignRight);
     }
     band(355,59,gui::Rgb(26,42,63));
-    text(18,372,nl?"a plaatsen":"a place",.85,selected.ready?accent:ui.warning?red:soft);
+    const char* action=selected.ready?(nl?"a plaatsen":"a place"):
+        missing?(nl?"te weinig":"need materials"):(nl?"niet beschikbaar":"unavailable");
+    text(18,372,action,.80,selected.ready?accent:ui.warning?red:soft);
     text(414,372,nl?"x land kopen":"x land map",.8,white,gui::kAlignRight);
     const auto& goal=goals[owner-1];
     const bool tracked=!goal.entry.name.empty() && goal.entry.index==selected.index;

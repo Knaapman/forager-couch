@@ -2,9 +2,22 @@
 
 Steam Forager 4.1.9 on Windows, build 6160665. Two sets of tests ran in one game process at a time. We used Windows virtual controllers on the installed build and simulated input on a separate instrumented build. Physical controllers and the full campaign remain untested. See the [settings](BALANCE.md) and [build instructions](COUCH.md#rebuild).
 
-## Personal menus and controller update
+## Recipe book and building costs
 
-The installed DLL has SHA-256 `4FB4A333904BE0C4CD72D18536ED690A3F1C3B67C13589B6AADC8D3C55146CD1`. The checks below used one disposable Classic island. This release has no simulated input files or test commands.
+The installed DLL has SHA-256 `6827B5EAA1252F02516C61A4FD73FD097296727CB0807141AD21CFF526C0FA57`. We ran it through Steam using two virtual Xbox controllers on a disposable Classic island. This is the packaged mod without test input files or game commands.
+
+| Check | Observed in the game |
+| --- | --- |
+| Two players at one furnace | Both regular panels showed seven recipes and a material warning. Start opened nine verified recipes for each player. P1 viewed two locked glass batches and P2 viewed two locked steel batches. They could pin both. A and a held Y in the book left both panels open with 24 coal still in stock. |
+| Different panels | P1 planned two coal while P2 inspected a furnace costing 13 stone and a forge costing four iron ingots and four bricks. P2 tracked the forge alongside steel. After closing, both goals rotated on P2’s side. |
+| Gathering and spending | P2 chopped two trees. P1’s list went from missing four wood to missing two, then showed four of four wood and materials ready while P2 was still playing. A in the book made no order. Back at the original quantity of one, A spent exactly two wood and started one coal. The pinned quantity of two showed a shortage of two wood again. |
+| Running job and exit | P1 viewed the book during crafting, unpinned and returned after completion. Stock reached 25 coal. P2 left and the test slot closed with no pending partner writes. The test island was archived. All 15 existing game files and 72 profile files in the active profile backup matched their pre-test hashes. |
+
+The live check covered this furnace and early building list. Other stations, storage, recipe unlock changes and unusual screen sizes have simulated coverage only for this feature. We have not tried this version with physical controllers.
+
+## Earlier personal menus and controller update
+
+The previous DLL had SHA-256 `4FB4A333904BE0C4CD72D18536ED690A3F1C3B67C13589B6AADC8D3C55146CD1`. The checks below used one disposable Classic island. This release has no simulated input files or test commands.
 
 | Where | What happened |
 | --- | --- |
@@ -39,7 +52,7 @@ A separate disposable copy of a level-65 island from 4.1.6 produced a missing-co
 
 ## Offline checks for this build
 
-The 16 offline suites passed **414 simulated groups**. Input 16, backpack and menus 127, actor 63, camera 18, crafting 42, placement 11, saving 23, backup 4, skills 10, XP 16, digging 10, meals 14, combat 25, timed potions 15, spawn scheduler 8 and installer 12. The partner recovery self-test and 16 report reader tests passed separately.
+The 16 offline suites passed **423 simulated groups**. Input 16, backpack and menus 128, actor 63, camera 18, crafting 50, placement 11, saving 23, backup 4, skills 10, XP 16, digging 10, meals 14, combat 25, timed potions 15, spawn scheduler 8 and installer 12. The partner recovery self-test and 16 report reader tests passed separately.
 
 The combat tests exercise the production event handler with a mock game, including a simulated exception, a replaced target and an immune phase. One group varies attack speeds, attack powers and the modifier across 1,296 combinations. This checks the arithmetic with direct damage and no game bonuses. The potion and spawn fixtures use invented data. The installer uses temporary files and fixture hashes.
 

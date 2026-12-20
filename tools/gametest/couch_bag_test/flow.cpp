@@ -179,24 +179,58 @@ int main(){
     Frame(Right,Right);Frame();
     CHECK(couch_build::Active(1) && couch_build::Active(2) && !SharedMenu() && !fake::menu);
     CHECK(gui::Has("p1 build") && gui::Has("p2 build",true));
-    CHECK(gui::Has("7 stone") && gui::Has("7 stone",true));
+    auto material=[](int owner,const char* label,const char* counts,const char* shortage) {
+        const auto& rows=gui::rows;
+        for(size_t i=0;i+2<rows.size();++i) {
+            const auto& name=rows[i]; const auto& pair=rows[i+1]; const auto& gap=rows[i+2];
+            if((name.x>=gui::width*.5)!=(owner==2) || name.value!=label ||
+               pair.value!=counts || gap.value!=shortage) continue;
+            CHECK(name.y==pair.y && name.y==gap.y && name.align==gui::kAlignLeft &&
+                  pair.align==gui::kAlignRight && gap.align==gui::kAlignRight);
+            auto width=[](const gui::Row& r){return 16*r.scale*home::Translate(r.value).size();};
+            CHECK(name.x+width(name)<pair.x-width(pair) && pair.x<gap.x-width(gap));
+            return true;
+        }
+        return false;
+    };
+    CHECK(gui::Has("have / need") && gui::Has("short",true));
+    CHECK(material(1,"stone","8 / 7","0") && material(2,"stone","8 / 7","0"));
     Frame(Down,XINPUT_GAMEPAD_RIGHT_SHOULDER); Frame();
-    CHECK(gui::Has("4 wood") && gui::Has("1 stone") && gui::Has("3 wood",true));
+    CHECK(material(1,"wood","10 / 4","0") && material(1,"stone","8 / 1","0"));
+    CHECK(material(2,"wood","10 / 3","0") && !material(2,"stone","8 / 1","0"));
     CHECK(!tabs && couch_build::Selected(1)==2 && couch_build::Selected(2)==5);
     fake::stonePrice=9;
     Frame(Up,XINPUT_GAMEPAD_LEFT_SHOULDER); Frame();
-    CHECK(gui::Has("9 stone") && gui::Has("9 stone",true));
+    CHECK(material(1,"stone","8 / 9","1") && material(2,"stone","8 / 9","1"));
+    CHECK(gui::Has("need materials") && gui::Has("need materials",true));
     Frame(A,A);Frame();
     CHECK(!fake::cursorCount && !fake::menu && !tabs && !fake::debits);
+    auto refreshBuild=[](){for(int tick=0;tick<15;++tick) Frame();};
+    fake::grid[1].amount=0;refreshBuild();
+    CHECK(material(1,"stone","0 / 9","9") && material(2,"stone","0 / 9","9"));
+    fake::storedStone=6;fake::stonePrice=7;refreshBuild();
+    CHECK(material(1,"stone","6 / 7","1") && material(2,"stone","6 / 7","1"));
+    fake::unreadableStone=true;refreshBuild();
+    CHECK(material(1,"stone","? / 7","?") && material(2,"stone","? / 7","?"));
+    fake::unreadableStone=false;fake::storedStone=12345678;fake::stonePrice=700000;refreshBuild();
+    CHECK(material(1,"stone","12345678 / 700000","0") && gui::Has("a place"));
+    fake::storedStone=0;fake::extraMaterials=true;
     fake::stonePrice=7;
+    refreshBuild();
+    CHECK(gui::Has("material 1/2") && gui::Has("material 1/2",true));
+    for(int tick=0;tick<70;++tick) Frame();
+    CHECK(gui::Has("material 2/2") && material(2,"wood","10 / 13","3"));
+    CHECK(!fake::cursorCount && !fake::debits);
+    fake::extraMaterials=false;fake::grid[1].amount=8;refreshBuild();
+    puts("PASS building stock includes storage, zero and unknown counts, discounted costs, paged shortages and no debits");
     for (auto dim : {std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160},{1024,768}}) {
         gui::width=dim.first; gui::height=dim.second;
         for (int view : {1,2,3}) {
             Frame(0,0,0,0,view);
             CHECK(gui::Has("p1 build") && gui::Has("p2 build",true));
+            CHECK(material(1,"stone","8 / 7","0") && material(2,"stone","8 / 7","0"));
         }
     }
-    CHECK(gui::Has("7 stone") && gui::Has("7 stone",true));
     Frame(R3,R3);Frame();
     CHECK(gui::Has("r3 untrack") && gui::Has("r3 untrack",true));
     CHECK(couch_build::Progress(1)=="furnace ready" && couch_build::Progress(2)=="furnace ready");

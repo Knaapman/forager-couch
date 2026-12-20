@@ -71,6 +71,8 @@ For an extra **cyan P2 bar**, tap **View** on P2. From the first setting press *
 | Split a stack evenly | Tap RT | Tap RT |
 | Take a stack / give a stack | A / X | A / X |
 | Personal crafting at a supported station | A or LT + A | A or LT + A |
+| Inspect costs and locked recipes | Start at a station | Start at a station |
+| Pin or unpin a recipe in the book | Click the right stick | Click the right stick |
 | Select recipe / quantity | Up or Down / Left or Right | Up or Down / Left or Right |
 | One or up to ten | X | X |
 | Preview a large furnace order | Hold RT and tap X | Hold RT and tap X |
@@ -81,6 +83,17 @@ For an extra **cyan P2 bar**, tap **View** on P2. From the first setting press *
 Use the stick to browse without changing shares. In the grid, LT filters the list. On an item card, LT uses one serving. Hold D-pad Left or Right to repeat a transfer. For odd totals the larger share keeps the extra item. Filters are independent and reset on close.
 
 Your personal panels keep the world running. Choose a safe spot. The other player can keep playing or open their own panel at the same time. If both confirm a job at the same furnace, the first accepted job gets it. Quick recipes cover coal, bricks, iron ingots and gold ingots when unlocked. Materials, tool unlocks and progression are shared. The P1 and P2 counts divide one real backpack. The game can draw from both shares when crafting.
+
+## Plan a recipe before you have the materials
+
+1. At a supported station, press **A** or **LT + A**. Tap **Start** in your personal panel. You can also do this while viewing a running job or choosing its next batch. A confirmed follow-up must finish or be cancelled first.
+2. Use **LB / RB** or **Up / Down** to browse the station’s verified recipes, including locked ones. **Left / Right** changes the planned quantity even when you have nothing. Hold the direction to count faster.
+3. Read **Have / Need** and **Short**. For example, two batches of coal cost four wood. If your partner collects two wood, the shortage drops to two. A dash means you have enough of that material. A question mark means the stock could not be read. **Locked** still applies when the materials are ready.
+4. Click the **right stick (R3)** to pin your shopping list. Press **B** once to return to the station and again to go back to gathering. The pin follows the shared stock as either player gathers or spends. Click R3 again on the same recipe and quantity to clear it, or pin a new one to replace it.
+
+Each player can track one recipe and one building. If you have both, your HUD alternates between them. Open **D-pad Right** to see building costs and use **R3** there to track a building. The building list covers unlocked structures.
+
+The book is for planning only. It never reserves materials, spends, queues a job or changes the quantity on your order. **B** or **Start** returns to the regular panel. Choose the actual quantity there and press **A** to craft. Pins last for the current co-op session in the overworld. The book can only show recipes the mod recognizes or has verified this session. For anything else, go back and hold **Y** for Forager’s full menu.
 
 ## Check an item or heal
 

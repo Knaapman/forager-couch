@@ -8,7 +8,7 @@ $original=$worker.PriorityClass
 try {
     $worker.PriorityClass='Idle'
     $total=0
-    $required=@{input=16; bag=127; actor=63; view=18; craft=42; place=11; save=23; backup=4; learn=10; xp=16; dig=10; meals=14; combat=25; buffs=15; spawn=8}
+    $required=@{input=16; bag=128; actor=63; view=18; craft=50; place=11; save=23; backup=4; learn=10; xp=16; dig=10; meals=14; combat=25; buffs=15; spawn=8}
     foreach($part in 'input','bag','actor','view','craft','place','save','backup','learn','xp','dig','meals','combat','buffs','spawn') {
         $script=Join-Path $PSScriptRoot ("couch_"+$part+"_test\run.cmd")
         $report=@(& $script)

@@ -8,11 +8,13 @@ Install the Visual Studio C++ x86 tools and Windows SDK. Run the following in Po
 .\tools\gametest\couch_craft_test\run.cmd
 ```
 
-The test binary compiles the production station code against simulated game objects, scripts, inventory and controller reports. It uses synthetic prices and representative item numbers. It neither runs Forager nor reads a real controller, save or Steam session. A passing run prints 35 PASS lines and exits with status 0.
+The test binary compiles the production station code against simulated game objects, scripts, inventory and controller reports. It uses synthetic prices and representative item numbers. It neither runs Forager nor reads a real controller, save or Steam session. A passing run prints 50 PASS lines and exits with status 0.
 
 The checks cover the private panels, delayed native menu handoff, observed batches and singles, 64 candidate recipe shapes, six ingredients, price and batch changes, concurrent jobs, status, reminders, follow-up orders, interruption recovery and refunds. Twelve cases change the station, materials or recipe during the final debit. The tests also exercise both players trying to queue at one station, different stations competing for the last materials, bulk inputs, repeat previews and cancellation before payment. Synthetic results cannot establish actual item eligibility, native event timing, timer units, menus, rewards or TV readability.
 
 ## What the mod recognizes
+
+The recipe book tests exercise both owners, locked and malformed rows, stock and unlock changes, held directions on entry, six ingredients, navigation during a job, and cancellation on lost range or connection. The fixture checks that A, X and Y in the book cannot spend, queue, open the native menu or activate a reminder. It checks every tracked shortage by page, independent quantities above stock, unpinning and reset. The book permits a verified unlock flag of zero only in its read-only catalog.
 
 The four original furnace recipes still use fixed item and cost checks. Another 64 candidates cover repeatable supplies in eleven types of station. For these the game must supply the matching English output label, item number and ingredient numbers, plus a valid duration and unlocked row. The mod uses the current table amounts. A mismatched candidate stays out of the list. Starting a job needs sufficient stock and an idle two-cell queue. A recognized recipe can initialize missing history on a new station. A learned recipe still needs both history fields. Invalid field types prevent payment for either kind.
 

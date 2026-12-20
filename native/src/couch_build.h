@@ -12,6 +12,6 @@ int Selected(int owner=2);
 bool Resume(yyc::CInstance* first,int owner,int index);
 void Track(yyc::CInstance* first);
 void ClearTracking();
-std::string Progress(int owner);
+std::string Progress(int owner,unsigned page=0);
 void Draw(yyc::CInstance* world,int owner=2,bool bottom=false);
 }

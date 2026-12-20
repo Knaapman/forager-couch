@@ -20,6 +20,12 @@ Load a Classic world and press **Start** on the second controller. Either player
 
 The world keeps running while you browse. Enemies can still hit you. For the original full screen, release the buttons and **hold Y for 0.45 seconds** inside a personal panel. Full menus, story scenes and rewards can pause both players.
 
+## See what you still need
+
+At a station, tap **Start** in your personal panel for the [recipe book](START.md#plan-a-recipe-before-you-have-the-materials). Browse with **LB / RB** and plan a batch with **Left / Right**. Even locked recipes show exact shortages when the game data matches a known recipe. Click the **right stick** to pin the list and go gathering. Each player gets a separate pin. **B** returns to your unchanged order. Planning costs nothing and the world keeps moving.
+
+For buildings, tap **D-pad Right**. The materials table shows your shared stock, the current building price and how much you’re short. Click the **right stick** to track a building as well.
+
 ## Play together at your own pace
 
 After P2 joins with **Start**, tap **View / Back** on controller 2. Use **LB / RB** to reach **3 / 3**. From the first page, one press of **LB** gets you there. Use the D-pad to select a row and change its value. Press **A** or **B** to save. The world stays live.

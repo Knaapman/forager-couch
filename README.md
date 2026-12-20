@@ -87,6 +87,7 @@ Times assume 60 game steps per second. [More on rescue limits](COUCH.md#rooms-an
 | Browse Team Skills | Tap **D-pad Left**. Each player gets a cursor on the shared tree. **B** returns to play. |
 | Build or buy land | **D-pad Right** to build. Press **X** there for the map. |
 | Use a station | **A** on a supported station. Use **LT + A** if something else is in the way. |
+| Check what you’re missing | At a station tap **Start** for the [recipe book](START.md#plan-a-recipe-before-you-have-the-materials). Browse locked recipes, set a quantity and click **R3** to pin your list. |
 | Regroup | P2 holds **LT + B** to return to P1. |
 | Revive a partner | P2 holds **A** beside a fallen P1. To revive P2, P1 stays close. |
 | Leave or rejoin | P2 holds **View / Back** and presses **Start** to leave. Release both, then tap **Start** to rejoin. |

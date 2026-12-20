@@ -1,5 +1,6 @@
 #pragma once
 #include "yyc.h"
+#include <string>
 namespace couch_input { struct Pad; }
 namespace coop::couch_craft {
 // Recognized supplies and verified batches can be crafted without a global menu.
@@ -7,6 +8,8 @@ namespace coop::couch_craft {
 bool Supports(yyc::CInstance* station);
 void Observe(yyc::CInstance* first,yyc::CInstance* second,bool menu);
 void Reset();
+// Session-only shopping list. The HUD reads a cached string, never game state.
+std::string Progress(int owner,unsigned page=0);
 // Both panels run on the game thread. The first player holds the shared materials.
 bool Open(yyc::CInstance* first, yyc::CInstance* station, int owner=2);
 // Inspect includes progress and private selection of a follow-up batch.

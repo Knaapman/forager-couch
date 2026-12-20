@@ -48,6 +48,8 @@ bool menu=false, placing=false, dispatch=false;
 bool personal=false, hostBlocked=false, shared=false, fallen=false;
 int hostRequests=0, guestRequests=0, buildTabs=0;
 int cursorCount=0, stonePrice=7;
+int storedStone=0;
+bool unreadableStone=false,extraMaterials=false;
 struct Preview {
     int id=0, owner=0, structure=-1;
     double x=0, y=0;
@@ -356,6 +358,7 @@ int lengthOf(int id) {
     if (id==21) return 2;
     if (id==22 || id==32) return 4;
     if (id==31 && fake::badRecipe) return 1;
+    if (id==31 && fake::extraMaterials) return 10;
     return id==2?100:id>=100?7:id==4?4:2;
 }
 RValue ArrayElement(RValue* array,int index) {
@@ -373,7 +376,10 @@ RValue ArrayElement(RValue* array,int index) {
         if (index==5) return handle(group?20:row==2?22:21);
         CHECK(index==14); return handle(606,kString);
     }
-    if (array->i32==31) return Real(index==0 ? 1 : fake::stonePrice);
+    if (array->i32==31) {
+        const int recipe[]={1,fake::stonePrice,2,1,3,1,4,1,0,13};
+        return Real(recipe[index]);
+    }
     if (array->i32==32) { const int recipe[]={0,4,1,1};return Real(recipe[index]); }
     if (array->i32==35) return Real(index==0 ? 0 : 3);
     if (array->i32==2) {
@@ -457,7 +463,7 @@ RValue* __cdecl MaxBuild(CInstance*,CInstance*,RValue* result,int argc,RValue** 
     CHECK(argc==1);
     const int row=int(args[0]->real);
     CHECK((row==1 && !fake::lockFurnace) || row==2 || row==5);
-    const int wood=fake::grid[0].amount, stone=fake::grid[1].amount;
+    const int wood=fake::grid[0].amount, stone=fake::grid[1].amount+fake::storedStone;
     *result=Real(row==1?stone/fake::stonePrice:row==2?(std::min)(wood/4,stone):wood/3);
     return result;
 }
@@ -474,8 +480,10 @@ RValue* __cdecl MaxCraft(CInstance*,CInstance*,RValue* result,int argc,RValue**)
 
 RValue* __cdecl Count(CInstance*,CInstance*,RValue* result,int argc,RValue** args) {
     CHECK(argc==1);
+    if(args[0]->real==1 && fake::unreadableStone) { *result=handle(701,kString);return result; }
     int total=0;
     for (const auto& cell:fake::grid) if (cell.id==args[0]->real) total+=cell.amount;
+    if(args[0]->real==1) total+=fake::storedStone;
     *result=Real(total);
     return result;
 }

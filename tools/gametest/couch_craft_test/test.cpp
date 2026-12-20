@@ -25,6 +25,14 @@ CInstance p1{1,22,0},p2{2,22,100},station{100,501,0},other{101,501,100};
 std::map<int,int> bag;
 std::map<int,int> spent;
 std::vector<double> cost;
+// Most scenarios need a single mutable price. Mixed recipe books also
+// exercise distinct material rows and unlocks at the same station.
+std::map<int,std::vector<double>> prices;
+std::set<int> lockedItems;
+const std::vector<double>& Price(int id) {
+    auto it=prices.find(id);
+    return it==prices.end()?cost:it->second;
+}
 std::string note;
 std::map<int,std::string> labels;
 bool missingSlot=false,menu=false,locked=false,failedWrite=false,brokenBag=false;
@@ -94,18 +102,20 @@ void SetVar(int id,int key,RValue* in) {
     CHECK(a && (key==0x14c || key==0x149));
     (key==0x14c?a->duration:a->original)=int(ToReal(*in));
 }
+constexpr int kRowsBase=1100,kPricesBase=1500,kItemRows=320;
 int LengthOf(int id) {
     if(id==100 || id==101) return sim::jobSize;
-    if(id==1000) return 320;
-    if(id==1100) return sim::rowSize;
-    CHECK(id==1200);return int(sim::cost.size());
+    if(id==1000) return kItemRows;
+    if(id>=kRowsBase && id<kRowsBase+kItemRows) return sim::rowSize;
+    CHECK(id>=kPricesBase && id<kPricesBase+kItemRows);
+    return int(sim::Price(id-kPricesBase).size());
 }
 RValue ArrayElement(RValue* array,int index) {
     const int id=array->i32;
     CHECK(array->kind==kArray && index>=0 && index<LengthOf(id));
-    if(id==1000) return Tag(1100);
-    if(id==1100) {CHECK(index==6); return Tag(1200);}
-    if(id==1200) return Real(sim::cost.at(index));
+    if(id==1000) return Tag(kRowsBase+index);
+    if(id>=kRowsBase && id<kRowsBase+kItemRows) {CHECK(index==6);return Tag(kPricesBase+id-kRowsBase);}
+    if(id>=kPricesBase && id<kPricesBase+kItemRows) return Real(sim::Price(id-kPricesBase).at(index));
     auto* a=FindInstance(id);
     CHECK(a && index<2);
     return Real(index?a->runs:a->item);
@@ -140,7 +150,8 @@ double CallReal(CInstance* actor,const char* fn,std::initializer_list<double> ar
 }
 RValue* __cdecl Item(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
     CHECK(argc==2 && (args[1]->real==7 || args[1]->real==12));
-    *out=Real(args[1]->real==7?sim::time:!sim::locked);return out;
+    const bool unlocked=!sim::locked && !sim::lockedItems.count(int(args[0]->real));
+    *out=Real(args[1]->real==7?sim::time:unlocked);return out;
 }
 RValue* __cdecl Stock(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
     CHECK(argc==1);const auto it=sim::bag.find(int(args[0]->real));
@@ -251,7 +262,7 @@ void Ready() {
     fresh=0;
     debits=gains=reads=0;time=90;limit=10;failItem=-1;jobSize=2;
     rowSize=7;fault=recipient=0;
-    text.clear();note.clear();labels.clear();spent.clear();
+    text.clear();note.clear();labels.clear();spent.clear();prices.clear();lockedItems.clear();
 }
 void Press(int owner,unsigned button) {
     couch_input::Pad pad{};
@@ -303,6 +314,223 @@ void FullCraft(CInstance& target,int owner,int runs=1) {
     Press(owner,XINPUT_GAMEPAD_Y);
     CHECK(menu && !Active(owner));
     StartWatch();Buy(target,40,runs);EndWatch();Finish(target);
+}
+
+// Inspect the most recent rendered panel only. Controls and stock updates
+// must be observable through the UI, including after switching players.
+void Frame(int owner) {
+    text.clear();
+    CHECK(Active(owner));
+    Draw(&p1,true,owner);
+}
+bool Shows(const std::string& part) {
+    for(const auto& line:text) if(line.find(part)!=std::string::npos) return true;
+    return false;
+}
+void RecipeBooks() {
+    constexpr unsigned start=XINPUT_GAMEPAD_START, pin=XINPUT_GAMEPAD_RIGHT_THUMB,
+        left=XINPUT_GAMEPAD_DPAD_LEFT,right=XINPUT_GAMEPAD_DPAD_RIGHT,
+        up=XINPUT_GAMEPAD_DPAD_UP,down=XINPUT_GAMEPAD_DPAD_DOWN,
+        lb=XINPUT_GAMEPAD_LEFT_SHOULDER,rb=XINPUT_GAMEPAD_RIGHT_SHOULDER,
+        a=XINPUT_GAMEPAD_A,b=XINPUT_GAMEPAD_B,x=XINPUT_GAMEPAD_X,y=XINPUT_GAMEPAD_Y;
+    auto furnace=[] {
+        Reset();Ready();
+        station.kind=other.kind=kFurnace;rowSize=13;
+        cost.clear();prices={{4,{0,2}},{23,{1,2,4,1}}};
+        labels={{0,"wood"},{1,"stone"},{4,"coal"},{23,"brick"}};
+        lockedItems={23};
+    };
+    auto thread=[] {
+        Reset();Ready();
+        station.kind=other.kind=502;rowSize=13;
+        cost.clear();prices={{20,{7,3}}};
+        labels={{7,"fiber"},{20,"thread"}};
+        bag={{7,1}};
+    };
+    furnace();bag.clear();
+    CHECK(Inspect(&p1,&station,1));
+    couch_input::Pad held{};
+    held.connected=true;held.y=1;held.pressed=held.down=start;
+    Step(&p1,&p2,held,1);
+    held.down=held.pressed=0;
+    for(int tick=0;tick<30;++tick) Step(&p1,&p2,held,1);
+    Frame(1);CHECK(Shows("wood") && !Shows("brick"));
+    Press(1,down);Press(1,pin);
+    CHECK(Progress(1,0).find("2 stone")!=std::string::npos);
+    CHECK(Progress(1,1).find("1 coal")!=std::string::npos);
+    CHECK(Progress(1,2)==Progress(1,0));
+    Press(1,pin);CHECK(Progress(1).empty());
+    std::puts("PASS held stick does not advance on entry and every pinned shortage is reachable on successive HUD turns");
+
+    for(int owner:{1,2}) {
+        furnace();
+        auto& target=owner==1?station:other;
+        auto& ui=ForOwner(owner);
+        const auto initial=bag;
+        CHECK(Inspect(&p1,&target,owner) && ui.recipes.size()==1 && ui.recipes[0].item==4);
+        Press(owner,start);Frame(owner);
+        CHECK(text.count("wood") && text.count("materials ready") && text.count("x1") && text.count("view only"));
+        for(unsigned next:{rb,down}) {
+            Press(owner,next);Frame(owner);
+            CHECK(text.count("locked") && text.count("brick") && text.count("stone") && text.count("coal"));
+            CHECK(text.count("20 / 2") && text.count("10 / 1"));
+            CHECK(ui.recipes.size()==1 && ui.recipes[0].item==4);
+            Press(owner,next==rb?lb:up);Frame(owner);
+            CHECK(Shows("wood") && !Shows("brick"));
+        }
+        Press(owner,down);
+        for(bool unlock:{false,true}) {
+            if(unlock) lockedItems.clear();
+            for(unsigned button:{a,x,y,x|couch_input::kRT,a|y}) Press(owner,button);
+            Frame(owner);
+            CHECK(Shows("stone") && ui.recipes.size()==1 && ui.phase==Phase::Browse);
+            CHECK(!menu && !debits && !gains && bag==initial && !target.runs && spent.empty());
+        }
+        Press(owner,b);Frame(owner);
+        CHECK(!Shows("stone") && ui.row==0 && ui.quantity==1 && ui.recipes[0].item==4);
+        Press(owner,start);Press(owner,start);Frame(owner);
+        CHECK(!Shows("wood") && Active(owner) && !menu && !debits);
+    }
+    std::puts("PASS opt-in books navigate known locked entries without changing either player's purchase list or invoking native actions");
+
+    for(int i=0;i<7;++i) {
+        thread();locked=true;
+        if(i==1) rowSize=12;
+        if(i==2) prices[20]={7,3,7,2};
+        if(i==3) prices[20]={6,3};
+        if(i==4) labels[20]="unknown item";
+        if(i==5) time=0;
+        if(i==6) prices[20]={7};
+        CHECK(Inspect(&p1,&other,2) && panel.recipes.empty());
+        Press(2,start);Frame(2);
+        if(!i) {
+            CHECK(Shows("thread") && Shows("fiber") && Shows("locked"));
+            for(int n=0;n<12;++n) Press(2,right);
+            Frame(2);CHECK(text.count("x10") && text.count("1 / 30") && text.count("29"));
+            Press(2,left);Frame(2);CHECK(text.count("x9") && text.count("1 / 27") && text.count("26"));
+        } else {
+            CHECK(Shows("no verified recipes") && !Shows("fiber") && !Shows("unknown item"));
+            Press(2,pin);CHECK(Progress(2).empty());
+        }
+        Press(2,a);Press(2,x);Press(2,y);Press(2,b);
+        CHECK(Active(2) && panel.recipes.empty() && !menu && !debits && !gains && !other.runs);
+    }
+    std::puts("PASS an empty quick list can inspect locked supplies but never reveals or pins malformed, mismatched or incomplete rows");
+
+    thread();
+    CHECK(Inspect(&p1,&station,1) && hostPanel.recipes.size()==1);
+    Frame(1);CHECK(Shows("need materials") && !Shows("a craft x1"));
+    Press(1,a);Frame(1);
+    CHECK(Shows("need materials") && !Shows("fiber") && !Shows("a craft x1") && !debits);
+    Press(1,start);Frame(1);
+    CHECK(Shows("need materials") && Shows("fiber") && Shows("x1"));
+    Press(1,start);bag[7]=30;
+    for(int n=0;n<12;++n) Press(1,0);
+    Press(1,start);Frame(1);CHECK(Shows("materials ready"));
+    locked=true;Press(1,a);Press(1,b);Press(1,a);
+    CHECK(Active(1) && !menu && !debits && !station.runs && bag.at(7)==30);
+    std::puts("PASS an unaffordable order displays a shortage, A cannot open the book, and relocking prevents a stale purchase");
+
+    for(int owner:{1,2}) {
+        furnace();
+        auto& target=owner==1?station:other;
+        auto& ui=ForOwner(owner);
+        Busy(target,owner);
+        for(Phase phase:{Phase::Status,Phase::Next}) {
+            if(phase==Phase::Next) Press(owner,a);
+            CHECK(ui.phase==phase);
+            Press(owner,start);Frame(owner);CHECK(Shows("wood"));
+            Press(owner,right);Press(owner,a);Press(owner,x);Press(owner,y);
+            Frame(owner);CHECK(Shows("wood") && Shows("x2") && !Tracking(ui,owner));
+            Press(owner,phase==Phase::Status?start:b);
+            CHECK(Active(owner) && ui.phase==phase && !menu && !debits && !gains);
+            CHECK(target.item==54 && target.runs==2 && ui.quantity==1);
+        }
+        target.runs=1;Press(owner,0);Finish(target);Press(owner,0);
+        CHECK(ui.phase==Phase::Browse && !debits && !target.runs);
+    }
+    std::puts("PASS inspection from status and follow-up panels leaves the current job untouched and never queues a purchase");
+
+    furnace();bag={{0,5}};limit=1000;
+    CHECK(Inspect(&p1,&station,1) && Inspect(&p1,&other,2));
+    Press(1,start);Press(2,start);
+    for(int n=0;n<103;++n) Press(1,right);
+    for(int n=0;n<5;++n) Press(2,right);
+    Frame(1);CHECK(text.count("wood") && text.count("x100") && text.count("5 / 200") && text.count("195") && text.count("need materials"));
+    Frame(2);CHECK(text.count("wood") && text.count("x6") && text.count("5 / 12") && text.count("7") && text.count("need materials"));
+    for(int owner:{1,2}) {
+        Press(owner,pin);Press(owner,b);Press(owner,b);
+        CHECK(!Active(owner) && !debits && !gains && !menu);
+    }
+    auto refresh=[] {for(int i=0;i<20;++i) Observe(&p1,&p2,false);};
+    auto deficit=[](int owner,int amount) {
+        const auto status=Progress(owner);
+        CHECK(status.find("need "+std::to_string(amount)+" wood")!=std::string::npos);
+    };
+    refresh();
+    deficit(1,195);deficit(2,7);
+    bag[0]=12;refresh();
+    deficit(1,188);CHECK(Progress(2).find("ready")!=std::string::npos);
+    bag[0]=5;refresh();
+    deficit(1,195);deficit(2,7);
+    CHECK(Inspect(&p1,&other,2));
+    Press(2,start);Frame(2);CHECK(text.count("r3 unpin") && text.count("x6"));
+    Press(2,pin);Frame(2);CHECK(text.count("r3 pin") && Progress(2).empty());
+    Press(2,right);Press(2,pin);deficit(2,9);deficit(1,195);
+    prices[4][1]=3;
+    for(int i=0;i<12;++i) Press(2,0);
+    Frame(2);CHECK(Shows("recipe changed") && !Shows("r3") && !Shows("wood"));
+    refresh();CHECK(Progress(1).empty() && Progress(2).empty());
+    Press(2,pin);CHECK(Progress(2).empty());
+    prices[4][1]=2;
+    for(int i=0;i<12;++i) Press(2,0);
+    Frame(2);CHECK(text.count("r3 pin") && text.count("wood"));
+    Press(2,pin);deficit(2,9);
+    CHECK(!debits && !gains && !station.runs && !other.runs && bag.at(0)==5 && spent.empty());
+    Reset();CHECK(Progress(1).empty() && Progress(2).empty());
+    std::puts("PASS both owners pin different quantities beyond stock, track live material deficits after closing and clear goals on reset");
+
+    thread();locked=true;
+    CHECK(Inspect(&p1,&other,2) && panel.recipes.empty());
+    Press(2,start);Press(2,right);Press(2,pin);Press(2,b);Press(2,b);
+    refresh();
+    CHECK(!Active(2) && Progress(1).empty());
+    CHECK(Progress(2).find("fiber")!=std::string::npos && Progress(2).find("5")!=std::string::npos);
+    bag[7]=6;refresh();
+    CHECK(Progress(2).find("locked")!=std::string::npos && Progress(2).find("ready")==std::string::npos);
+    locked=false;refresh();
+    CHECK(Progress(2).find("ready")!=std::string::npos);
+    locked=true;refresh();
+    CHECK(Progress(2).find("locked")!=std::string::npos && !debits && !other.runs && bag.at(7)==6);
+    std::puts("PASS a locked goal reports material shortages first and tracks unlock changes without placing an order");
+
+    Reset();Ready();rowSize=13;
+    FullCraft(station,1);bag[40]=1;FullCraft(station,1);
+    CHECK(Inspect(&p1,&station,1) && hostPanel.recipes.at(0).batchLimit==1);
+    Press(1,start);Press(1,right);Frame(1);
+    CHECK(Shows("item 40") && Shows("x1"));
+    Press(1,pin);Press(1,b);Press(1,b);
+    bag[4]=2;refresh();
+    CHECK(Progress(1).find("ready")!=std::string::npos && !station.runs && !debits);
+
+    furnace();prices={{39,{28,1,31,2,32,3,33,4,34,5,4,6}}};
+    labels={{39,"royal steel"},{28,"steel"},{31,"ruby"},{32,"emerald"},
+            {33,"topaz"},{34,"amethyst"},{4,"coal"}};
+    screenW=640;screenH=480;
+    for(int owner:{1,2}) {
+        CHECK(Inspect(&p1,owner==1?&station:&other,owner));
+        Press(owner,start);Frame(owner);
+        for(int id:{28,31,32,33,34,4}) CHECK(text.count(labels.at(id)));
+        if(owner==1) {
+            couch_input::Pad lost{};Step(&p1,&p2,lost,owner);
+        } else {
+            p2.x+=39;Press(owner,a);
+        }
+        CHECK(!Active(owner) && !menu && !debits && !gains);
+    }
+    screenW=1280;screenH=720;
+    std::puts("PASS learned single-order limits, six-ingredient panels at 640x480 and safe exit on disconnect or lost reach");
+    Reset();Ready();
 }
 
 void FurnaceBatches() {
@@ -464,6 +692,7 @@ int main() {
     constexpr unsigned Y=XINPUT_GAMEPAD_Y,A=XINPUT_GAMEPAD_A,B=XINPUT_GAMEPAD_B,
         Right=XINPUT_GAMEPAD_DPAD_RIGHT,RB=XINPUT_GAMEPAD_RIGHT_SHOULDER;
     FurnaceBatches();
+    RecipeBooks();
     Ready();
     for(int k=0;k<200;++k) Observe(&p1,&p2,false);
     CHECK(reads==0);
