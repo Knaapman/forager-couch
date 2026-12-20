@@ -542,6 +542,17 @@ static bool RescuePaused(CInstance* p1) {
     return couch_items::NativeUI(p1) || RewardId(p1) || ScreenCovered(p1);
 }
 
+// The skill avatar is temporary. An unreadable slot can also occur
+// during a fade. Never write the fallen host's HP into an unidentified
+// player. Stop the timer here and require a fresh assist afterwards.
+static void ParkRescue() {
+    InterruptAssist();
+    g.rescue.paused=true;
+    g.rescue.delta=0;
+    g.rescue.previous=RescueNow();
+    rescueInput=false;
+}
+
 // Begin Step owns the native defeat check. A fallen host temporarily keeps
 // one heart so the engine still has a live avatar. Regular game saves stay
 // enabled and can persist this value. Never transfer an old fatal hit to a
@@ -552,11 +563,21 @@ void BeforeP1Step(CInstance* p1) {
     const int room=int(GetBuiltinReal(p1,yyc::va::YYVar_room));
     const int world=WorldSlot();
     const int id=int(GetBuiltinReal(p1,yyc::va::YYVar_id));
-    if(!IsPartyRoom(room) || (g.world>=0 && world>=0 && world!=g.world) ||
-       (Reviving() && r.player!=id)) {
+    if(Reviving() && (room==9 || (IsPartyRoom(room) && world<0))) {
+        ParkRescue();
+        return;
+    }
+    if(!IsPartyRoom(room) || world!=g.world || (P1Down() && r.player!=id)) {
         r={};
         rescueInput=false;
         return;
+    }
+    // A replacement host in this world can still help a downed partner.
+    // Carry only P2's remaining time. P1's original fatal hit belongs
+    // exclusively to the avatar which took it.
+    if(P2Down() && r.player!=id) {
+        r.player=id;
+        InterruptAssist();
     }
     const bool arriving=g.room!=room || g.player!=id;
     if(arriving) {
@@ -664,7 +685,7 @@ void Draw(CInstance* p2) {
             gui::Fill({u-1,v-1,u+1,v+1},gold);
         }
     }
-    couch_items::Draw(p2);
+    if(!g.iced) couch_items::Draw(p2);
 }
 // A departed seat can return to this save with its pinned recipes. The
 // world ID outlives that seat so a title or slot change still clears them.
@@ -682,8 +703,20 @@ static void CloseSeat(bool keepGoals) {
         Log("couch: P2 left");
     }
     couch_items::Reset(world>=0);
-    g={};
-    g.world=world;
+    Local next{};
+    next.world=world;
+    if(world>=0) {
+        // Reconnecting to the same session neither cures status effects
+        // nor readies a second instant attack. No elapsed time is charged
+        // to an absent player. A title/slot change clears these counters.
+        next.room=g.room;
+        next.exhaust=g.exhaust;
+        next.iced=g.iced;
+        next.cooldown=g.cooldown;
+        next.dodge.cooldown=g.dodge.cooldown;
+        next.aura=g.aura;
+    }
+    g=next;
 }
 void Reset() { CloseSeat(false); }
 
@@ -769,10 +802,13 @@ void Tick(CInstance* p1) {
     const int player=int(GetBuiltinReal(p1,yyc::va::YYVar_id));
     const int world=IsPartyRoom(room) ? WorldSlot() : -1;
     const bool arriving=g.joined && (g.room!=room || g.player!=player);
-    const bool inWorld=g.joined && !arriving && IsPartyRoom(room);
+    // Cards must block the very first Start + attack, including a return
+    // from the skill tree. P1 keeps native reward ownership in solo play.
+    const bool inWorld=IsPartyRoom(room);
     const int reward=inWorld ? RewardId(p1) : 0;
     const bool covered=inWorld && ScreenCovered(p1);
-    const bool native=g.joined && !arriving && (reward || covered || couch_items::NativeUI(p1));
+    const bool parked=Reviving() && (room==9 || (inWorld && world<0));
+    const bool native=parked || reward || covered || (g.joined && !arriving && couch_items::NativeUI(p1));
     if(Reviving()) {
         g.rescue.paused=native;
         rescueInput=!native;
@@ -800,6 +836,17 @@ void Tick(CInstance* p1) {
     const bool start = (pad.pressed & XINPUT_GAMEPAD_START) != 0;
     const bool leave=start && (pad.down&XINPUT_GAMEPAD_BACK);
     const bool soloRoom=room==9;
+    if(parked) {
+        ParkRescue();
+        couch_input::Reward(0);
+        SetViews(nullptr,nullptr,false);
+        if(soloRoom && g.room!=room) {
+            StopViews(p1);
+            puppet::Destroy(p1,kPeer);
+            g.room=room;
+        }
+        return;
+    }
     if((IsPartyRoom(room) && (world<0 || (g.world>=0 && world!=g.world))) ||
        (!IsPartyRoom(room) && !soloRoom && g.world>=0)) {
         const bool active=g.joined;
@@ -859,6 +906,7 @@ void Tick(CInstance* p1) {
         if (home::SettingsOpen()) home::ResetPanel();
         return;
     }
+    if(!g.joined && g.room!=room) g.iced=0;
     if(arriving){
         StopViews(p1);
         puppet::Destroy(p1,kPeer);
@@ -886,14 +934,14 @@ void Tick(CInstance* p1) {
         g.dodge.frames=g.recall=0;
         actor::Aim(nullptr,0,0,0,0,false);
         SetViews(nullptr,nullptr,false);
-        couch_input::Reward(reward);
+        couch_input::Reward(g.joined ? reward : 0);
         return;
     }
     couch_input::Reward(0);
     if (g.rescue.failed) return;
     if (Reviving() && native) {SetViews(nullptr,nullptr,false);return;}
-    const bool frozen=g.joined && g.iced>0 && !native && home::Data().hp>0;
-    if(frozen) --g.iced;
+    const bool frozen=g.iced>0 && !native && home::Data().hp>0;
+    if(frozen && g.joined) --g.iced;
     if (!Reviving() && home::Handle(p1,pad)) {
         g.dodge.frames=g.recall=0;
         auto* partner=g.joined && !arriving ? puppet::Instance(kPeer) : nullptr;

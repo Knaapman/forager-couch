@@ -1,4 +1,4 @@
-    for(int hide:{0,3}) {
+    for(int hide:{0,1,3,59}) {
         Reset();fake::menu=false;fake::piece=132;fake::stationX=149;fake::usable=true;
         fake::wallet=100;fake::charge=11;fake::animalGap=10;fake::animalAlpha=1;
         yyc::puzzle.x=b.x+9;
@@ -13,6 +13,8 @@
                 if(clear) ++seen; else ++hidden;
             }
         }
+        CHECK(seen==59-hide && !hidden);
+        CHECK(fake::specials-before==(hide?0:1) && fake::wallet==(hide?100:89));
         std::printf("P12 raw P2 hold omitted last %d warnings: visible rows=%d hidden rows=%d charged=%d native calls=%d\n",hide,seen,hidden,100-int(fake::wallet),fake::specials-before);
     }
     for(int hide:{0,1}) {
@@ -21,10 +23,20 @@
         yyc::chest.x=b.x+10;Frame();Frame();Frame();Frame(0,A);
         CHECK(gui::Has("a again   use 1 key",true));
         const int before=fake::opened;
-        gui::ContextHints ambient(!hide);
-        Frame();
-        const int shown=gui::Has("a again   use 1 key",true);
-        Frame(0,A);
+        int shown=0;
+        {
+            gui::ContextHints ambient(!hide);
+            Frame();
+            shown=gui::Has("a again   use 1 key",true);
+            Frame(0,A);
+        }
+        CHECK(shown==!hide && fake::opened-before==!hide);
         std::printf("P13 raw P2 expired visibility=%d prior rows=%d native opens=%d\n",hide,shown,fake::opened-before);
+        if(hide) {
+            Frame();
+            CHECK(gui::Has("a again   use 1 key",true));
+            Frame(0,A);
+            CHECK(fake::opened==before+1);
+        }
     }
 }

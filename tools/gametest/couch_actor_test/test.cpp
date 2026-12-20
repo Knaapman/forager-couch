@@ -363,7 +363,8 @@ bool TryFairy(yyc::CInstance* first){
     CHECK(first==&sim::one && !sim::depth);
     sim::hasFairy=false;home::Data().hp=3;home::Data().energy=72;return true;
 }
-void Draw(yyc::CInstance*){}
+int cueDraws=0;
+void Draw(yyc::CInstance*){++cueDraws;}
 bool NativeUI(yyc::CInstance*){return sim::menu;}
 bool BagOpen(int n){return n==2?sim::bag:n==1 && sim::hostBag;}
 void CloseBag(int){sim::bag=false;}
@@ -389,6 +390,13 @@ int main(){
     constexpr unsigned start=XINPUT_GAMEPAD_START,rt=couch_input::kRT,a=XINPUT_GAMEPAD_A;
     auto& p=home::Data();
     step();CHECK(!Active());
+    for(int k:{287,324,265,289,-1}) {
+        coverKind=k>0?k:0;discovery=k<0;rewardId=k==289?100900:0;
+        step(1,start|rt,1);
+        CHECK(!Active() && !live && !rewardSeen && !hits);
+        coverKind=rewardId=0;discovery=false;step();
+    }
+    puts("PASS native cards block joining and shooting without claiming a solo player's reward");
     menu=true;step(1,start);CHECK(!live);
     menu=false;step(1,start);CHECK(live && Active() && p.tool==118 && lastTool==118 && p.level==7);
     water=true;step(4,0,1);CHECK(two.x==676);
@@ -1332,4 +1340,38 @@ int main(){
     Hurt(0,nullptr);CHECK(p.hp==3);
     p.hp=1;g.invulnerable=0;Hurt(0,nullptr);CHECK(!p.hp);
     puts("PASS exactly one automatic fairy rescue with invulnerability followed by a normal down");
+    auto fresh=[&](){
+        Reset();live=false;room=yyc::kRoomGame;one={1,660,640,3};p={};slot=3;
+        home::Config()={};step(1,start);CHECK(Active());
+    };
+    for(int fallen:{1,2}) {
+        fresh();if(fallen==1) one.hp=0;else p.hp=0;
+        step();step(600);
+        const auto timeBeforeFade=g.rescue.remaining;
+        CHECK(timeBeforeFade==2*kSecond);
+        slot=-1;step(3);
+        CHECK(Reviving() && !g.rescue.progress && g.rescue.remaining==timeBeforeFade);
+        slot=3;step(1,start);CHECK(Reviving() && g.rescue.remaining==timeBeforeFade);
+        room=9;step(120);
+        CHECK(Reviving() && !live && !BlockRescueA() && g.rescue.remaining==timeBeforeFade);
+        room=yyc::kRoomGame;step();
+        CHECK(Reviving() && live && g.rescue.remaining==timeBeforeFade && g.rescue.down==fallen);
+        if(fallen==1) step(90,a);else lead(90,a);
+        CHECK(!Reviving() && one.hp>0 && p.hp>0);
+    }
+    fresh();p.hp=0;step();step(600);
+    room=14;one.id=11;step(2,0,0,0,false);step(1,start);
+    CHECK(P2Down() && !p.hp && g.rescue.player==11 && g.rescue.remaining<2*kSecond);
+    slot=-1;step();slot=2;step();
+    CHECK(!Active() && !Reviving() && !live);
+    puts("PASS both rescues pause across unknown slots and skill avatars, P2 retains time with a replacement helper and a real world change clears it");
+    fresh();p.energy=0;step(290);p.hp=3;g.iced=60;g.cooldown=25;g.dodge.cooldown=35;
+    step(1,0,0,0,false);CHECK(!Active());
+    step(1,start|rt,1);CHECK(Active() && g.iced>0 && !g.recoil && g.exhaust==291);
+    couch_items::cueDraws=0;Draw(&two);CHECK(!couch_items::cueDraws);
+    step(20);CHECK(p.hp==2 && g.iced>0 && g.cooldown==4 && g.dodge.cooldown==14);
+    step(50);Draw(&two);CHECK(couch_items::cueDraws==1);
+    g.iced=60;step(1,0,0,0,false);slot=2;step(1,start);
+    CHECK(Active() && !g.iced && !g.exhaust && !g.cooldown && !g.dodge.cooldown);
+    puts("PASS reconnect retains hunger, freeze and cooldowns, hides frozen prompts and clears state on a new world");
 }

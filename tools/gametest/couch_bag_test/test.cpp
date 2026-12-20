@@ -41,7 +41,7 @@ std::array<int,4> toolbar{114,121,126,-4};
 int height=2, dirty=0, callbacks=0, labels=0, debits=0;
 double firstX=0, firstY=0;
 std::string notice;
-double stationX=0;
+double stationX=0,stationY=0,stationGap=27;
 bool crowded=false;
 int job=-4, runs=0;
 int duration=0,original=0,rejectId=-1;
@@ -79,7 +79,7 @@ int animalCalls=0,animalDelay=0;
 int charge=11, wallet=100, cooldown=0, specials=0;
 int glyphs=0;
 bool probeCrowd=false;
-bool nativeGlyph=false;
+bool nativeGlyph=false,guestView=false;
 bool animalDroid=false,missingDelay=false,rangeMissing=false;
 double animalGap=16,animalAlpha=1;
 int reqLength=2;
@@ -209,6 +209,8 @@ double GetBuiltinReal(CInstance* actor,uint32_t key) {
         if(key==va::YYVar_x) return puzzle.x;
     }
     if(flock && actor==&puzzle && key==va::YYVar_y) return 18;
+    if(actor==&furnace && key==va::YYVar_y) return fake::stationY;
+    if(actor==&furnace && key==va::YYVar_bbox_top) return fake::stationY-32;
     if(actor==&npc && key==va::YYVar_bbox_top) return -10;
     if(actor==&display) {
         if(key==va::YYVar_object_index) return 271;
@@ -260,6 +262,7 @@ bool GetVar(int id,int slot,RValue* out) {
     if(id==42 && (slot==0x573 || slot==0x576)) { *out=Real(slot==0x573?fake::hostHp:fake::hostMax); return true; }
     if(id==917 && slot==(fake::payoutType==125?0x146:0xf8)) {out->kind=kArray;out->i32=73;return true;}
     if(id==779 && (slot==0x8ca || slot==0x6df)) {*out=Real(slot==0x8ca?1:120);return true;}
+    if(id==100 && slot==0x8D0) return false;
     if(id==888 && slot==0x8D0) return false;
     if(id==42 && slot==0x10c) {*out=Real(fake::wallet);return true;}
     if((id==778 || id==917) && slot==0x8D0) {out->kind=kArray;out->i32=75;return true;}
@@ -492,6 +495,10 @@ BuiltinFn BuiltinAddress(const char* name) {
 }
 bool CallBuiltin(const char* name,CInstance* self,int argc,RValue* arg,RValue* result) {
     if(std::string(name)=="distance_to_object") {
+        if(self==&furnace) {
+            CHECK(argc==1 && (arg[0].real==43 || arg[0].real==42));
+            *result=Real(fake::stationGap);return !fake::rangeMissing;
+        }
         CHECK(self==&puzzle && argc==1 && (arg[0].real==43 || arg[0].real==42));
         *result=Real(fake::animalGap);return !fake::rangeMissing;
     }
@@ -744,6 +751,7 @@ bool Active() { return fake::dispatch; }
 bool P1Down() { return fake::fallen; }
 RescueMeter RescueState() {return {};}
 bool NativeDeathActive() {return false;}
+bool HostCueHidden(){return fake::guestView;}
 bool GuestCueAllowed(yyc::CInstance*) {return true;}
 }
 namespace coop::puppet {
@@ -830,6 +838,23 @@ void TestSkillBrowser(yyc::CInstance* first) {
     steps(q,2,0);steps(q,2,a,35);q.device=99;steps(q,2,a,66,false);
     CHECK(!q.charge && q.release && !fake::skillCalls);
     puts("PASS shared skill holds cancel across a focus loss or controller reassignment");
+    for(int owner:{1,2}) for(int fault:{0,1,2}) {
+        fresh();
+        steps(q,owner,a,59);
+        couch_input::Pad final{};final.connected=true;final.down=a;
+        if(fault==0) final.rx=1.f;
+        if(fault==1) final.y=.5f;
+        if(fault==2) {
+            coop::home::requireDecisionDraw=true;
+            coop::home::previousDecisions[owner-1]={"learn "+DisplayName(q.skill),59,kHold,GetTickCount64()};
+            q.drawn=false;
+        }
+        Step(q,first,owner,final);
+        coop::home::requireDecisionDraw=false;
+        CHECK(q.release && !q.charge && fake::skillCalls==0);
+    }
+    puts("PASS shared skill purchase requires both sticks neutral and the owner's preceding panel");
+    fresh();
     steps(q,2,0);steps(q,2,a,59);CHECK(q.charge==59 && !fake::skillCalls);
     steps(q,2,0);steps(q,2,a,34);steps(q,2,a|right);
     CHECK(q.skill==16 && !q.charge && q.release);
@@ -947,6 +972,7 @@ int main() {
     yyc::CInstance second;
     fake::guest=&second;
     couch_input::Pad pad{};
+    pad.connected=true;
     fake::job=23;
     CHECK(!craft::Open(&first,&yyc::furnace) && !BagOpen());
     fake::job=-4;
@@ -1597,6 +1623,7 @@ int main() {
             fake::primary=report(0);
             HostStep(&first);
             Tick(&first,&second,held);
+            if(TravelProgress()) Confirmation(); // partner HUD drawn on each continued hold
         }
     };
     auto begin=[&]() {
@@ -1849,6 +1876,37 @@ int main() {
     CHECK(frame(cancel,0) && BagOpen(2) && !craft::Active(1));
     std::puts("PASS P1 native interaction opens personal station, preserves P2 pack, requires fresh confirmation");
     constexpr unsigned quick=couch_input::kLT | confirm;
+    for(int owner:{1,2}) {
+        begin();
+        fake::stationX=owner==1?first.x:second.x;
+        fake::stationY=42;fake::stationGap=26;
+        if(owner==1) {
+            fake::primary=report(confirm);
+            CHECK(HostStation(&yyc::furnace));
+        } else {
+            for(int i=0;i<5;++i) frame(0,0);
+            fake::glyphs=0;coop::couch_items::Draw(&second);CHECK(fake::glyphs==1);
+            frame(0,confirm);
+        }
+        CHECK(craft::Active(owner) && !fake::menu && !fake::shared && !fake::debits);
+        frame(0,0);CHECK(craft::Active(owner));
+        fake::stationGap=26.1;
+        frame(owner==1?confirm:0,owner==2?confirm:0);
+        CHECK(!craft::Active(owner) && !fake::debits && !fake::menu);
+        for(int variant:{0,1,2,3,4}) {
+            begin();
+            fake::stationX=owner==1?first.x:second.x;
+            fake::stationY=variant==4?65:42;
+            fake::stationGap=variant==1?27:24;
+            fake::rangeMissing=variant==2;
+            fake::blocker=variant==3?123:-4;
+            frame(owner==1?quick:0,owner==2?quick:0);
+            CHECK(craft::Active(owner)==(variant==0) && !fake::menu && !fake::debits);
+            fake::rangeMissing=false;fake::blocker=-4;
+        }
+    }
+    fake::stationY=0;fake::stationGap=27;
+    std::puts("PASS both owners open private furnace from above at 42px, LT+A and payment recheck native gap and walls");
     begin();fake::blocker=123;
     CHECK(frame(quick,quick) && !craft::Active(1) && !craft::Active(2) && !fake::menu && !fake::debits);
     begin();fake::blocker=100;
@@ -2262,6 +2320,7 @@ int main() {
                 fake::primary=owner==1?h:report(0);
                 HostStep(&first);
                 Tick(&first,&second,owner==2?h:report(0));
+                if(TravelProgress()) Confirmation();
             }
         };
         if(owner==1) {
@@ -2442,13 +2501,20 @@ int main() {
         coop::couch_items::Draw(&second);CHECK(fake::glyphs==1);
         fake::nativeGlyph=true;
         coop::couch_items::Draw(&second);CHECK(fake::glyphs==1);
+        fake::guestView=true;
+        coop::couch_items::Draw(&second);CHECK(fake::glyphs==2);
+        fake::guestView=false;
         fake::nativeGlyph=false;
         fake::animalDelay=50;fake::payout=-4;fake::cooldown=100;fake::wallet=0;
-        coop::couch_items::Draw(&second);CHECK(fake::glyphs==1);
+        coop::couch_items::Draw(&second);CHECK(fake::glyphs==2);
         coop::home::Config().hud=1;fake::piece=0;
     }
     fake::wallet=100;fake::cooldown=0;fake::animalDelay=0;
-    std::puts("PASS P2 action glyph survives minimal HUD, defers to the native glyph and disappears immediately on stale stock, cooldown or price");
+    CHECK(coop::couch::HostActionSprite(0x00990069) && coop::couch::HostActionSprite(0x00B73003));
+    CHECK(coop::couch::HostActionSprite(0x00B11ABB) && coop::couch::HostActionSprite(0x00C14EB2));
+    CHECK(!coop::couch::HostActionSprite(0x00E4FD77) && !coop::couch::HostActionSprite(0x00EA93CF));
+    CHECK(!coop::couch::HostActionSprite(0x0098F943) && !coop::couch::HostActionSprite(0x00B737F4));
+    std::puts("PASS P2 glyph defers on shared camera, draws on own split and disappears on stale stock, cooldown or price");
     for(int object:{112,125}) {
         begin();
         fake::piece=fake::payoutType=object;
@@ -2477,6 +2543,7 @@ int main() {
                 fake::primary=owner==1?h:report(0);
                 HostStep(&first);
                 Tick(&first,&second,owner==2?h:report(0));
+                if(TravelProgress()) Confirmation();
             }
         };
         start();hold(80);CHECK(fake::specials==previousUses);
@@ -2562,7 +2629,7 @@ int main() {
         fake::piece=0;fake::requestCount=1;fake::reqLength=0;fake::delayed=true;
         yyc::npc.x=second.x+9;
         frame(0,confirm);CHECK(!Confirmation().empty());
-        frame(0,0);frame(0,confirm);CHECK(!fake::shared && !fake::menu);
+        frame(0,0);CHECK(!Confirmation().empty());frame(0,confirm);CHECK(!fake::shared && !fake::menu);
         fake::menu=true;
         frame(input?give:0,0);
         CHECK(fake::shared);

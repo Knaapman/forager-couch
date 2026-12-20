@@ -65,6 +65,7 @@ void Text(double,double,const std::string&,double,int,int) {CHECK(false);}
 }
 namespace couch {
 bool Active(){return true;}
+bool HostCueHidden(){return false;}
 int PrimaryTint(){return 0xFFFFFF;}
 bool P1Down(){return false;}
 void Tick(yyc::CInstance*) {CHECK(false);}

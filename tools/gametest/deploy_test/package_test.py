@@ -23,7 +23,7 @@ def fixture(folder):
     dll = folder / 'native/build/version.dll'
     dll.parent.mkdir()
     dll.write_bytes(b'fixture couch hooks %s GetFileVersionInfoByHandle couch: local event hook failed: '
-                    b'couch: stats mode= p1BossDamage= couch: build %s couch-1.3.4-dev')
+                    b'couch: stats mode= p1BossDamage= couch: build %s couch-1.3.5-dev')
     checksum = dll.with_suffix('.dll.sha256')
     digest = source['sha256'](dll.read_bytes())
     checksum.write_text(digest, encoding='ascii')
@@ -31,7 +31,7 @@ def fixture(folder):
         ['powershell.exe', '-NoProfile', '-File', str(folder / 'native/build.ps1'), '-SourceManifestOnly'],
         encoding='ascii').splitlines()
     manifest = dll.with_suffix('.dll.manifest')
-    lines = ['couch-manifest-v1  couch-1.3.4-dev', digest + '  native/build/version.dll', *native]
+    lines = ['couch-manifest-v1  couch-1.3.5-dev', digest + '  native/build/version.dll', *native]
     manifest.write_text('\n'.join(lines), encoding='ascii')
     # Model a source checkout with an optional trade suite and unrelated
     # local files. The archive must leave unrelated files behind.
@@ -48,6 +48,9 @@ def fixture(folder):
     with ZipFile(archive) as z:
         assert z.read('README.md') == z.read('START.md')
         assert 'tools/gametest/couch_trade_test/test.cpp' in z.namelist()
+        assert all('tools/audit134/'+n in z.namelist() for n in
+                   ('run.py','prompts.py','continuity.py','inventory.py','land.py',
+                    'flow.inc','observations.inc','probes.inc'))
         assert not {'local.log', 'native/src/unused.cpp'} & set(z.namelist())
         assert z.read('native/build/version.dll.manifest') == manifest.read_bytes()
         assert set(z.namelist()) == p['names']

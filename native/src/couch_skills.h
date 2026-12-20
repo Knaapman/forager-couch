@@ -61,6 +61,7 @@ struct Page {
     int skill=0,charge=0,axis=0,repeat=0,refresh=0,notice=0;
     bool open=false,release=false,fallback=false;
     bool shortcut=false,waitLeft=false;
+    mutable bool drawn=false; // consumed on the next step of the hold
 };
 inline void Open(Page& page,yyc::CInstance* first,int skill=0) {
     page={};
@@ -93,8 +94,11 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
         page.fallback=false;
         page.notice=0;
     }
-    const bool interrupted=page.charge && (page.epoch!=couch_input::FocusEpoch() || page.device!=pad.slot);
-    if(!pad.connected || axis || pad.down!=confirm || interrupted) {
+    const bool interrupted=page.charge && (page.epoch!=couch_input::FocusEpoch() || page.device!=pad.slot ||
+                                              (home::requireDecisionDraw && !page.drawn));
+    page.drawn=false;
+    const bool moving=(std::max)({std::abs(pad.x),std::abs(pad.y),std::abs(pad.rx),std::abs(pad.ry)})>.45f;
+    if(!pad.connected || axis || moving || pad.down!=confirm || (pad.pressed & ~confirm) || interrupted) {
         page.charge=0;
         page.release=(pad.down&confirm)!=0;
     }
@@ -216,6 +220,7 @@ inline std::string DisplayName(int skill) {
 }
 template<class Bar,class Text>
 void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar,Text text) {
+    page.drawn=s>0;
     const auto& entries=SkillLabels();
     constexpr int hues[]={gui::Rgb(255,154,121),gui::Rgb(255,225,129),
                           gui::Rgb(140,238,156),gui::Rgb(209,158,255)};

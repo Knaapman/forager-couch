@@ -14,6 +14,7 @@ struct CInstance { int id; };
 #pragma warning(push)
 #pragma warning(disable: 4127) // SkippedHook<I> compares a compile-time event index.
 #include "puppet.cpp"
+namespace coop::couch { bool HostCueHidden(){return false;} }
 #pragma warning(pop)
 
 namespace sim {

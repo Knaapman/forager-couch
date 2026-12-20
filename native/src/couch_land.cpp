@@ -30,8 +30,9 @@ struct Quote {
     bool shown=false;
     int held=0;
     ConfirmHold clock;
+    int device=-1;
 };
-enum class Notice { None, Locked, Funds, Changed, Fallback, Bought, Failed };
+enum class Notice { None, Locked, Funds, Changed, Fallback, Bought, Failed, Uncertain };
 struct Panel {
     bool open=false;
     int tile=24, direction=0, repeat=0, warning=0, ticks=0;
@@ -54,17 +55,29 @@ int InstanceId(double value) {
 }
 double Read(int id,int key) {
     RValue v{};
+    v.kind=kUndefined;
     const double n=GetVar(id,key,&v) && IsNumber(v) ? ToReal(v) : -1;
     Free(&v);
     return std::isfinite(n)?n:-1;
 }
-bool Check(CInstance* p,uint32_t fn,int tile=0) {
+// Never interpret an unavailable answer as an unowned island. A
+// generated island and a rejected spawn need opposite wallet actions.
+enum class Answer { Unknown, No, Yes };
+Answer Query(CInstance* p,uint32_t fn,int tile=0) {
     RValue x=Real(tile%side),y=Real(tile/side),out{};
+    out.kind=kUndefined;
     RValue* args[]={&x,&y};
     At<ScriptFn>(fn)(p,p,&out,fn==hasIsland?2:0,args);
-    const bool yes=(IsNumber(out) || (out.kind & kKindMask)==kBool) && ToReal(out)==1;
+    const double flag=IsNumber(out) || (out.kind & kKindMask)==kBool ? ToReal(out) : -1;
     Free(&out);
-    return yes;
+    return flag==1 ? Answer::Yes : flag==0 ? Answer::No : Answer::Unknown;
+}
+bool Check(CInstance* p,uint32_t fn,int tile=0) {
+    return Query(p,fn,tile)==Answer::Yes;
+}
+double Wallet(int player) {
+    const double value=Read(player,coins);
+    return value<0 ? Read(player,coins) : value;
 }
 int Tile(CInstance* obj,bool centered=false) {
     if (!obj) return -1;
@@ -222,9 +235,28 @@ void Review(CInstance* first,int owner,Panel& ui) {
         Read(id,biome)!=price.region || FindInstance(player)!=first ||
         CallReal(first,"instance_number",{double(menu)})!=0) { Tell(ui,Notice::Locked); return; }
     if (!(after>=0 && after<before)) { Tell(ui,Notice::Funds); return; }
+    if (Query(first,hasIsland,t)!=Answer::No || FindInstance(player)!=first ||
+        !World(first) || FindInstance(id)!=seller || Wallet(player)!=before) {
+        Tell(ui,Notice::Changed);
+        return;
+    }
     auto balance=Real(after);
     SetVar(player,coins,&balance);
-    if (Read(player,coins)!=after) { Tell(ui,Notice::Failed); return; }
+    if (FindInstance(player)!=first || !World(first)) { Reset(); return; }
+    const double paid=Wallet(player);
+    if (paid!=after) {
+        Tell(ui,paid==before ? Notice::Failed : Notice::Uncertain);
+        Log("couch: unconfirmed land debit for tile %d, wallet %.2f",t,paid);
+        return;
+    }
+    if (FindInstance(id)!=seller || Tile(seller,true)!=t || Read(id,cost)!=price.value ||
+        Read(id,biome)!=price.region) {
+        // No spawn was attempted. The same host still owns this debit.
+        auto restore=Real(before);
+        SetVar(player,coins,&restore);
+        Tell(ui,Wallet(player)==before ? Notice::Changed : Notice::Uncertain);
+        return;
+    }
     RValue x=Real(span/2+span*(t%side)),y=Real(span/2+span*(t/side)),region=Real(price.region);
     RValue* args[]={&x,&y,&region};
     RValue out{};
@@ -239,14 +271,26 @@ void Review(CInstance* first,int owner,Panel& ui) {
         return false;
     };
     if (!stillHere()) return;
-    if (!Check(first,hasIsland,t)) {
-        // Undo only this debit. A spawn hook may have changed the wallet too.
-        if (FindInstance(player)==first && Read(player,coins)==after) {
-            auto restore=Real(before);
+    auto owned=Query(first,hasIsland,t);
+    if (!stillHere()) return;
+    if (owned==Answer::Unknown) {
+        owned=Query(first,hasIsland,t);
+        if (!stillHere()) return;
+    }
+    if (owned!=Answer::Yes) {
+        // Only a definite failure warrants a refund. Keep unrelated coin
+        // changes made by synchronous game callbacks during spawning.
+        const double current=Wallet(player);
+        const double refund=current==after ? before : current+price.value;
+        bool restored=false;
+        if (owned==Answer::No && current>=0 && std::isfinite(refund) && refund>current) {
+            auto restore=Real(refund);
             SetVar(player,coins,&restore);
+            if (!stillHere()) return;
+            restored=Wallet(player)==refund;
         }
-        ui.money=FindInstance(player)==first ? Read(player,coins) : -1;
-        Tell(ui,Notice::Failed);
+        ui.money=Wallet(player);
+        Tell(ui,restored ? Notice::Failed : Notice::Uncertain);
         Log("couch: land ownership not confirmed at tile %d, wallet %.2f",t,ui.money);
         return;
     }
@@ -369,7 +413,9 @@ bool Step(CInstance* first,const couch_input::Pad& pad,int owner) {
     // A quote can be inspected with a tap, but payment requires a
     // continuous one-second hold on that exact visible offer.
     auto& q=ui.quote;
-    if(dir || pad.down!=XINPUT_GAMEPAD_A || (pad.pressed & ~XINPUT_GAMEPAD_A)) {
+    const bool moving=(std::max)({std::abs(pad.x),std::abs(pad.y),std::abs(pad.rx),std::abs(pad.ry)})>.45f;
+    if(dir || moving || pad.down!=XINPUT_GAMEPAD_A || (pad.pressed & ~XINPUT_GAMEPAD_A) ||
+       (q.held && q.device!=pad.slot)) {
         q.held=0;
         return false;
     }
@@ -378,8 +424,11 @@ bool Step(CInstance* first,const couch_input::Pad& pad,int owner) {
         Review(first,owner,ui);
         purchasing=false;
         if(q.tile<0) return false;
-    } else if(!q.shown || q.tile!=ui.tile || (!q.held && !a)) return false;
-    if(a) q.held=0;
+    } else if(!q.shown || q.tile!=ui.tile || (!q.held && !a)) {
+        q.held=0;
+        return false;
+    }
+    if(a) { q.held=0; q.device=pad.slot; }
     const int before=q.held;
     q.held=q.clock.Step(before);
     if(q.held>0) {
@@ -393,6 +442,10 @@ bool Step(CInstance* first,const couch_input::Pad& pad,int owner) {
         purchasing=true;
         Review(first,owner,ui);
         purchasing=false;
+    } else if(home::requireDecisionDraw) {
+        // The partner warning and the buyer's own quote must both have
+        // reached the preceding frame. Consume this draw exactly once.
+        q.shown=false;
     }
     return false;
 }
@@ -406,7 +459,7 @@ void FocusSign(CInstance* first) {
     const int mid=int(CallReal(first,"instance_find",{double(menu),0}));
     auto* m=FindInstance(mid);
     if (!m || GetBuiltinReal(m,va::YYVar_object_index)!=menu ||
-        !Check(first,canBuy) || Check(first,hasIsland,t)) return;
+        !Check(first,canBuy) || Query(first,hasIsland,t)!=Answer::No) return;
     // The game's initial cursor is over the central island. Its selectedLand
     // can still be noone. Full map focus never confirms a purchase.
     const auto valid=[](double n) {
@@ -499,6 +552,7 @@ void Draw(int owner,bool bottom) {
     case Notice::Changed: message=nl?"prijs of kaart gewijzigd":"price or map changed"; break;
     case Notice::Fallback: message=nl?"houd y om te kopen":"hold y to buy"; break;
     case Notice::Bought: message=nl?"land gekocht":"land purchased"; break;
+    case Notice::Uncertain: message=nl?"controleer kaart":"check map and coins"; break;
     case Notice::Failed: message=nl?"koop mislukt":"purchase failed"; break;
     default: break;
     }

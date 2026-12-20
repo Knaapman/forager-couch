@@ -25,7 +25,7 @@ struct CInstance {
 }
 namespace sim {
 using namespace yyc;
-double hit[2]={-4,-4};
+double hit[2]={-4,-4},stationGap=27;
 CInstance p1{1,22,0},p2{2,22,100},station{100,110,0},other{101,110,100};
 std::map<int,int> bag;
 std::map<int,int> stockQueries;
@@ -53,7 +53,7 @@ bool measure=false;
 double originX=0,originY=0,panelScale=1,previousEnd=0;
 }
 
-namespace couch_input { bool SharedMenu() {return sim::guestMenu;} }
+namespace couch_input { unsigned epoch=0; unsigned FocusEpoch(){return epoch;} bool SharedMenu() {return sim::guestMenu;} }
 namespace coop::puppet {
 yyc::CInstance* Instance(net::PeerId id) {CHECK(id==couch::kPeer);return &sim::p2;}
 }
@@ -165,6 +165,7 @@ void SetVarAt(int id,int key,int index,RValue* in) {
 }
 bool CallBuiltin(const char* name,CInstance*,int argc,RValue* args,RValue* out) {
     CHECK(argc==1);
+    if(std::string(name)=="distance_to_object") { *out=Real(sim::stationGap);return true; }
     if(std::string(name)=="object_get_name") *out=Tag(int(ToReal(*args)),kString);
     else {
         CHECK(std::string(name)=="array_length_1d" && args->kind==kArray);
@@ -192,6 +193,8 @@ RValue* __cdecl Stock(CInstance*,CInstance*,RValue* out,int argc,RValue** args) 
     CHECK(!sim::replaced && !sim::p1.asleep);
     CHECK(argc==1);const auto it=sim::bag.find(int(args[0]->real));
     ++sim::stockQueries[int(args[0]->real)];
+    if(sim::debits && sim::fault==116){sim::fault=0;return out;}
+    if(sim::debits && sim::fault==117)return out;
     *out=Real(it==sim::bag.end()?0:it->second);return out;
 }
 RValue* __cdecl Max(CInstance*,CInstance*,RValue* out,int argc,RValue**) {
@@ -411,6 +414,18 @@ void RecipeBooks() {
         labels={{7,"fiber"},{20,"thread"}};
         bag={{7,1}};
     };
+    for(int owner:{1,2}) {
+        furnace();
+        auto& actor=owner==1?p1:p2;
+        const auto initial=actor.x;
+        actor.x=station.x+42;stationGap=26;
+        CHECK(Inspect(&p1,&station,owner));
+        stationGap=27;
+        Press(owner,a);
+        CHECK(!Active(owner) && spent.empty());
+        actor.x=initial;
+    }
+    std::puts("PASS either crafter moving beyond the mask gap before confirmation spends nothing");
     furnace();bag.clear();
     CHECK(Inspect(&p1,&station,1));
     couch_input::Pad held{};
@@ -874,6 +889,35 @@ void FurnaceBatches() {
     }
     std::puts("PASS both owners, all four basic recipes, exact x100 costs, ordinary X cap, mandatory preview and safe chord release");
 
+    for(int owner:{1,2}) for(int scenario:{0,1,2}) {
+        prepare(4,240);p2.x=0;CHECK(Open(&p1,&station,owner));
+        Press(owner,big);Draw(&p1,true,owner);
+        CHECK(ForOwner(owner).previewed==100);
+        couch_input::Pad p{};p.connected=scenario!=2;
+        if(scenario==0)++couch_input::epoch;
+        if(scenario==1)p.slot=3;
+        p.down=p.pressed=A;
+        Step(&p1,&p2,p,owner);
+        CHECK(!debits && !ForOwner(owner).previewed && Active(owner)==p.connected);
+        if(p.connected) {
+            Draw(&p1,true,owner);
+            Step(&p1,&p2,p,owner);
+            CHECK(debits==1 && station.runs==100);
+        }
+    }
+    puts("PASS large batch approvals expire with focus, device changes or disconnected owners");
+
+    for(int scenario:{116,117,118}) {
+        prepare(4,2);p2.x=0;fault=scenario;
+        CHECK(Open(&p1,&station,2));
+        if(scenario==117)failItem=0;
+        if(scenario==118)brokenBag=true;
+        Press(2,A);
+        if(scenario==116)CHECK(station.runs==1 && debits==1 && !bag.count(0));
+        else CHECK(!station.runs && bag.at(0)==2 && debits==(scenario==117?1:0));
+        CHECK(!gains);
+    }
+    puts("PASS missing count is never proof of payment, retry transient reads and require P2 snapshot");
     for(unsigned remain:{X,RT,big}) {
         prepare(4,20); CHECK(Open(&p1,&station,1));
         Press(1,big);Draw(&p1,true,1);

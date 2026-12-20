@@ -1,4 +1,4 @@
-> **1.3.4-dev is a source preview.** The Windows download is still **1.2.0**. [Stable controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md) · [Build the preview](COUCH.md#rebuild) · [Steam tests](TESTS.md) · [Open issues from the latest audit](docs/AUDIT-1.3.4.md)
+> **1.3.5-dev is a source preview.** The Windows download is still **1.2.0**. [Stable controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md) · [Build the preview](COUCH.md#rebuild) · [Steam tests](TESTS.md) · [Follow-up fixes](docs/AUDIT-1.3.5.md)
 
 <h1 align="center"><img src="docs/forager-couch.svg" width="960" alt="Forager Couch"></h1>
 
@@ -26,7 +26,7 @@
 1. **Back up your island.** Close Forager. Copy `%LOCALAPPDATA%\Forager` and, if present, `%LOCALAPPDATA%\ForagerCouch\Profiles` somewhere safe.
 2. **Install once.** For the public release, extract [Forager-Couch-1.2.0.zip](https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip). To test the preview, [build and package it first](COUCH.md#rebuild), then extract that ZIP to a separate folder. In a new writable folder, run **Install.cmd** and keep the folder for removal. The [installer](Deploy.ps1) places the unsigned mod file `version.dll` beside `Forager.exe`. [Upgrade instructions](COUCH.md#install-or-remove)
 3. **Start in Steam.** Connect both pads and choose **Controller** if asked.
-4. **Check the main menu.** In 1.3.4-dev, look for a green **Couch Co-op Ready** at the top right. **0 mods** is normal here. That counter tracks Workshop mods separately.
+4. **Check the main menu.** In 1.3.5-dev, look for a green **Couch Co-op Ready** at the top right. **0 mods** is normal here. That counter tracks Workshop mods separately.
 5. **Join with Start.** Load a Classic island or choose **Play → + → Classic** for a fresh world. Try it without other mods first. Once P1 can walk, press <kbd>Start</kbd> on pad 2. Look for the second set of hearts on the right. Try opening your backpack with <kbd>↑</kbd> while your partner chops a tree.
 
 **Test status** · Steam testing used two virtual Xbox controllers. Physical pads and a full campaign still need playtesting. [Results and known limits →](TESTS.md)
@@ -46,9 +46,25 @@
 
 [Follow an island from the first bridge to the next land purchase](docs/PLAY.md) · [See the boss fights and rewards](docs/PLAY.md#boss-fights-and-rewards)
 
+## What changed in 1.3.5-dev
+
+| One furnace, two recipe lists | Each building hint follows its own preview |
+| :---: | :---: |
+| [![P1 checks missing brick ingredients while P2 checks steel at the same furnace](docs/screenshots/dev-recipes.png)](docs/screenshots/dev-recipes.png) | [![P1 is aiming near a furnace, while P2’s hint has moved above the bridge target](docs/screenshots/dev-placement.png)](docs/screenshots/dev-placement.png) |
+
+Steam 4.1.9 with two virtual Xbox controllers. Both players can browse one furnace. If both start an order at the same moment, [one job starts and the other player sees Station busy](docs/screenshots/dev-busy.png).
+
+- **Private menus.** Press A near the top edge of a furnace to check recipes while your partner keeps moving. The placement hint moves away from your target or hides when space is tight.
+- **Aim and interact.** Turn from a chicken toward an NPC and the A prompt follows the new target. If you press A on the same frame as the turn, press again after the icon moves.
+- **Spend together.** Dropping a warning cancels a hold. Release A and try again. A new controller or focus change also invalidates a large crafting preview.
+- **Keep your own share.** Rare food needs a visible second prompt. If your partner changes bag mode, review your serving again. Building while moving the cursor requires a fresh A on the chosen tile.
+- **Return to your island.** The mod retries a temporarily unavailable P2 profile before joining. If *P2 save off* persists, check the Steam profile and reopen the island before playing on.
+
+[Regression results and remaining limits](docs/AUDIT-1.3.5.md) · [Earlier findings](docs/AUDIT-1.3.4.md)
+
 ## Controller changes in 1.3.4-dev
 
-These four screenshots come from a Steam playtest with two virtual Xbox controllers. The gallery above shows the stable release.
+These four screenshots come from a 1.3.4-dev Steam playtest with two virtual Xbox controllers. The gallery above shows the stable release.
 
 | P1 checks materials while P2 chooses a recipe | One skill point unlocks Industry for both |
 | :---: | :---: |
@@ -100,7 +116,7 @@ To adjust these settings, press **View on pad 2**. Use **LB / RB** to switch pag
 
 ## Keep this handy on the couch
 
-**1.3.4-dev controls.** Use the four D-pad shortcuts while walking. In a backpack, Up and Down browse items while Left and Right transfer them. If you downloaded **1.2.0**, use the [controls for that release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
+**1.3.5-dev controls.** Use the four D-pad shortcuts while walking. In a backpack, Up and Down browse items while Left and Right transfer them. If you downloaded **1.2.0**, use the [controls for that release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
 
 | Action | Controller |
 | --- | --- |

@@ -317,7 +317,10 @@ yyc::RValue* __cdecl PlayerFindHook(yyc::CInstance* self, yyc::CInstance* other,
 
 void __cdecl StepHook(yyc::CInstance* self, yyc::CInstance* other) {
     if (IsPuppetInstance(self)) return;
-    if (!g_holdLocal && !couch::P1Down()) g_origStep(self, other);
+    // A parked rescue belongs to the world avatar. The skill tree
+    // creates its own local avatar and still needs its native Step.
+    if (!g_holdLocal && (!couch::P1Down() ||
+        yyc::GetBuiltinReal(self,yyc::va::YYVar_room)==9)) g_origStep(self, other);
     if (g_onLocalStep == nullptr) return;
     __try {
         g_onLocalStep(self);
@@ -462,6 +465,10 @@ void __cdecl DrawHook(yyc::CInstance* self, yyc::CInstance* other) {
 void __cdecl DrawSpriteExtHook(yyc::CInstance* self, int sprite, int subimg, float x, float y, float xscale,
                                float yscale, float rot, int colour, float alpha) {
     if (g_drawingPuppet && sprite == kSprArcheryCrosshair) return;
+    // The host's interaction icon normally repeats in every camera. P2
+    // draws a separately validated target during its own Draw End.
+    if(couch::HostActionSprite(reinterpret_cast<uintptr_t>(_ReturnAddress())-yyc::g_imageDelta)
+       && couch::HostCueHidden()) return;
     g_origDrawSpriteExt(self, sprite, subimg, x, y, xscale, yscale, rot, colour, alpha);
 }
 

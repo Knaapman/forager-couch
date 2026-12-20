@@ -335,7 +335,10 @@ void Notify(const std::string& msg,int player){
 bool SettingsOpen(){return ui.open;}
 bool Testing(){return ui.open && ui.testing;}
 void ResetPanel(){
-    couch_input::Inspect(false);
+    // Balance, HUD and other options take effect while browsing. Persist
+    // them on interruption too, without confirming a pending seat swap.
+    if(ui.open) Close(false);
+    else couch_input::Inspect(false);
     ui={};actionGlyph={};nativeOverlayHidden=false;
     CancelDecision(1);CancelDecision(2);
 }

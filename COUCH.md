@@ -1,4 +1,4 @@
-# Forager Couch 1.3.4-dev
+# Forager Couch 1.3.5-dev
 
 **Development build.** See [combat presets and current scope](BALANCE.md), [live checks and limits](TESTS.md) and [controls for the public 1.2.0 release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
 
@@ -12,7 +12,7 @@ The installer locates app 751780 in the configured Steam libraries. It checks bu
 
 Launch Forager normally through Steam. On the main menu, look for green **Couch Co-op Ready** in the top right. **0 mods** is normal because the counter tracks Workshop mods separately. **Couch Co-op Off** means you can turn co-op back on from the second controller’s View menu. Start a new Classic world without other mods or load your existing Classic co-op world. Once P1 can walk, press **Start** on the second pad. For solo play, leave P2 unjoined. This design uses a single game license and Steam session.
 
-## Changes to try in 1.3.4-dev
+## Changes to try in 1.3.5-dev
 
 Both players use **A** or **LT** to eat in Supplies and **X** to give one from separate shares. P1 can use quick meals and Team Skills while P2 adjusts settings. A hidden warning cancels a skill purchase, land purchase or boss summon. Release A and hold it again once both players can see the warning.
 
@@ -117,7 +117,7 @@ P2 can try the tower bookcase, P1’s wardrobe, museum bundles, the archaeologis
 
 Forager owns world objects, shared stock, currency, active crafting jobs and the P1 save. The mod stores `controls.txt` and the partner record under `%LOCALAPPDATA%\ForagerCouch\Profiles`. Controls are shared on this Windows login. Changing Team XP pace creates `xp-pace.txt` in the same folder so the controls file stays readable after a rollback. The partner record stores stats, location, tool, cosmetic, personal level and item shares. It stays on this PC. Steam Cloud can sync the world separately. A rejoin tries the previous nearby walkable position or regroups by P1.
 
-**Upgrading from 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0** preserves the profile format. For releases older than 1.2.0, use their uninstaller before installing 1.3.4-dev. Among public releases, only the supported 1.2.0 DLL upgrades directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
+**Upgrading from 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0** preserves the profile format. For releases older than 1.2.0, use their uninstaller before installing 1.3.5-dev. Among public releases, only the supported 1.2.0 DLL upgrades directly. Load the same world under the same account on the same PC. No helper is needed when the record matches. For 0.6.0 or earlier, remove the old DLL with that release’s uninstaller and follow the [recovery guide](tools/gametest/couch_save_test/README.md) only if you want to carry over an unstamped partner.
 
 The mod checks the active Steam account and the local Auto-Cloud marker when present. An unverified account suspends P2 saving. It matches records by account, slot, folder creation time and a stamp of `Data.cin`. Existing records can follow normal solo saves after a match. An old unstamped record, a different world in the same slot or changes made elsewhere can cause a new P2 profile to appear. The old copy is preserved. Identical world contents cannot be distinguished. Replacing files while Forager is running can look like a normal autosave.
 
@@ -135,18 +135,19 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.3.4-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-1.3.5-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 
 The first command builds `native\build\version.dll`, its checksum and `version.dll.manifest`. The manifest records the build version and checksums for the DLL and its native source files. The next two build the optional standalone controller checker with the .NET Framework x86 compiler and run its self-test. Compiler timestamps can change hashes. Compiling and running the offline checks in TESTS.md do not need game files, a running Steam client or controllers. Use the original installation folder to remove a previously installed custom build before switching to a new custom build.
 
-Run the seventeen offline suites, recovery check and Python 3.9+ log reader tests from the same directory.
+Run the seventeen offline suites, recovery check and Python 3.9+ tests from the same directory. The audit134 folder contains regression tests for problems found in 1.3.4-dev. Run these on the new build too.
 
     powershell.exe -NoProfile -File tools\gametest\offline.ps1
     powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -SelfTest
     python -B tools\balance_report\test_report.py
     python -B tools\catalogue\test_audit.py
+    python -B tools\audit134\run.py
     python -B tools\gametest\deploy_test\package_test.py
 
 For a read-only check of your installed game’s object IDs, event numbers and parent objects, follow the [object catalogue instructions](tools/catalogue/README.md). This separate check needs the supported Windows game files.

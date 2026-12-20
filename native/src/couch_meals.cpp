@@ -38,13 +38,10 @@ Outcome Meal(int item,bool second) {
     // The full-screen Use button has no partner warning or second LT
     // confirmation. Route high-value actions through the guarded cards.
     if(couch_items::BossSigil(item)) return Deny(who,"hold a in your pack");
-    if((item>=78 && item<=81) || (item>=1 && item<=4) || item==16 || (item>=31 && item<=34)) {
-        auto* guest=puppet::Instance(couch::kPeer);
-        auto* first=guest?couch_items::SharedCollector(guest):nullptr;
-        couch_items::MealEffect effect;
-        if(first && !IsDeactivated(first) && couch_items::Food(first,item,&effect) && effect.ConfirmTwice())
-            return Deny(who,"lt twice in supplies");
-    }
+    // Keep the guard independent of a successful nutrition lookup. Even a
+    // missing item row must never turn a protected selection into one Use.
+    if((item>=78 && item<=81) || (item>=1 && item<=4) || item==16 || (item>=31 && item<=34))
+        return Deny(who,"lt twice in supplies");
     if(!second && !home::Config().bags) return Outcome::Native;
     auto* guest=puppet::Instance(couch::kPeer);
     auto* first=guest?couch_items::SharedCollector(guest):nullptr;
@@ -97,15 +94,23 @@ RValue* Dispatch(void* caller,CInstance* self,CInstance* other,RValue* result,in
     const int item=value>=0 && value<65536 && value==std::floor(value)?int(value):-1;
     const auto outcome=item<0?Outcome::Blocked:(!Supply(item) && !couch_items::BossSigil(item))?Outcome::Native:Attempt(item,second);
     if(outcome==Outcome::Native) {
-        if(second || !balance::meter.running || !balance::meter.joined ||
-           !couch_buffs::TimedPotion(item)) return original(self,other,result,argc,args);
+        const bool reconcile=!second && Supply(item) && !home::Config().bags &&
+                             home::Data().items.count(item)!=0;
+        const bool observe=!second && balance::meter.running && balance::meter.joined &&
+                           couch_buffs::TimedPotion(item);
+        if(!reconcile && !observe) return original(self,other,result,argc,args);
+        auto* partner=reconcile?puppet::Instance(couch::kPeer):nullptr;
+        auto* collector=partner?couch_items::SharedCollector(partner):nullptr;
+        const int actor=collector?int(GetBuiltinReal(collector,va::YYVar_id)):-1;
         const int id=balance::hostId;
-        auto* first=id>0?FindInstance(id):nullptr;
+        auto* first=observe && id>0?FindInstance(id):nullptr;
         couch_buffs::Sample before;
-        const bool sampled=probe::Read(id,first,before);
+        const bool sampled=observe && probe::Read(id,first,before);
         const auto generation=balance::generation;
         auto* ret=original(self,other,result,argc,args);
-        if(generation==balance::generation && ret && IsNumber(*ret) && ToReal(*ret)==1) {
+        if(actor>0 && couch::Active() && FindInstance(actor)==collector)
+            couch_items::ValidateShares(collector);
+        if(observe && generation==balance::generation && ret && IsNumber(*ret) && ToReal(*ret)==1) {
             probe::watch={};
             if(sampled) probe::Observe(id,first,item,before);
             else Log("couch: potion P1 item=%d unavailable",item);

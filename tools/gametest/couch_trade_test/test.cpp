@@ -19,7 +19,7 @@ struct CInstance { int id,kind; double x; bool asleep=false; };
 }
 namespace sim {
 using namespace yyc;
-double hit[2]={-4,-4};
+double hit[2]={-4,-4},stationGap=27;
 using coop::couch_trade::Supports;
 using coop::couch_trade::Inspect;
 using coop::couch_trade::Active;
@@ -92,6 +92,7 @@ sim::Table& TableFor(int id) {
 }
 bool CallBuiltin(const char* name,CInstance* self,int n,RValue* args,RValue* result) {
     const std::string fn(name);
+    if(fn=="distance_to_object") { *result=Real(sim::stationGap);return true; }
     if(fn=="object_get_name") {
         CHECK(n==1 && ToReal(args[0])==self->kind);
         *result=Tag(self->kind,kString);
@@ -234,6 +235,17 @@ int main() {
         wall=77;CHECK(!Key(owner,y) && !Active(owner) && !opens);
         wall=std::numeric_limits<double>::quiet_NaN();CHECK(!Inspect(&p1,target,owner));
     }
+    for(int owner:{1,2}) for(auto* target:{&vault,&market}) {
+        Reset();
+        auto& actor=owner==1?p1:p2;
+        const auto initial=actor.x;
+        actor.x=target->x+42;stationGap=26;
+        CHECK(Inspect(&p1,target,owner));
+        stationGap=27;
+        CHECK(!Key(owner,y) && !Active(owner) && !opens);
+        actor.x=initial;
+    }
+    std::puts("PASS private trade at extended reach requires the native mask gap on opening and handoff");
     std::puts("PASS both owners recheck the path on vault and market open, resume and full menu handoff");
     Reset();
     CHECK(Supports(&vault) && Supports(&market) && !Supports(&bank) && !Supports(nullptr));

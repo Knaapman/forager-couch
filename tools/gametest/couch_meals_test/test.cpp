@@ -3,7 +3,7 @@
 #include "../couch_bag_test/test.cpp"
 #include "couch_meals.cpp"
 
-namespace fake { int noticesFor=0, natives=0; }
+namespace fake { int noticesFor=0, natives=0; bool nativeConsumes=false; }
 namespace yyc { uintptr_t g_imageDelta=0x130000; }
 namespace coop::home {
 int Color(int) { return 0; }
@@ -31,6 +31,7 @@ void BuildTab() {}
 yyc::RValue* __cdecl Native(yyc::CInstance* self,yyc::CInstance* other,yyc::RValue* result,int argc,yyc::RValue** args) {
     CHECK(self==fake::host && self==other && argc==1 && args && *args);
     ++fake::natives;
+    if(fake::nativeConsumes) yyc::Remove(self,other,result,argc,args);
     if(yyc::buffRows) yyc::buffMask|=4;
     *result=yyc::Real(1);
     return result;
@@ -153,6 +154,49 @@ void Test() {
         CHECK(calls==1 && debits==1);
     }
     std::puts("PASS release, mixed gestures, lost focus and disconnect cancel sigil charge until a new full hold");
+
+    for(int owner:{1,2}) for(int axis=0;axis<5;++axis) {
+        Prepare();Inspect(owner);Hold(owner,hold-1);
+        couch_input::Pad report{};
+        report.connected=true;report.down=a;
+        if(axis==0) report.x=.75f;
+        if(axis==1) report.y=-.75f;
+        if(axis==2) report.rx=-.75f;
+        if(axis==3) report.ry=.75f;
+        if(axis==4) report.slot=3;
+        BagStep(host,report,++clockStep,owner);Hold(owner,hold+5,false);
+        CHECK(!calls && !debits && !PackFor(owner).detail.summon && grid[0].amount==3);
+        Step(owner);Hold(owner);CHECK(calls==1 && debits==1);
+    }
+    std::puts("PASS sigil hold cancels on either stick or a different device for both players");
+
+    for(int owner:{1,2}) {
+        Prepare();Inspect(owner);
+        namespace h=coop::home;
+        h::requireDecisionDraw=true;
+        h::CancelDecision(owner);
+        auto draw=[&](bool card) {
+            if(card) DrawBag(host,false,owner);
+            // Simulate only the remote warning. DrawBag above must supply
+            // an independent receipt for the actual summoner's own card.
+            auto& warning=h::decisions[owner-1];
+            if(warning.held) warning.shownAt=GetTickCount64();
+            h::BeginDecisionFrame();
+        };
+        draw(true);
+        for(int i=1;i<hold;++i) {
+            Step(owner,a,i==1?a:0);
+            CHECK(PackFor(owner).detail.summon==i);
+            draw(i!=hold-1);
+        }
+        Step(owner,a);CHECK(!calls && !debits && !PackFor(owner).detail.summon);
+        draw(true);Step(owner,a);CHECK(!calls && !debits && !PackFor(owner).detail.summon);
+        Step(owner);draw(true);
+        for(int i=1;i<=hold;++i) {Step(owner,a,i==1?a:0);draw(true);}
+        CHECK(calls==1 && debits==1 && grid[0].amount==2);
+        h::requireDecisionDraw=false;
+    }
+    std::puts("PASS a visible partner warning alone cannot authorize an unseen sigil card");
 
     for(int invalid=0;invalid<7;++invalid) {
         Prepare();Inspect(2);Hold(2,hold-1);
@@ -364,6 +408,57 @@ int main() {
         buffRows=0;buffSkip=-1;shared=true;bags=true;
         puts("PASS opt-in P1 potion observation, single native dispatch, empty rows, ambiguous refresh, expiry and reset");
     }
+    shared=false;bags=false;
+    p.items={{54,1}};grid={};grid[0]={54,1};
+    const int prior=natives;
+    nativeConsumes=true;
+    CHECK(Select(54) && natives==prior+1 && !grid[0].amount && p.items.empty());
+    nativeConsumes=false;
+    for(int item:{1,16,31,34,78,79,80,81}) for(bool split:{false,true}) for(bool guestSeat:{false,true}) {
+        shared=guestSeat;bags=split;invalidMeal=true;
+        p.items.clear();grid[0]={item,1};
+        if(guestSeat) p.items[item]=1;
+        CHECK(!Select(item) && noticesFor==(guestSeat?2:1) && natives==prior+1);
+    }
+    invalidMeal=false;
+    std::puts("PASS native P1 meals cap inactive shares and malformed rare nutrition never bypasses confirmation");
+    for(int owner:{1,2}) {
+        grid={};grid[0]={54,2};p.items={{54,1}};bags=true;
+        const auto* msg=coop::couch_items::SupplyAction(host,owner,54,2,1,XINPUT_GAMEPAD_X);
+        CHECK(std::string(msg)==(owner==1?"sent to p2":"sent to p1"));
+        CHECK(noticesFor==3-owner && notice.find(owner==1?"p1 sent ":"p2 sent ")==0);
+        CHECK(grid[0].amount==2 && (owner==1?p.items.at(54)==2:p.items.empty()));
+    }
+    std::puts("PASS gifts notify the receiving seat in both directions without changing stock");
+
+    for(int owner:{1,2}) for(int item:{31,79}) {
+        namespace ci=coop::couch_items;
+        ci::CloseBag(1);ci::CloseBag(2);
+        coop::home::requireDecisionDraw=true;
+        tree[42]=2;shared=false;bags=true;
+        p.hp=1;hostHp=1;p.energy=20;hostEnergy=20;
+        mealHp=1;mealEnergy=10;
+        grid={};grid[0]={item,2};p.items={{item,1}};
+        debits=0;
+        auto button=[&](unsigned input,bool draw=true){
+            couch_input::Pad report{};
+            report.connected=true;report.pressed=report.down=input;
+            ci::BagStep(host,report,1,owner);
+            if(draw) ci::DrawBag(host,false,owner);
+        };
+        button(XINPUT_GAMEPAD_DPAD_UP);button(XINPUT_GAMEPAD_LEFT_THUMB);button(XINPUT_GAMEPAD_DPAD_LEFT);
+        button(couch_input::kLT,false);button(0,false);button(couch_input::kLT);
+        CHECK(!debits && grid[0].amount==2);
+        button(0);
+        coop::home::nativeOverlayHidden=true;button(couch_input::kLT);
+        coop::home::nativeOverlayHidden=false;button(0);button(couch_input::kLT);
+        CHECK(!debits && grid[0].amount==2);
+        button(0);button(couch_input::kLT);
+        CHECK(debits==1 && grid[0].amount==1 && (owner==1?p.items.at(item)==1:p.items.empty()));
+        ci::CloseBag(owner);
+        coop::home::requireDecisionDraw=false;
+    }
+    std::puts("PASS rare food and mineral confirmation needs a visible prompt on the correct player's panel");
     sigils::Test();
     return 0;
 }

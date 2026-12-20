@@ -41,7 +41,8 @@ struct StackView {
 };
 struct Detail {
     int item=-1,total=0,second=0,flash=0;
-    int summon=0;
+    int summon=0,summonSlot=-1,summonActor=-1;
+    bool summonShown=false;
     ConfirmHold summonClock;
     unsigned summonEpoch=0;
     bool food=false,split=false;
@@ -93,15 +94,22 @@ bool Snapshot(CInstance* first, Counts& out) {
     if (!(grid>=0) || !CallReal(first,"ds_exists",{grid,kGrid})) return false;
     const double n = CallReal(first,"ds_grid_width",{grid});
     if (!(n>=1 && n<=512 && n==std::floor(n)) || CallReal(first,"ds_grid_height",{grid})!=2) return false;
-    out.clear();
+    // A partial read must never look like the disappearance of a stack.
+    // The runner can leave a zero on the last withdrawal before clearing
+    // the slot. Neither a negative quantity nor an overflow is an empty slot.
+    Counts next;
     for (int i=0; i<n; ++i) {
         const double item=CallReal(first,"ds_grid_get",{grid,double(i),0});
-        if (!(item>=0 && item<65536 && item==std::floor(item))) continue;
+        if (item==kNoOne || item==-1) continue;
+        if (!(item>=0 && item<65536 && item==std::floor(item))) return false;
         const double qty=CallReal(first,"ds_grid_get",{grid,double(i),1});
-        if (!(qty>=1 && qty<=kMaxCount && qty==std::floor(qty))) continue;
-        int& count = out[int(item)];
-        count = (std::min)(kMaxCount, count + int(qty));
+        if (qty==0) continue;
+        if (!(qty>=1 && qty<=kMaxCount && qty==std::floor(qty))) return false;
+        int& count=next[int(item)];
+        if(count>kMaxCount-int(qty)) return false;
+        count+=int(qty);
     }
+    out=std::move(next);
     return true;
 }
 
@@ -121,9 +129,12 @@ void Clamp(const Counts& available) {
 
 double CallItem(CInstance* first, uint32_t fn, int item) {
     RValue param = Real(item), result{};
+    result.kind=kUndefined; // An unwritten ItemCount is never a verified zero.
     RValue* args[] = {&param};
     At<ScriptFn>(fn)(first,first,&result,1,args);
-    const double amount = ToReal(result);
+    // ToReal maps undefined to zero, which would falsely verify a 1 -> 0
+    // payment. RemoveItem and GainXP have no return value we depend on.
+    const double amount = IsNumber(result)?ToReal(result):-1.;
     Free(&result);
     return amount;
 }
@@ -132,23 +143,38 @@ double CallItem(CInstance* first, uint32_t fn, int item) {
 // game's count (including vaults) actually falls by exactly one.
 bool Consume(CInstance* first, std::initializer_list<int> ids,int owner=2) {
     Counts bag;
-    if (!first || !Snapshot(first,bag)) return false;
+    if (!first || IsDeactivated(first)) return false;
+    const int actor=int(GetBuiltinReal(first,va::YYVar_id));
+    auto live=[&]{return actor>0 && FindInstance(actor)==first && !IsDeactivated(first);};
+    if(!live() || !Snapshot(first,bag)) return false;
     Clamp(bag);
     for (int id : ids) {
         if (Amount(bag,id)<=0) continue;
         const int share = Amount(home::Data().items,id);
         if (home::Config().bags && (owner==1 ? share>=Amount(bag,id) : share<=0)) continue;
         const double count = CallItem(first,kCount,id);
-        if (!(count>=1 && count<=kMaxCount && count==std::floor(count))) continue;
-        const int actor=int(GetBuiltinReal(first,va::YYVar_id));
-        if(actor<=0 || FindInstance(actor)!=first || IsDeactivated(first)) return false;
+        if(!live()) return false;
+        const int before=Amount(bag,id);
+        if (!(count>=before && count<=kMaxCount && count==std::floor(count))) continue;
         CallItem(first,script::RemoveItem,id);
-        if(FindInstance(actor)!=first || IsDeactivated(first)) return false;
+        if(!live()) return false;
         const double after = CallItem(first,kCount,id);
+        if(!live()) return false;
         Log("couch: P%d consume item=%d before=%.0f after=%.0f",owner,id,count,after);
-        if (after != count-1) return false;
-        if (owner==2 && share>0) SetShare(id,share-1);
-        return true;
+        Counts remaining;
+        if(!Snapshot(first,remaining)) return false;
+        const int inPack=Amount(remaining,id);
+        // ItemCount includes vaults. A valid vault debit pays for the
+        // action, but it does not transfer a backpack unit to the host.
+        const bool packPaid=inPack==before-1;
+        const bool vaultPaid=inPack==before && count>before;
+        const bool paid=after==count-1 && (packPaid || vaultPaid);
+        if(paid && packPaid && owner==2 && share>0 && Amount(home::Data().items,id)==share)
+            SetShare(id,share-1);
+        // Cap dormant allocations even with split mode off, before a new
+        // pickup can make a previously spent share look valid again.
+        Clamp(remaining);
+        return paid;
     }
     return false;
 }
@@ -206,6 +232,10 @@ const Info& Describe(CInstance* first,int item) {
 std::string Label(CInstance* first, int item) { return Describe(first,item).name; }
 
 bool Backpack(yyc::CInstance* first,std::map<int,int>& counts) { return first && Snapshot(first,counts); }
+void ValidateShares(CInstance* first) {
+    Counts live;
+    if(first && !IsDeactivated(first) && !home::Data().items.empty() && Snapshot(first,live)) Clamp(live);
+}
 // Shared materials stay available to both. Charge the initiating player's
 // share first, and only for a net decrease seen in the actual backpack.
 // A refunded job, vault payment or cancelled preview leaves shares intact.
@@ -303,6 +333,7 @@ bool TryFairy(CInstance* first) {
     busy=true;
     MealEffect fairy;
     if(!ReadMeal(first,63,&fairy,true) || !(fairy.hearts>=1) || !Consume(first,{63},2)) return false;
+    if(p.hp!=0 || !(p.hpMax>0 && p.energyMax>0)) return false;
     p.hp=(std::min)(p.hpMax,float(fairy.hearts));
     p.energy=(std::min)(p.energyMax,p.energy+float(fairy.energy));
     home::Dirty();
@@ -343,6 +374,9 @@ static const char* EatSelected(CInstance* first,int chosen) {
         if(chosen<0 && p.energy>=p.energyMax) return "energy full   need healing food";
         return chosen<0?"try food in supplies":"check share or vitals";
     }
+    // A native payment callback can knock out the guest. Only the
+    // dedicated rescue path may restore a player who has fallen.
+    if(!(p.hp>0 && p.hpMax>0 && p.energyMax>0)) return "check p2";
     p.energy=(std::min)(p.energyMax,p.energy+float(meal.energy));
     p.hp=(std::min)(p.hpMax,p.hp+float(meal.hearts));
     home::Dirty();
@@ -451,7 +485,7 @@ const char* SupplyAction(CInstance* first,int owner,int item,int total,int secon
     if(action!=XINPUT_GAMEPAD_X) return "choose one action";
     if(owner==1?second==total:second==0) return "none to give";
     SetShare(item,second+(owner==1?1:-1));
-    if(owner==1) home::Notify("p1 sent "+Label(first,item),2);
+    home::Notify((owner==1?"p1 sent ":"p2 sent ")+Label(first,item),3-owner);
     return owner==1?"sent to p2":"sent to p1";
 }
 bool ConsumeArrow(CInstance* first) { return Consume(first,{84}); }
@@ -588,15 +622,27 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         const bool changed=d.total!=total || d.second!=second || d.split!=split;
         d.total=total;d.second=second;d.split=split;
         const bool start=press==XINPUT_GAMEPAD_A;
-        if(browsing || !pad.connected || pad.down!=XINPUT_GAMEPAD_A || (press && !start)) {
+        // The partner warning and the actor's current card are separate
+        // draw receipts. Consume the actor's receipt once per input step.
+        const bool visible=d.summonShown && !home::nativeOverlayHidden;
+        d.summonShown=false;
+        const int actor=int(GetBuiltinReal(first,va::YYVar_id));
+        const bool moving=(std::max)({std::abs(pad.x),std::abs(pad.y),
+                                      std::abs(pad.rx),std::abs(pad.ry)})>.45f;
+        if(browsing || !pad.connected || moving || pad.down!=XINPUT_GAMEPAD_A ||
+           (press && !start) || (home::requireDecisionDraw && !visible) ||
+           actor<=0 || FindInstance(actor)!=first || IsDeactivated(first) ||
+           (!start && (d.summonEpoch!=couch_input::FocusEpoch() ||
+                       d.summonSlot!=pad.slot || d.summonActor!=actor))) {
+            if(d.summon) home::CancelDecision(owner);
             d.summon=0;
             return;
         }
         if(!start && !d.summon) return;
-        if(start) d.summonEpoch=couch_input::FocusEpoch();
-        else if(d.summonEpoch!=couch_input::FocusEpoch()) {
-            d.summon=0;
-            return;
+        if(start) {
+            d.summonEpoch=couch_input::FocusEpoch();
+            d.summonSlot=pad.slot;
+            d.summonActor=actor;
         }
         const char* stop=changed?"stock changed":CanSummon(first,owner,total,second,split);
         if(stop) {
@@ -635,18 +681,24 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         else if(effect.mineral) d.message="use supplies for minerals";
         else if(effect.rare) d.message="use supplies for rare food";
         else {
-            d.message=SupplyAction(first,owner,item,total,second,couch_input::kLT);
+            const int actor=int(GetBuiltinReal(first,va::YYVar_id));
+            const auto* message=SupplyAction(first,owner,item,total,second,couch_input::kLT);
+            if(!pack.open || FindInstance(actor)!=first || IsDeactivated(first)) {CloseBag(owner);return;}
+            d.message=message;
             if(d.message=="ate food" || d.message=="healed") {
+                Counts after;
+                if(!Snapshot(first,after)) {CloseBag(owner);return;}
+                const int left=Amount(after,item);
                 const int guest=Amount(home::Data().items,item);
                 const bool showP2=(owner==2)==(pack.filter==1);
-                if(total==1 || (pack.filter && !(showP2?guest:total-1-guest))) {
+                if(!left || (pack.filter && !(showP2?guest:left-guest))) {
                     pack.totals.erase(it);
                     pack.selected=(std::min)(pack.selected,(std::max)(0,n-2));
                     home::Notify(d.message,owner);
                     d={};
                     return;
                 }
-                --it->second;
+                it->second=left;
             }
         }
     }
@@ -1070,6 +1122,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
             mine?(d.item==88?"lt drink one":"lt eat one"):"in partner pack",.74,aqua);
         text(18,388,"lb rb   browse",.76,gold);
         text(408,388,std::to_string(1+selected)+" / "+std::to_string(totals.size()),.75,white,gui::kAlignRight);
+        detail.summonShown=BossSigil(d.item) && world && s>0 && !home::nativeOverlayHidden;
         return;
     }
     text(18,27,tips?(owner==1?"p1 help":"p2 help"):(owner==1?"p1 backpack":"p2 backpack"),.95,aqua);

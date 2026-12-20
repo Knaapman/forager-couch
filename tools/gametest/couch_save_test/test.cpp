@@ -171,6 +171,31 @@ static void run(const fs::path& root) {
     CHECK(state(profiles) == saved);
     std::cout << "PASS two accounts, same slot and creation time, independent totals, no legacy import\n";
 
+    home::Config().backups=0;
+    account=0;home::BeginFrame(nullptr);verify({});
+    account=111;home::BeforeJoin();verify(a);home::EndSession();
+    put(marker,"partial");home::BeginFrame(nullptr);verify({});
+    put(marker,vdf(111));home::next=0;home::BeginFrame(nullptr);verify(a);home::EndSession();
+    auto initialLock=CreateFileW(worldFile.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    CHECK(initialLock!=INVALID_HANDLE_VALUE);
+    home::BeginFrame(nullptr);CHECK(home::path.empty() && home::account==111);verify({});
+    CHECK(CloseHandle(initialLock));
+    home::BeforeJoin();verify(a);home::EndSession();
+    std::cout << "PASS first-frame world read lock clears before join without losing the saved partner\n";
+    // Never import a new account over an earlier observed login, or a
+    // verified record over changes made while ownership was unknown.
+    put(marker,"partial");home::BeginFrame(nullptr);
+    account=222;put(marker,vdf(222));home::BeforeJoin();verify({});
+    CHECK(!home::account);home::EndSession();
+    account=0;home::BeginFrame(nullptr);home::BeforeJoin();
+    account=222;home::next=0;home::BeginFrame(nullptr);verify({});
+    CHECK(!home::account);home::EndSession();
+    account=0;home::BeginFrame(nullptr);home::Data()=a;home::Dirty();
+    account=222;home::BeforeJoin();verify(a);CHECK(!home::account);home::EndSession();
+    CHECK(state(profiles)==saved && !fs::exists(profiles/"Recovery"));
+    account=111;put(marker,vdf(111));home::Config().backups=1;
+    std::cout << "PASS transient identity recovers before joining, never after a different user, unverified play or dirty data\n";
+
     auto refused = [&](DWORD id) {
         account = id;
         const auto markerState = fs::exists(marker) ? readBytes(marker) : std::string();

@@ -303,6 +303,15 @@ int main() {
     pad(1);pad(2);hooks.step(&p2,&first);CHECK(!direction[1]);
     puts("PASS stick dead zone, D-pad priority, neutral release and nested event restoration");
 
+    for(int owner:{1,2}) {
+        auto* cur=owner==1?&p1:&p2;
+        for(auto chord:{XINPUT_GAMEPAD_X,XINPUT_GAMEPAD_START,XINPUT_GAMEPAD_DPAD_RIGHT}) {
+            pad(owner);pad(owner,a|chord);hooks.step(cur,&first);
+        }
+        pad(owner);pad(owner,a,-1,0);hooks.step(cur,&first);pad(owner);
+    }
+    CHECK(!placed[0] && !placed[1] && !estimates);
+    puts("PASS moving a cursor or pressing another button cannot spend on an unseen tile");
     auto& share=home::Data().items;
     share={{wood,5},{stone,4}};
     pad(1,a);hooks.step(&p1,&first);
@@ -361,10 +370,10 @@ int main() {
     home::Config().bags=0;pad(2);pad(2,a);hooks.step(&p2,&first);
     CHECK(placed[1]==debits+1 && snapshots==before && share.at(wood)==2);
     home::Config().bags=1;gridValid=false;pad(2);pad(2,a);hooks.step(&p2,&first);
-    gridValid=true;CHECK(placed[1]==debits+2 && snapshots==before+1 && share.at(wood)==2);
+    gridValid=true;CHECK(placed[1]==debits+1 && snapshots==before+1 && share.at(wood)==2);
     removeHost=true;pad(2);pad(2,a);hooks.step(&p2,&first);
     removeHost=false;first.live=true;
-    CHECK(placed[1]==debits+3 && snapshots==before+2 && share.at(wood)==2);
+    CHECK(placed[1]==debits+2 && snapshots==before+2 && share.at(wood)==2);
     puts("PASS shared bag, unavailable inventory and host lifetime changes skip unsafe P2 reconciliation");
 
     second.live=false;pad(2);hooks.step(&p2,&first);CHECK(!timerOwner[1]);
@@ -389,6 +398,24 @@ int main() {
         Draw(2,true);CHECK(rect.y1>height/2);
     }
     puts("PASS preview visibility by camera and owner-specific hints fit both split layouts at five sizes");
+    for(int i:{0,1}) for(bool stacked:{true,false}) {
+        width=1280;height=720;
+        previews[i]={.73,.19,220.};
+        rect={};
+        Draw(i+1,stacked);
+        const double ph=height/(stacked?2.:1.);
+        const double y=(rect.y1+rect.y2)*.5/ph-(stacked?i:0);
+        CHECK(y>0 && y<1 && !previews[i].Covers(y,(rect.y2-rect.y1)*.5/ph));
+        CHECK(!stacked || rect.y1>=ph*(i+.39));
+        if(stacked) {
+            previews[i]={.77,.41,180.};
+            rect={};
+            Draw(i+1,true);
+            CHECK(rect.y2==0); // No free lane. Keep warning and world readable.
+        }
+        previews[i]={};
+    }
+    puts("PASS lower placement target moves the hint clear of preview and builder on both sides");
 
     caller=At<void*>(0x009a31ff);
     CHECK(hooks.exists(&first,&first,282));

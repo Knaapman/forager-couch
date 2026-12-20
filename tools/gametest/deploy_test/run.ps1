@@ -82,6 +82,9 @@ try {
     $polish = 'fixture polish couch hooks %s GetFileVersionInfoByHandle'
     Write-Fixture $dll $polish
     $script:fixtureHashes.Polish = Get-CouchDigest $dll
+    $review = 'fixture review couch hooks %s GetFileVersionInfoByHandle'
+    Write-Fixture $dll $review
+    $script:fixtureHashes.Review = Get-CouchDigest $dll
     $audit = 'fixture audit couch hooks %s GetFileVersionInfoByHandle'
     Write-Fixture $dll $audit
     $script:fixtureHashes.Audit = Get-CouchDigest $dll
@@ -125,10 +128,10 @@ try {
     Write-Output 'PASS missing binary or checksum and previous release in the new package rejected'
 
     # Distinct rollback files also cover builds that share a version.
-    foreach($version in 'audit','parity','session','polish','recipes','cues') {
-        $text = if($version -eq 'audit') { $audit } elseif($version -eq 'parity') { $parity } elseif($version -eq 'recipes') { $recipes } elseif($version -eq 'polish') { $polish } elseif($version -eq 'session') { $session } else { $cues }
+    foreach($version in 'review','audit','parity','session','polish','recipes','cues') {
+        $text = if($version -eq 'review') { $review } elseif($version -eq 'audit') { $audit } elseif($version -eq 'parity') { $parity } elseif($version -eq 'recipes') { $recipes } elseif($version -eq 'polish') { $polish } elseif($version -eq 'session') { $session } else { $cues }
         $digest = $script:fixtureHashes[$version]
-        $backupName = if($version -eq 'audit') { 'Forager-Couch-1.3.3-dev.rollback' } elseif($version -eq 'parity') { 'Forager-Couch-1.3.2-dev.rollback' } elseif($version -eq 'session') { 'Forager-Couch-1.3.1-dev.rollback' } else { "Forager-Couch-1.3.0-dev-$version.rollback" }
+        $backupName = if($version -eq 'review') { 'Forager-Couch-1.3.4-dev.rollback' } elseif($version -eq 'audit') { 'Forager-Couch-1.3.3-dev.rollback' } elseif($version -eq 'parity') { 'Forager-Couch-1.3.2-dev.rollback' } elseif($version -eq 'session') { 'Forager-Couch-1.3.1-dev.rollback' } else { "Forager-Couch-1.3.0-dev-$version.rollback" }
         $copy = Join-Path $mod $backupName
         Write-Fixture $installed $text
         Write-Fixture $dll $text

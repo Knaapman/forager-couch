@@ -1,10 +1,10 @@
-# Forager Couch 1.3.4-dev • Quick start
+# Forager Couch 1.3.5-dev • Quick start
 
 **Development build.** Steam playtests used two virtual Xbox controllers. Physical controllers still need testing. For the public 1.2.0 release, use [that version’s controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md). For this build, see [combat presets and mining XP](BALANCE.md) and [test results](TESTS.md). Tap **View** on P2, then use **LB / RB** to reach settings page 3. Use the D-pad to adjust combat settings. Save with **A** or **B**.
 
-**Install or upgrade from 1.2.0 or the packaged 1.3.1-dev, 1.3.2-dev or 1.3.3-dev.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore your previous mod. These scripts leave your saves in place.
+**Install or upgrade from 1.2.0 or the packaged 1.3.1-dev, 1.3.2-dev, 1.3.3-dev or 1.3.4-dev.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore your previous mod. These scripts leave your saves in place.
 
-**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.4-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
+**Already playing on 1.2.0, 1.1.0, 1.0.0, 0.8.0 or 0.7.0?** Load the same world on the same Steam account and PC. A matching P2 profile carries over automatically. If your version is older than 1.2.0, use its uninstaller before installing 1.3.5-dev. See [partner recovery](tools/gametest/couch_save_test/README.md) if you want to bring an older unstamped P2 into the same world.
 
 ## Play with two controllers
 
@@ -177,7 +177,7 @@ Either player can press **A** beside a vault or market in the overworld. In a cr
 
 ## Build and buy land
 
-**Build separately.** Press **D-pad Right** while walking. Use **LB / RB** to change category, then **Up / Down** to choose a structure. Press **A** to preview it. Move your cursor with the left stick or D-pad and tap **A** to place each piece. Press **B** to stop. Click the right stick on a building in the list to track what you still need. Select the same row and click again to clear it. Both of you can build at once. The game checks the tile and shared materials when you confirm. Enemies can still hit you.
+**Build separately.** Press **D-pad Right** while walking. Use **LB / RB** to change category, then **Up / Down** to choose a structure. Press **A** to preview it. Move your cursor with the left stick or D-pad. Stop on the chosen tile, then tap **A** alone to place each piece. Press **B** to stop. Click the right stick on a building in the list to track what you still need. Select the same row and click again to clear it. Both of you can build at once. The game checks the tile and shared materials when you confirm. Enemies can still hit you.
 
 **Buy without pausing your partner.** In the overworld, press **D-pad Right → X**. Move to a gold tile directly above, below, left or right of owned land. Click the right stick to mark it for both players for 30 seconds. Click again to clear it.
 

@@ -1,4 +1,37 @@
-# Forager Couch 1.3.4-dev
+# Forager Couch 1.3.5-dev
+
+[Changes, screenshots and known gaps](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/docs/AUDIT-1.3.5.md) · [Controller guide](START.md) · [Build and test](COUCH.md#rebuild) · [Rollback](COUCH.md#install-or-remove)
+
+The tested DLL has SHA-256 `86B5797A004C4BEC27B1A7C21E9AF6C32EA7254FEFFF42FD24D203634050F97F`. A new compilation may produce a different hash. This preview targets Steam Forager 4.1.9, build 6160665.
+
+## Steam checks
+
+These runs used a disposable Classic island in the real Windows game with two virtual Xbox 360 controllers. No physical controllers were used.
+
+| Check | Observation |
+| --- | --- |
+| Final DLL, reload | Steam loaded the saved partner, six item stacks and the previous stamina value. Start on pad 2 rejoined. Both players could open their own backpack. |
+| Final DLL, top and bottom | P2 browsed the furnace while P1 collected a fairy. P1 then opened a separate panel on the same station. P1 checked brick and P2 checked steel. Missing ingredients remained visible to both players. |
+| Final DLL, simultaneous orders | Both pressed A on coal. The game logged one job. Wood went from 11 to 9, with 7 for P1 and 2 for P2. P2 saw *Station busy*. |
+| Final DLL, building | Both bridge previews moved independently. P2’s label moved up to keep the lower tile clear. B canceled both. The old A prompt stayed hidden behind the open backpacks. |
+| Final DLL, exit | Save and Exit returned to the title. The partner log reported a clean close with no pending writes. The installed DLL matched the package. |
+| Earlier 1.3.5-dev builds | P2 collected an egg. Both players ate at once and gave food in both directions. Two attempts at the last berry consumed one. P2 rejoined after a simulated disconnect with skill panels open. |
+| Earlier 1.3.5-dev builds | P2 made coal while P1 checked land. P2 placed one bridge after a mixed button press had been rejected. The wood split went from 8/8 to 8/6 to 8/2 and the last split survived restart. |
+| Installer | Repeated rollback restored the prior packaged 1.3.4-dev DLL byte for byte. The final install retained its rollback file. |
+
+## Offline checks
+
+All **547 groups in 17 suites** passed. Input 19, bags 161, actors 88, views 25, crafting 65, trade 14, placement 13, saving 31, backup 6, skills 10, XP 16, digging 10, meals 21, combat 25, buffs 15, spawning 8 and deployment 20.
+
+All **46 numbered regression cases** passed. These include controls and deliberately injected engine failures. They are separate from live gameplay. Recovery, controller checker self-test, 16 balance-report tests, seven catalogue tests and package integrity checks passed.
+
+## What still needs playtesting
+
+Two physical controllers, long sessions, dense automated bases, full boss and dungeon routes, paid land purchases, alternate native item handlers and save interruptions still need testing in the running game. Original full-screen menus and some world decisions still pause both players. The earlier catalogue lists ten interactions without a dedicated P2 route.
+
+---
+
+# Previous 1.3.4-dev results
 
 **Development build.** Read the [follow-up audit](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/docs/AUDIT-1.3.4.md) for additional failure cases. The checks below distinguish controller simulations from Steam gameplay.
 
@@ -37,7 +70,7 @@ During the initial save picker check the older world opened first. It was closed
 
 The synthetic fixtures exercise a blocked furnace, an unlock during browsing, an empty bank near a furnace, two chickens on the same axis, P1 door travel after P2 collection, delayed guest dialogue, simultaneous pet and backpack actions, and boss key and NPC readiness at draw time. They also cover per-player settings input, missing warning frames, nonlethal friendly hits, flank and piercing previews, and timers during held actions.
 
-## Interaction coverage
+## Earlier interaction test plan
 
 | Feature | Offline evidence | Live check still needed |
 | --- | --- | --- |

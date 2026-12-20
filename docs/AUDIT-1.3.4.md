@@ -1,5 +1,7 @@
 # Forager Couch 1.3.4-dev follow-up audit
 
+> Historical findings from 1.3.4-dev. See [the fixes, live retests and limits in 1.3.5-dev](AUDIT-1.3.5.md).
+
 [Source examined](https://github.com/Knaapman/forager-couch/commit/66d286f0eb3b2af1a6e77dc9f3403cb193a03d02) · [Run the probes](../tools/audit134/run.py) · [Previous Steam playtest](../TESTS.md)
 
 **Keep this build in testing.** The most visible problem is a mismatch between the A icon and the object it activates. The highest stakes are shared spending and a P2 session that can remain unsaved. If you see *P2 save off*, check the active Steam profile and reopen the island before playing on. Release A if a warning disappears.

@@ -73,11 +73,14 @@ bool Affordable(const Cursor& cursor) {
     return std::isfinite(n) && n>=1;
 }
 
-void StepWithStock(CInstance* self,CInstance* other,const Cursor& mine) {
+void StepWithStock(CInstance* self,CInstance* other,Cursor& mine) {
     auto* player=FindInstance(mine.host);
     std::map<int,int> before;
     const int id=mine.host;
     const bool captured=player && couch_items::Backpack(player,before);
+    // Keep the preview responsive but do not spend against a missing
+    // snapshot. Otherwise a P2 build can be charged entirely to P1.
+    if(!captured) { mine.confirm=false; mine.insufficient=65; }
     step(self,other);
     if(captured && FindInstance(id)==player) couch_items::ReconcileSpend(player,before);
 }
@@ -178,18 +181,24 @@ void Step(const couch_input::Pad& pad,int owner) {
     }
     auto& cursor=cursors[owner-1];
     if(cursor.insufficient) --cursor.insufficient;
-    cursor.confirm=(pad.pressed & XINPUT_GAMEPAD_A)!=0;
     unsigned b=pad.down;
     const bool vertical=std::abs(pad.y)>std::abs(pad.x);
     cursor.direction=(b & XINPUT_GAMEPAD_DPAD_UP)?1:(b & XINPUT_GAMEPAD_DPAD_RIGHT)?2:
         (b & XINPUT_GAMEPAD_DPAD_DOWN)?3:(b & XINPUT_GAMEPAD_DPAD_LEFT)?4:
         vertical?(pad.y<-.55?1:pad.y>.55?3:0):(pad.x<-.55?4:pad.x>.55?2:0);
+    // Native Step moves the cursor before it asks about confirmation.
+    // Do not spend on a different tile from the one visible at the press.
+    cursor.confirm=!cursor.direction && pad.pressed==XINPUT_GAMEPAD_A && b==XINPUT_GAMEPAD_A;
 }
 void Draw(int owner,bool bottom) {
-    if(!Active(owner)) return;
-    double w=gui::GuiWidth(),h=gui::GuiHeight();
+    if(!Active(owner) || !gui::ContextHintsAllowed()) return;
+    const double w=gui::GuiWidth(),h=gui::GuiHeight();
+    if(!(w>0 && h>0)) return;
     double s=(std::min)({w/1000.,h/660.,1.4});
-    double x=w*(bottom?.5:owner==1?.25:.75), y=h*(bottom?(owner==1?.41:.9):.79);
+    const double ph=bottom?h*.5:h;
+    const double center=previews[owner-1].HintY(23*s/ph,bottom);
+    if(center<0) return;
+    const double x=w*(bottom?.5:owner==1?.25:.75), y=ph*(center+(bottom?owner-1:0));
     const auto& cfg=home::Config();
     int color=home::Color(owner==1?cfg.color1:cfg.color2);
     gui::Fill({x-198*s,y-19*s,x+198*s,y+19*s},gui::Rgb(19,28,47),.95);

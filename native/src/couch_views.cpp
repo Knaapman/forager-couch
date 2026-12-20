@@ -223,6 +223,16 @@ void __cdecl WorldGui(CInstance* self,CInstance* other) {
         if(layout.mode==3) gui::Fill({0,h/2-2,w,h/2+2},ink,layout.blend);
         Markers(w,h,glyph);
     }
+    for(int i=0;i<2;++i) {
+        auto& area=couch_place::previews[i];
+        area={};
+        const auto& eye=layout.lens[i];
+        if(!layout.active || !eye.placing || !(eye.appliedHeight>0)) continue;
+        if(auto* preview=couch_place::Focus(i+1)) {
+            const double y=GetBuiltinReal(preview,va::YYVar_y);
+            area={(y-eye.top)/eye.appliedHeight,(eye.actorY-eye.top)/eye.appliedHeight,eye.appliedHeight};
+        }
+    }
     home::Draw(self,layout.mode);
     gui::End();
 }
@@ -563,6 +573,12 @@ bool DiscoveryCard(CInstance* world) {
     for(int id:cards)
         if(id>=0 && CallReal(world,"instance_exists",{double(id)})!=0) return true;
     return false;
+}
+
+bool HostCueHidden() {
+    if(!Active()) return false;
+    if(couch_items::BagOpen(1)) return true;
+    return layout.active && layout.mode>1 && *At<const int*>(0x01b8e118)==2;
 }
 
 bool GuestCueAllowed(CInstance* actor) {

@@ -413,7 +413,7 @@ int main() {
         room=yyc::kRoomGame;covering=-1;frame();CHECK(hints && labels.size()==2);
     }
     puts("PASS native dialogue hides HUD for both owners, ambient text preserves private panels, skill handoff still works");
-    browsing[0]=true;frame();CHECK(labels.size()==1 && labels[0]=="p1");
+    browsing[0]=true;frame();CHECK(coop::couch::HostCueHidden());CHECK(labels.size()==1 && labels[0]=="p1");
     browsing[0]=false;shared=true;frame();CHECK(labels.empty());
     shared=false;settings=true;frame();CHECK(labels.empty());
     settings=false;missing=true;frame();CHECK(cameras[0].visible && labels.empty());
@@ -679,6 +679,17 @@ int main() {
                 CHECK(mode!=1);
                 verify(cameras[1],one);verify(cameras[1],firstPreview);
                 verify(cameras[2],two);verify(cameras[2],preview);
+                for(int seat:{0,1}) {
+                    const auto& area=coop::couch_place::previews[seat];
+                    const double scale=(std::min)({width/1000.,height/660.,1.4});
+                    const double half=23*scale/(mode==3 ? height*.5 : height);
+                    auto* cursor=seat?&preview:&firstPreview;
+                    CHECK(area.height>0);
+                    CHECK(std::abs(area.cursor-(cursor->y-cameras[seat+1].y)/area.height)<.001);
+                    const auto hint=area.HintY(half,mode==3);
+                    CHECK(hint<0 || mode!=3 || hint-half>=.39 || hint+half<=.25);
+                    CHECK(hint<0 || (hint>half && hint+half<1 && !area.Covers(hint,half)));
+                }
             }
             firstPreview.x=120;firstPreview.y=1220;preview.x=1230;preview.y=150;
             frame();verify(cameras[1],firstPreview);verify(cameras[2],preview);

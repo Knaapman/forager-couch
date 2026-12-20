@@ -45,7 +45,7 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
     }
     if(!ui.quests.open && !ui.supplies.open && (press & XINPUT_GAMEPAD_DPAD_LEFT)) {
         ui.supplies={};ui.supplies.open=true;
-        couch_supplies::Update(ui.supplies,first,owner,0,counts);
+        couch_supplies::Update(ui.supplies,first,owner,{},counts);
         return;
     }
     if(ui.supplies.open) {
@@ -53,7 +53,7 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
             ui.supplies={};ui.refresh=0;ui.axis=ui.hold=0;
             return;
         }
-        couch_supplies::Update(ui.supplies,first,owner,press,counts);
+        couch_supplies::Update(ui.supplies,first,owner,pad,counts);
         return;
     }
     if(!ui.quests.open && (press & XINPUT_GAMEPAD_DPAD_RIGHT)) {
@@ -74,7 +74,8 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
     }
     const bool confirm=(press & XINPUT_GAMEPAD_A)!=0;
     if(press & XINPUT_GAMEPAD_X) {
-        if(!confirm) ui.Note(owner==1?couch_items::HostMeal(first):couch_items::Meal(first));
+        if(pad.connected && press==XINPUT_GAMEPAD_X && pad.down==press)
+            ui.Note(owner==1?couch_items::HostMeal(first):couch_items::Meal(first));
         return;
     }
     const auto actor=int(GetBuiltinReal(first,va::YYVar_id));
@@ -143,7 +144,7 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
     }
 }
 template<class Bar,class Text>
-void Draw(const Panel& ui,yyc::CInstance* world,int owner,double x,double y,double s,
+void Draw(Panel& ui,yyc::CInstance* world,int owner,double x,double y,double s,
           int tint,Bar bar,Text text) {
     if(ui.skills.open) {
         couch_skills::Draw(ui.skills,owner,x,y,s,tint,bar,text);

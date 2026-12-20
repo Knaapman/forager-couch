@@ -4,13 +4,34 @@
 #include <string>
 
 namespace coop::stations {
+// Taller stations can be within native interaction range even when
+// their origin is over 38 pixels away. Keep the existing close range,
+// then check the actual collision-mask gap only for private stations.
+inline constexpr double kPrivateSearch=64.;
+// Native A is still available 24 pixels above a furnace mask. Give
+// both players the same margin, including rounding at the boundary.
+inline constexpr double kStationGap=26.;
+inline bool WithinRange(yyc::CInstance* actor,yyc::CInstance* target,double distance) {
+    using namespace yyc;
+    if(!actor || !target || IsDeactivated(actor) || IsDeactivated(target)) return false;
+    if(distance<=38.) return true;
+    if(!(distance<=kPrivateSearch)) return false;
+    const double id=GetBuiltinReal(actor,va::YYVar_id);
+    if(!(id>0 && id<2147483647 && id==std::floor(id))) return false;
+    RValue who=Real(id),gap{};
+    gap.kind=kUndefined;
+    const bool valid=CallBuiltin("distance_to_object",target,1,&who,&gap) &&
+                     IsNumber(gap) && ToReal(gap)>=0 && ToReal(gap)<=kStationGap;
+    Free(&gap);
+    return valid;
+}
 // The player or a wall may have moved since the panel opened. The
 // station itself can be the first solid. Unknown results fail closed.
 inline bool Reachable(yyc::CInstance* actor,int id,double tx,double ty) {
     using namespace yyc;
     if(!actor || IsDeactivated(actor) || GetBuiltinReal(actor,va::YYVar_room)!=kRoomGame) return false;
     const double x=GetBuiltinReal(actor,va::YYVar_x), y=GetBuiltinReal(actor,va::YYVar_y);
-    if(!(std::hypot(x-tx,y-ty)<=38.)) return false;
+    if(!WithinRange(actor,FindInstance(id),std::hypot(x-tx,y-ty))) return false;
     const double hit=CallReal(actor,"collision_line",{x,y-2,tx,ty,271,1,1});
     return hit==kNoOne || hit==id;
 }

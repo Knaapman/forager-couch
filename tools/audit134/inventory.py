@@ -7,8 +7,10 @@ with tempfile.TemporaryDirectory(dir=base) as work:
     tmp=Path(work)
     bag=(src/"couch_bag_test/test.cpp").read_text(encoding='utf-8-sig')
     bag=bag.replace("bool nestedFairy=false;", """bool nestedFairy=false;
-    bool absentCount=false, vaultFirst=false, knockout=false;""")
+    bool absentCount=false, vaultFirst=false, knockout=false, phantomDebit=false, unwritten=false;""")
     bag=bag.replace("    int total=0;\n    for (const auto& cell:fake::grid)","""    if(fake::absentCount && fake::debits) { *result=Real(0);result->kind=kUndefined;return result; }
+        if(fake::unwritten && fake::debits) return result;
+        if(fake::phantomDebit && fake::debits) { *result=Real(0);return result; }
         int total=0;
         for (const auto& cell:fake::grid)""")
     bag=bag.replace("    ++fake::debits;\n    if(fake::nestedFairy)", """    ++fake::debits;
@@ -16,6 +18,9 @@ with tempfile.TemporaryDirectory(dir=base) as work:
         if(fake::knockout) coop::home::Data().hp=0;
         if(fake::nestedFairy)""")
     bag=bag.replace('#include "couch_items.h"','#include "couch_items.h"\n#include "couch_home.h"')
+    for injection in ('fake::absentCount &&', 'fake::unwritten &&', 'fake::phantomDebit &&', 'fake::vaultFirst &&', 'if(fake::knockout)'):
+        if bag.count(injection)!=1:
+            raise RuntimeError(f'Fault injection no longer matches bag fixture: {injection}')
     (tmp/'bag.cpp').write_text(bag,encoding='utf-8')
     meal=(src/"couch_meals_test/test.cpp").read_text(encoding='utf-8-sig').replace('../couch_bag_test/test.cpp','bag.cpp')
     meal=meal[:meal.index("    grid[0]={54,3};p.items[54]=2;")]+(base/"probes.inc").read_text(encoding='utf-8-sig')

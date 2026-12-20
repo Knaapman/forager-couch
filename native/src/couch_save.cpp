@@ -61,7 +61,8 @@ bool ParseConfig(const std::string& bytes,Settings& c){
 Partner data;
 bool dirty=false, blocked=false, inDungeon=false;
 int slot=-1;
-DWORD account=0;
+DWORD account=0, firstUser=0;
+bool unverifiedJoin=false;
 // basePath binds this session to its original account, slot and directory.
 // path may select a separate partner record after slot reuse.
 fs::path path, basePath;
@@ -81,7 +82,7 @@ bool backupWarned=false, identityWarned=false, writeWarned=false, previousWarned
 // switch. Its directory creation time then stays the same for both users.
 // Only use a local numeric account as a filename component. Never change
 // the Steam marker or import an unowned record from an older version.
-DWORD Account() {
+DWORD Account(DWORD* observedUser=nullptr) {
 #ifdef COUCH_PROFILE_TEST
     const DWORD active=TestActiveAccount();
 #else
@@ -89,6 +90,7 @@ DWORD Account() {
     if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\Valve\\Steam\\ActiveProcess",L"ActiveUser",
                     RRF_RT_REG_DWORD,nullptr,&active,&bytes)!=ERROR_SUCCESS) return 0;
 #endif
+    if(observedUser) *observedUser=active;
     const auto base=Local();
     if(!active || base.empty() || !Safe(base/L"Forager")) return 0;
     const auto marker=base/L"Forager"/L"steam_autocloud.vdf";
@@ -105,6 +107,20 @@ DWORD Account() {
        open!="{" || key!="\"accountid\"" || value!="\""+std::to_string(active)+"\"" ||
        close!="}" || (in>>extra) || !in.eof()) return 0;
     return active;
+}
+// The account or cloud marker can be momentarily unavailable at load.
+// Only retry before a guest has played or changed this session. Once a
+// user ID has been seen, a different one must reopen the world to bind.
+bool VerifyPendingOwner() {
+    if(slot<0 || account || dirty || blocked || unverifiedJoin || couch::Active() ||
+       !path.empty() || !committed.empty()) return false;
+    DWORD observedUser=0;
+    const DWORD verified=Account(&observedUser);
+    if(!firstUser) firstUser=observedUser;
+    if(!verified || verified!=firstUser) return false;
+    account=verified;
+    identityWarned=false;
+    return true;
 }
 fs::path Identity(int index){
     auto local=Local();
@@ -589,11 +605,15 @@ void SaveSettings(){
     else Log("couch: team xp pace %d settings %s",c.xpPace,s.str().c_str());
 }
 void BeforeJoin(){
+    if(!account && slot>=0 && !VerifyPendingOwner()) unverifiedJoin=true;
     if(slot>=0 && (!account || Account()!=account)){
         if(!identityWarned || !couch::Active()) Notify("P2 save off - check Steam profile");
         identityWarned=true;
         return;
     }
+    // A first autosave or read lock can clear before the next 2 s poll.
+    // Retry while the seat is still untouched, before spawning P2 dirties it.
+    if(slot>=0 && path.empty() && !blocked && !dirty && !couch::Active()) Bind();
     // Joined() clears the loading-screen toast. Reissue it when the
     // player actually joins, without repeating it on every periodic check.
     if(blocked && !couch::Active()) Notify("p2 profile unreadable");
@@ -634,10 +654,11 @@ void BeginFrame(yyc::CInstance* p){
     const double raw=yyc::ToReal(*v);
     if(!(raw>=0 && raw<=99 && raw==std::floor(raw))) return;
     int now=int(raw);
-    if(slot!=now) {
+    const bool opening=slot!=now;
+    if(opening) {
         EndSession();
         slot=now;
-        account=Account();
+        account=Account(&firstUser);
         if(!account) Log("couch: unverified save owner, P2 persistence suspended for slot %d",slot);
     }
     // Tick restores the overworld actor after this frame's first possible flush.
@@ -645,6 +666,7 @@ void BeginFrame(yyc::CInstance* p){
     inDungeon=room!=yyc::kRoomGame;
     if(GetTickCount64()<next) return;
     next=GetTickCount64()+2000;
+    if(!opening && !account) VerifyPendingOwner();
     if(path.empty()) Bind();
     if(account && failedOwner==account && failedSlot==slot && Account()==account){
         Notify(failedSaved ? "Last P2 profile in Recovery" : "Last P2 profile save failed");
@@ -671,6 +693,7 @@ void EndSession(){
     Log("couch: closed p2 slot %d dirty %d",slot,int(dirty));
     backupAt=0;backupWarned=identityWarned=writeWarned=previousWarned=false;
     inDungeon=false;
+    firstUser=0;unverifiedJoin=false;
     slot=-1;account=0;dirty=blocked=false;next=0;path.clear();committed.clear();data={};ResetPanel();
 }
 }

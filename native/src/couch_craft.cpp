@@ -85,6 +85,8 @@ struct Panel {
     int row=0;
     int quantity=1;
     int previewed=0;
+    unsigned previewEpoch=0;
+    int previewDevice=-1;
     bool batchChord=false;
     int tick=0,catalogTicks=0;
     int axis=0;
@@ -162,6 +164,7 @@ bool BasicFurnace(int item,const Cost& cost) {
 
 int Read(CInstance* first,uint32_t scriptId,int item,int field=-1) {
     RValue arg=Real(item), key=Real(field), out{};
+    out.kind=kUndefined;
     RValue* args[]={&arg,&key};
     At<ScriptFn>(scriptId)(first,first,&out,field<0?1:2,args);
     const double n=(IsNumber(out) || (out.kind & kKindMask)==kBool) ? ToReal(out) : -1;
@@ -336,7 +339,7 @@ bool Near(CInstance* second, CInstance* station) {
         return false;
     const double dx=GetBuiltinReal(second,va::YYVar_x)-GetBuiltinReal(station,va::YYVar_x);
     const double dy=GetBuiltinReal(second,va::YYVar_y)-GetBuiltinReal(station,va::YYVar_y);
-    return std::hypot(dx,dy)<=38;
+    return stations::WithinRange(second,station,std::hypot(dx,dy));
 }
 
 Candidate Identify(CInstance* station) {
@@ -980,7 +983,8 @@ bool Start(CInstance* first,int host,CInstance* actor,const Candidate& target,co
             uncertain=true;
             return false; // No inventory reads or refunds on a replacement player.
         }
-        const int after=Read(first,kItemCount,entry.first);
+        int after=Read(first,kItemCount,entry.first);
+        if(after<0 && LivePlayer(first,host)) after=Read(first,kItemCount,entry.first);
         Log("couch: station debit item %d before %d after %d",entry.first,before,after);
         // A callback may also spend this item. Only this order's requested
         // amount can be ours, even if a larger decrease was observed.
@@ -1044,7 +1048,11 @@ void Commit(CInstance* first,CInstance* actor,int owner) {
     // A preview, refund or payment from a vault consumes no backpack share.
     Counts before;
     const int host=Integer(GetBuiltinReal(first,va::YYVar_id));
-    if(owner==2 && home::Config().bags) couch_items::Backpack(first,before);
+    if(owner==2 && home::Config().bags && !couch_items::Backpack(first,before)) {
+        Close(owner);
+        home::Notify("check backpack",owner);
+        return;
+    }
     bool uncertain=false;
     const bool ok=Start(first,host,actor,target,recipe,quantity,uncertain,owner);
     Close(owner);
@@ -1234,11 +1242,16 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     CInstance* actor=owner==1 ? first : second;
     const bool waiting=ui.phase==Phase::Waiting;
     if ((!ui.book.open && (pad.pressed & XINPUT_GAMEPAD_B)) || !InReach(first,actor,ui.target) ||
-        ((waiting || ui.book.open) && !pad.connected)) {
+        !pad.connected) {
         if(waiting) home::Notify("next batch cancelled",owner);
         Close(owner);
         return false;
     }
+    // A large order belongs to the player who reviewed it. Never let
+    // the first A after a focus or device change spend a stale preview.
+    if(ui.previewed && (ui.previewEpoch!=couch_input::FocusEpoch() || ui.previewDevice!=pad.slot))
+        ui.previewed=0;
+    ui.previewDevice=pad.slot;
     // Holding LT to use quick crafting is fine. A chord must never request
     // the game's full menu or inadvertently interrupt a native job.
     auto alone=[&](unsigned button) {
@@ -1658,6 +1671,9 @@ void Draw(CInstance* world,bool bottom,int owner) {
     if(taken) text(18,389,"partner queued a batch",.75,gold);
     else if(next) text(18,389,"starts when free   "+std::to_string(ui.job.runs)+" left",.73,gold);
     else text(18,389,"hold y   full menu pauses both",.75,gold);
-    if(large && !shortfall && !taken) ui.previewed=ui.quantity;
+    if(large && !shortfall && !taken) {
+        ui.previewed=ui.quantity;
+        ui.previewEpoch=couch_input::FocusEpoch();
+    } else ui.previewed=0;
 }
 } // namespace coop::couch_craft
