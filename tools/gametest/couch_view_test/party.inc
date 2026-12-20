@@ -1,5 +1,5 @@
 // Repeat the real WorldControl and GUI paths with simulated room cameras.
-int main() {
+int main(int argc,char** argv) {
     using namespace sim;
     using namespace coop;
     using namespace coop::couch;
@@ -41,19 +41,97 @@ int main() {
                 CHECK(std::abs(c.px-pane.x*cameras[0].pw)<.001 && std::abs(c.py-pane.y*cameras[0].ph)<.001);
                 CHECK(std::abs(c.pw-pane.w*cameras[0].pw)<.001 && std::abs(c.ph-pane.h*cameras[0].ph)<.001);
                 auto* a=actors[s-1];
-                CHECK(a->x>=c.x && a->x<=c.x+c.w && a->y-6>=c.y && a->y-6<=c.y+c.h);
+                const bool visible=a->x>=c.x && a->x<=c.x+c.w && a->y-6>=c.y && a->y-6<=c.y+c.h;
+                const bool placing=layout.adaptive && (layout.placing&party::Bit(s));
+                const int cue=layout.adaptive && layout.cuePort[s-1]?layout.cuePort[s-1]:pane.view;
+                if(cue!=pane.view) {
+                    const auto& to=cameras[cue];
+                    CHECK(layout.mergeAge>0 && to.visible && a->x>=to.x && a->x<=to.x+to.w &&
+                          a->y-6>=to.y && a->y-6<=to.y+to.h);
+                }
+                CHECK(visible || cue!=pane.view || (placing && pane.view && Parent(layout.displayed,party::Bit(s))>=0));
+                if(placing) {
+                    const auto p=layout.cursor[s-1];
+                    CHECK(p.x>=c.x && p.x<=c.x+c.w && p.y>=c.y && p.y<=c.y+c.h);
+                }
+                if(layout.adaptive) {
+                    const auto* plan=home::vitals::CurrentPanels(s,width,height);
+                    CHECK(plan && plan->members==layout.displayed.members[Parent(layout.displayed,party::Bit(s))]);
+                    if(!visible && cue==pane.view) CHECK(plan->members==party::Bit(s));
+                    const double x=c.px+(a->x-c.x)*c.pw/c.w;
+                    if(visible) CHECK(x>=plan->free.x1-.001 && x<=plan->free.x2+.001);
+                }
                 party::Scope scope(s);
                 for(int view=1;view<=4;++view) {
                     yyc::viewCurrent=view;
-                    if(s==1 && !browsing[0]) CHECK(HostCueHidden()==(view!=pane.view));
-                    if(s>1) CHECK(GuestCueAllowed(a)==(view==pane.view));
+                    if(s==1 && !browsing[0]) CHECK(HostCueHidden()==(view!=cue));
+                    if(s>1) CHECK(GuestCueAllowed(a)==(view==cue));
                 }
             }
         }
     };
-    auto panes=[](){return layout.tracker.current.Count();};
+    auto panes=[](){return layout.displayed.Count();};
     auto put=[](yyc::CInstance& a,double x,double y){a.x=672+x;a.y=672+y;};
     party::Bind(2,1);party::Bind(3,2);party::Bind(4,3);
+    // A repeatable family route, also available for frame-by-frame
+    // inspection. Export only simulated positions and actual camera crops.
+    {
+        const bool exportFrames=argc==2 && std::string(argv[1])=="--replay";
+        const int expected[]={1,2,3,4,3,2,1};
+        int changes=0,last=0;
+        double previousX[4]{},previousY[4]{};
+        home::Config().view=0;
+        for(int tick=0;tick<960;++tick) {
+            const double t=tick/60.;
+            const auto leg=[&](double start,double stop){return std::clamp((t-start)/(stop-start),0.,1.);};
+            const double y=174*(leg(.6,2.4)-leg(12.,14.1));
+            const double x=173*(leg(3.,4.7)-leg(9.,10.8));
+            const double east=173*(leg(5.,6.7)-leg(8.,9.7));
+            put(one,-21,-16-y);put(two,21+x,-16-y);
+            put(three,-21,16);put(four,21+east,16);
+            browsing[2]=t>=6.8 && t<7.9;
+            frame();
+            if(panes()!=last) {
+                CHECK(changes<7 && panes()==expected[changes]);
+                ++changes;last=panes();
+            }
+            for(int i=0;i<4;++i) {
+                const auto& c=cameras[roster[i+1].pane.view];
+                const double xPos=c.px+(actors[i]->x-c.x)*c.pw/c.w;
+                const double yPos=c.py+(actors[i]->y-6-c.y)*c.ph/c.h;
+                if(tick) {
+                    const double step=std::hypot(xPos-previousX[i],yPos-previousY[i]);
+                    CHECK(step<22.);
+                    if(i==2 && t>6.75 && t<8.25) CHECK(step<20.);
+                    if(i!=2 && t>=7 && t<7.9) CHECK(step<.1);
+                }
+                previousX[i]=xPos;previousY[i]=yPos;
+            }
+            if(!exportFrames) continue;
+            std::printf("[[");
+            for(int i=0;i<4;++i)
+                std::printf("%s%.2f,%.2f",i?",":"",actors[i]->x,actors[i]->y-6);
+            std::printf("],[");
+            for(int i=0;i<panes();++i) {
+                const auto& eye=layout.lens[i];
+                const auto& c=cameras[eye.port];
+                std::printf("%s[%u,%.0f,%.0f,%.0f,%.0f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f]",
+                    i?",":"",layout.displayed.members[i],c.px,c.py,c.pw,c.ph,
+                    c.x,c.y,c.w,c.h,Ease(eye.seamX),Ease(eye.seamY));
+            }
+            std::printf("],[");
+            if(browsing[2]) {
+                const auto box=home::vitals::CurrentPanels(3,width,height)->panel[3].box;
+                std::printf("%.1f,%.1f,%.1f,%.1f",box.x1,box.y1,box.x2,box.y2);
+            }
+            std::puts("]]");
+        }
+        CHECK(changes==7);
+        if(exportFrames) return 0;
+        StopViews(&one);
+        put(one,0,0);put(two,18,0);put(three,1,0);put(four,2,0);
+        puts("PASS 960-frame four-player route, staged splits and reunions, isolated backpack and bounded camera steps");
+    }
     home::Config().view=1;
     frame();
     CHECK(panes()==1 && SplitRequested() && roster[4].pane.view==1);
@@ -77,22 +155,22 @@ int main() {
     frame(180);
     CHECK(roster[1].pane.y==0 && roster[3].pane.y==.5);
     put(two,0,-230);frame(8);CHECK(panes()==4);
-    frame(20);CHECK(panes()==3);
-    put(four,0,0);frame(20);CHECK(panes()==2);
-    put(two,0,0);put(three,0,0);frame(20);CHECK(panes()==1);
+    frame(70);CHECK(panes()==3);
+    put(four,0,0);frame(70);CHECK(panes()==2);
+    put(two,0,0);put(three,0,0);frame(70);CHECK(panes()==1);
     puts("PASS adaptive shared -> north -> northeast + southern pair -> quadrants, locked crossing and staged reunions");
     put(one,0,-230);frame();
     CHECK(roster[1].pane.y==0 && roster[2].pane.y==.5);
     put(one,0,230);frame(240);
     CHECK(roster[1].pane.y==0 && roster[2].pane.y==.5);
-    put(one,0,0);frame(24);CHECK(panes()==1);
+    put(one,0,0);frame(70);CHECK(panes()==1);
     put(one,0,230);frame();
     CHECK(roster[1].pane.y==.5 && roster[2].pane.y==0);
-    put(one,0,0);frame(24);CHECK(panes()==1);
+    put(one,0,0);frame(70);CHECK(panes()==1);
     puts("PASS north remains top for a four-second crossing and receives bottom after reunion and south departure");
     for(int s=0;s<4;++s) {
         browsing[s]=true;frame(4);
-        CHECK(panes()==2);
+        CHECK(panes()==1);
         const auto& c=cameras[roster[s+1].pane.view];
         const double u=(actors[s]->x-c.x)/c.w;
         CHECK(s%2?u<.5:u>.5);
@@ -102,8 +180,9 @@ int main() {
     aim3=true;frame();
     CHECK(panes()==2);
     const auto& lens=cameras[roster[3].pane.view];
+    CHECK(lens.h<=baseH*roster[3].pane.h/.75+.01);
     CHECK(preview.x>=lens.x && preview.x<=lens.x+lens.w && preview.y>=lens.y && preview.y<=lens.y+lens.h);
-    aim3=false;frame(20);
+    aim3=false;frame(70);
     party::Leave(2);put(three,0,-220);frame(4);
     CHECK(panes()==2 && roster[3].pane.y==0 && roster[1].pane.y==.5);
     party::Leave(3);put(four,-310,0);frame();
@@ -146,11 +225,154 @@ int main() {
     CHECK(panes()==2 && roster[2].pane.x==0 && roster[1].pane.x==.5);
     put(two,0,-200);frame(60);
     CHECK(roster[2].pane.x==0 && roster[1].pane.x==.5);
-    put(two,0,0);frame(20);CHECK(panes()==1);
+    put(two,0,0);frame(70);CHECK(panes()==1);
     put(two,0,-200);frame();
     CHECK(roster[2].pane.y==0 && roster[1].pane.y==.5);
     put(two,0,-82);frame(28);CHECK(panes()==2);
-    put(two,0,-52);frame(19);CHECK(panes()==1);
+    put(two,0,-52);frame(70);CHECK(panes()==1);
+    StopViews(&one);put(one,0,0);put(two,-210,0);frame(70);
+    const int west=roster[2].pane.view,east=roster[1].pane.view;
+    CHECK(west!=east && roster[2].pane.x==0);
+    for(int s=0;s<2;++s) {
+        const auto other=cameras[s?east:west];
+        browsing[s]=true;frame(16);
+        const auto& after=cameras[s?east:west];
+        CHECK(panes()==2 && roster[2].pane.view==west && roster[1].pane.view==east);
+        CHECK(std::abs(after.x-other.x)<.01 && std::abs(after.y-other.y)<.01);
+        const auto* panels=home::vitals::CurrentPanels(s+1,width,height);
+        CHECK(panels && panels->panels==party::Bit(s+1));
+        CHECK(s?panels->left>0:panels->right>0);
+        browsing[s]=false;frame(65);
+    }
+    aim=true;firstAim=true;
+    put(preview,-232,15);put(firstPreview,-22,15);
+    frame(30);
+    CHECK(roster[2].pane.view==west && roster[1].pane.view==east && layout.placing==3);
+    aim=firstAim=false;frame(30);
+    puts("PASS reversed duo keeps controls, menu docks, building cursors and partner camera on the same side");
+    SetViews(nullptr,nullptr,false);EndWorld(&one,&one);
+    CHECK(!layout.active && cameras[0].visible && !home::vitals::CurrentPanels(2,width,height));
+    put(one,-210,0);put(two,0,0);frame(6);
+    CHECK(panes()==2 && roster[2].pane.x==0 && roster[1].pane.x==.5);
+    missing=true;frame();CHECK(!layout.active);
+    missing=false;frame(5);CHECK(panes()==2 && roster[2].pane.x==0);
+    put(one,0,0);frame(26);
+    CHECK(panes()==2 && layout.mergeAge>0);
+    put(two,240,0);frame();
+    CHECK(panes()==2 && layout.mergeAge==0 && roster[2].pane.x==0);
+    put(two,0,0);frame(26);
+    CHECK(layout.mergeAge>0);
+    browsing[0]=true;frame();CHECK(panes()==2 && layout.mergeAge==0 && roster[2].pane.x==0);
+    browsing[0]=false;frame(70);CHECK(panes()==1);
+    puts("PASS overlay and actor loss preserve sides, separating or opening a panel cancels an unfinished reunion");
+    StopViews(&one);frame(30);
+    const auto still=cameras[roster[1].pane.view];
+    for(int i=0;i<180;++i) {
+        put(two,(i%3-1)*3.,(i%5-2)*1.5);frame();
+        const auto& c=cameras[roster[1].pane.view];
+        CHECK(panes()==1 && std::abs(still.x-c.x)<.01 && std::abs(still.y-c.y)<.01);
+    }
+    put(two,0,0);
+    party::combat.engaged=bossHere=true;
+    put(boss,84,-10);frame(40);
+    CHECK(cameras[roster[1].pane.view].x>still.x+12);
+    put(boss,930,-150);frame(50);
+    CHECK(layout.bossCount==1 && panes()==1 && std::abs(cameras[roster[1].pane.view].h-still.h)<.01);
+    CHECK(std::find(labels.begin(),labels.end(),"!")!=labels.end());
+    bossHere=party::combat.engaged=false;frame();
+    CHECK(std::find(labels.begin(),labels.end(),"!")==labels.end());
+    puts("PASS mining jitter stays still, nearby boss draws focus, distant boss cue never changes scale");
+    for(int hz:{30,60,120}) {
+        simulatedSeconds=1./hz;
+        StopViews(&one);
+        put(one,0,0);put(two,0,0);frame(hz);
+        int changes=0,splitTick=-1;
+        double maxStep=0;
+        for(int tick=1;tick<=hz*7;++tick) {
+            const double time=tick*simulatedSeconds;
+            const double radius=(std::min)({110.,40.*time,(std::max)(0.,40.*(6.-time))});
+            put(two,-radius,0);put(one,radius,0);
+            const int count=panes();
+            const auto priorCam=cameras[roster[2].pane.view];
+            frame();
+            const auto& c=cameras[roster[2].pane.view];
+            const double prev=(two.x-priorCam.x)*priorCam.pw/priorCam.w+priorCam.px;
+            const double now=(two.x-c.x)*c.pw/c.w+c.px;
+            maxStep=(std::max)(maxStep,std::abs(now-prev));
+            if(count!=panes()) {
+                ++changes;
+                if(panes()==2) {
+                    splitTick=tick;
+                    CHECK(roster[2].pane.x==0 && std::abs(c.x-priorCam.x)<.01);
+                    CHECK(std::abs(c.w*2-priorCam.w)<.01 && layout.lens[1].seamX<.12);
+                }
+            }
+            if(panes()==2 && tick-splitTick==int(std::ceil(.31*hz))) CHECK(layout.lens[1].seamX>=.999);
+        }
+        CHECK(changes==2 && panes()==1 && splitTick>0 && maxStep*hz<950.);
+        std::printf("Camera %d Hz, worst horizontal projection step %.2f GUI px\n",hz,maxStep);
+    }
+    simulatedSeconds=1./60.;
+    puts("PASS 30/60/120 Hz walk apart and return with one split, a matching first crop and one reunion");
+    for(bool vertical:{false,true}) {
+        StopViews(&one);
+        const auto place=[&](double d) {
+            put(one,vertical?0:d,vertical?d:0);
+            put(two,vertical?0:-d,vertical?-d:0);
+        };
+        place(-155);frame(25);
+        const int from=roster[1].pane.view;
+        place(vertical?30:50);
+        int handed=0;
+        double jump=0;
+        for(int tick=0;tick<75;++tick) {
+            const int count=panes();
+            const auto priorCam=cameras[layout.cuePort[0]?layout.cuePort[0]:roster[1].pane.view];
+            frame();
+            if(layout.cuePort[0]) {++handed;CHECK(roster[1].pane.view==from);}
+            if(count==2 && panes()==1) {
+                const auto& c=cameras[roster[1].pane.view];
+                auto projected=[&](const Cam& eye) {
+                    return vertical?eye.py+(one.y-6-eye.y)*eye.ph/eye.h:eye.px+(one.x-eye.x)*eye.pw/eye.w;
+                };
+                jump=std::abs(projected(c)-projected(priorCam));
+            }
+        }
+        CHECK(handed && panes()==1 && jump<6.);
+    }
+    puts("PASS crossed duos rejoin across either seam with visible actors, one prompt per player and under 6 px final step");
+    StopViews(&one);
+    put(one,-210,0);put(two,210,0);
+    frame(20);
+    const int borrowed=roster[1].pane.view;
+    const auto held=cameras[borrowed];
+    ids[3]=ids[borrowed];frame();
+    CHECK(roster[1].pane.view!=borrowed && roster[2].pane.view!=borrowed);
+    CHECK(cameras[borrowed].x==held.x && cameras[borrowed].w==held.w && !cameras[borrowed].visible);
+    ids[3]=103;
+    cameras[0].surface=29;frame();
+    CHECK(!layout.active && cameras[0].visible);
+    cameras[0].surface=-1;frame(62);CHECK(panes()==2);
+    puts("PASS live aliasing and main-surface takeover relinquish camera control without writing the other lens");
+    StopViews(&one);frame(40);
+    put(one,5,0);put(two,-5,0);frame(26);
+    CHECK(layout.mergeAge>0);
+    party::Bind(3,2);put(three,0,-240);frame();
+    CHECK(!layout.mergeAge && panes()==2 && roster[3].pane.y==0);
+    put(three,0,0);frame(26);CHECK(layout.mergeAge>0);
+    party::Leave(3);frame();CHECK(!layout.mergeAge && panes()==1);
+    puts("PASS joining and leaving during a fold invalidates the old group immediately");
+    StopViews(&one);put(one,-200,0);put(two,200,0);frame(30);
+    aim=true;
+    const int shape=layout.displayed.shape;
+    for(int tick=0;tick<150;++tick) {
+        put(preview,200+510+(tick%2?40:-40),260);
+        frame();
+        CHECK(layout.displayed.shape==shape);
+        CHECK(cameras[roster[2].pane.view].h<=baseH*roster[2].pane.h/.75+.01);
+    }
+    aim=false;
+    puts("PASS distant builder keeps a readable lens and a stable divider while changing aim");
     for(int m:{1,2,3}) {
         home::Config().view=m;
         frame(20);CHECK(mode==m && !layout.adaptive);

@@ -1,4 +1,4 @@
-# Forager Couch · Four-player alpha
+# Forager Couch · Four-player Alpha 3
 
 > **Experimental branch.** The [public Windows release](https://github.com/Knaapman/forager-couch/releases/tag/v1.2.0) is for two players. This branch needs a [source build](COUCH.md#rebuild). Four-player gameplay still needs live testing.
 
@@ -15,12 +15,20 @@
 | When you… | What the mod does |
 | --- | --- |
 | Walk north from the party | Gives your group the top half. Head northeast from that group and the top can split again. Views keep their sides until the groups reunite. |
+| Pass another group | Keeps your side through a crossing. Travel together for a moment and the divider fades. The next split follows your new direction. |
+| Open your backpack | Makes room beside the action. In separate views, the other players keep their cameras. |
 | Check a recipe | Shows **All**, **Ready** and **Missing** on a right-stick flick. Counts and shortages sit beside the selected recipe. A shorter list takes up less space. |
 | Pick up the last berry | Puts it in one shared backpack. Whoever eats it gets the benefit. The others keep their own health and energy. |
 | Help a teammate | Press **X** on food or a Healing Potion, preview the effect and use **A** to confirm. During a boss fight, [hold LT, then Down](START.md#help-a-teammate) beside one injured teammate. |
 | Start a boss encounter | Blocks new disruptive menus and keeps quick food and rescues available. With P3 or P4 present, everyone must approve a sigil summon before the item is spent. |
-| Get knocked out | Gives teammates a default 12 seconds to reach you and hold A. |
+| Get knocked out | Gives teammates a default 12 seconds to reach you and hold **A**. A distant downed guest can hold **LT + B** for 1.5 seconds to regroup for a rescue. |
 | Reconnect | Keeps the other players in their seats. Guest progress is stored in a local party profile. |
+
+### How the camera follows the group
+
+Start together and try a short detour. The camera ignores small movements while you mine and waits before splitting near the edge. If one person goes exploring, the other three can keep 60% of the screen when there is room. When people spread out, the view can divide again, up to four ways.
+
+A nearby boss can draw the camera toward the fight. An orange **!** points toward a boss outside your view. In dungeons and interiors everyone still moves within the original camera's reach. [Camera and rescue controls](START.md#split-and-reunite)
 
 ## Before you try it
 

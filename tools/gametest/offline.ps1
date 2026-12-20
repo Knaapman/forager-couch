@@ -8,11 +8,12 @@ $original=$worker.PriorityClass
 try {
     $worker.PriorityClass='Idle'
     $total=0
-    $required=@{input=47; bag=161; actor=88; view=31; hud=6; craft=141; trade=15; place=31; save=31; backup=6; learn=10; xp=16; dig=10; meals=23; combat=25; buffs=15; spawn=8; party=14; saveParty=38; mealsParty=40}
-    $suites=@('input','bag','actor','view','hud','craft','trade','place','save','backup','learn','xp','dig','meals','combat','buffs','spawn','saveParty','mealsParty','party')
+    $required=@{input=47; bag=161; actor=90; view=40; motion=8; hud=8; craft=141; trade=15; place=32; save=31; backup=6; learn=10; xp=16; dig=10; meals=23; combat=25; buffs=15; spawn=8; party=18; saveParty=38; mealsParty=40}
+    $suites=@('input','bag','actor','view','motion','hud','craft','trade','place','save','backup','learn','xp','dig','meals','combat','buffs','spawn','saveParty','mealsParty','party')
     foreach($part in $suites) {
         $name=$part -creplace 'Party$',''
         $script=Join-Path $PSScriptRoot ("couch_"+$name+"_test\run.cmd")
+        if($part -eq 'motion') { $script=Join-Path $PSScriptRoot 'couch_view_test\motion.cmd' }
         if($part -eq 'hud') { $script=Join-Path $PSScriptRoot 'couch_view_test\hud.cmd' }
         $report=if($name -cne $part){@(& $script party)}else{@(& $script)}
         $exit=$LASTEXITCODE
@@ -32,7 +33,7 @@ try {
     $total+=$recoveryChecks
     $deploy=@(& (Join-Path $PSScriptRoot 'deploy_test\run.ps1'))
     $installedChecks=@($deploy | Where-Object {$_ -match '^PASS'}).Count
-    if($installedChecks -lt 23) { throw 'Offline installer fixture returned too few passing checks' }
+    if($installedChecks -lt 24) { throw 'Offline installer fixture returned too few passing checks' }
     Write-Output "deployment passed $installedChecks groups"
     $total+=$installedChecks
     Write-Output "All $($suites.Count+2) offline runs passed ($total group results across builds). This command checks simulated cases only."

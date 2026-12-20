@@ -54,6 +54,6 @@ inline void Draw(const Projection& p,double s,int color,int number,bool pin,bool
         box(-11,-7,-9,7,accent);
         box(-9,-7,-3,-1,accent);
         gui::Text(x+6*s,y-1*s,std::to_string(number),s*.61,accent,gui::kAlignCenter);
-    } else gui::Text(x,y-1*s,"p"+std::to_string(number),s*.66,accent,gui::kAlignCenter);
+    } else gui::Text(x,y-1*s,number?"p"+std::to_string(number):"!",s*.66,accent,gui::kAlignCenter);
 }
 } // namespace coop::compass

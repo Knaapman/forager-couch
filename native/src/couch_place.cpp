@@ -3,6 +3,7 @@
 #include "couch_place.h"
 #ifdef COUCH_FOUR
 #include "party_seats.h"
+#include "couch_vitals.h"
 #endif
 #include "couch_input.h"
 #include "couch_home.h"
@@ -73,7 +74,7 @@ void __cdecl PlaceDraw(CInstance* self,CInstance* other) {
         // GameMaker view_current, read only. 0 is the single native camera.
         const int view=*At<const int*>(0x01b8e118);
 #ifdef COUCH_FOUR
-        if(party::Extended()) {
+        if(party::Extended() || party::roster[mine->owner].pane.view) {
             if(!party::Contains(view,mine->owner)) return;
         } else
 #endif
@@ -247,7 +248,7 @@ void Draw(int owner,bool bottom) {
     const auto& cfg=home::Config();
     int color=home::Color(owner==1?cfg.color1:cfg.color2);
 #ifdef COUCH_FOUR
-    if(party::Extended()) {
+    if(party::Extended() || party::roster[owner].pane.view) {
         if(!party::Joined(owner)) return;
         const auto& pane=party::roster[owner].pane;
         left=w*pane.x; top=h*pane.y; pw=w*pane.w; ph=h*pane.h;
@@ -256,10 +257,41 @@ void Draw(int owner,bool bottom) {
     }
 #endif
     if(!(pw>0 && ph>0)) return;
-    const double s=(std::min)({w/1000.,h/660.,pw/430.,ph/290.,1.4});
-    const double center=previews[owner-1].HintY(23*s/ph,bottom);
+    double s=(std::min)({w/1000.,h/660.,pw/430.,ph/290.,1.4});
+    double center=previews[owner-1].HintY(23*s/ph,bottom);
+    double x=left+pw*.5;
+#ifdef COUCH_FOUR
+    if(party::Extended() || party::roster[owner].pane.view) {
+        const auto* plan=home::vitals::CurrentPanels(owner,w,h);
+        const auto field=plan?plan->free:gui::Rect{left,top,left+pw,top+ph};
+        const int view=party::roster[owner].pane.view;
+        int rank=0,count=0;
+        unsigned members=0;
+        for(int i=1;i<=cursorCount;++i) if(party::Joined(i) && party::roster[i].pane.view==view) {
+            members|=party::Bit(i);
+            if(Current(i)) {++count;if(i<owner) ++rank;}
+        }
+        // Every simultaneous builder gets a disjoint horizontal slot.
+        // Use the exposed field, not the area behind a teammate's pack.
+        if(!count) return;
+        const double lane=(field.x2-field.x1)/count;
+        if(lane<220*s) return;
+        x=field.x1+(rank+.5)*lane;
+        s=(std::min)(s,lane/420.);
+        const double half=23*s/ph;
+        center=-1;
+        for(double at:{.79,.34,.57,.67,.26,.48,.18,.88}) {
+            if(top+ph*(at-half)<field.y1 || top+ph*(at+half)>field.y2) continue;
+            if(bottom && at-half<.39 && at+half>.25) continue;
+            bool clear=true;
+            for(int i=1;i<=cursorCount;++i) if((members&party::Bit(i)) &&
+                previews[i-1].Obstructs(at,half)) {clear=false;break;}
+            if(clear) {center=at;break;}
+        }
+    }
+#endif
     if(center<0) return;
-    const double x=left+pw*.5, y=top+ph*center;
+    const double y=top+ph*center;
     gui::Fill({x-198*s,y-19*s,x+198*s,y+19*s},gui::Rgb(19,28,47),.95);
     const bool warn=cursors[owner-1].insufficient!=0;
     gui::Text(x,y,"p"+std::to_string(owner)+"  "+(warn?"need materials":"a place   b cancel"),

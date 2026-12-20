@@ -196,6 +196,58 @@ int main(){
     CHECK(party::game.failed && one.hp==0);
     one.hp=1;step(2);CHECK(!party::game.failed && home::Data(4).hp==1);
     puts("PASS twelve second expiry requests native defeat and waits for respawn");
+    {
+        constexpr unsigned recall=couch_input::kLT|XINPUT_GAMEPAD_B;
+        auto at=[](int seat,float dx){
+            party::As(seat,[&]{
+                home::Data().x=g.x=float(one.x)+dx;home::Data().y=g.y=float(one.y);
+            });
+        };
+        camera=lostViews=true;
+        at(2,12);at(3,180);at(4,-180);step();
+        CHECK(third.x==one.x+180 && fourth.x==one.x-180);
+        created[4]=false;step();CHECK(created[4] && fourth.x==one.x-180);
+        guestPad[4].x=1;step(8);guestPad[4].x=0;
+        CHECK(fourth.x>one.x-180 && fourth.x<one.x-150);
+        home::Data(3).hp=0;step();
+        lead(30,a);CHECK(party::HelpPercent(3)==0 && third.x==one.x+180);
+        guestPad[3].down=recall;step(89);
+        CHECK(third.x==one.x+180 && party::Down(3));
+        step();guestPad[3].down=0;
+        CHECK(third.x==home::Data(3).x && std::abs(one.x-third.x)<=16 && party::Down(3));
+        lead(45,a);CHECK(party::HelpPercent(3)==50);
+        guestPad[4].pressed=guestPad[4].down=recall;lead(1,a);
+        CHECK(std::abs(fourth.x-one.x)<=16 && party::HelpPercent(3)>50);
+        guestPad[4].pressed=guestPad[4].down=0;lead(44,a);
+        CHECK(!Reviving() && home::Data(3).hp>0);
+        puts("PASS lost views keep P3/P4 in place, downed recall spends 1.5s, unrelated regroup preserves ongoing rescue");
+        room=14;step(2);at(3,50);step();
+        home::Data(3).hp=0;step();CHECK(party::Down(3));
+        one.x-=50;step();CHECK(std::abs(third.x-one.x)<=16 && third.x==home::Data(3).x);
+        lead(90,a);CHECK(!Reviving());
+        one.hp=0;step();CHECK(P1Down());
+        one.id=11;one.hp=3;room=15;step();
+        CHECK(!P1Down() && one.hp==3);
+        room=yyc::kRoomGame;one.x+=50;one.id=1;camera=lostViews=false;step(2);
+        puts("PASS indoor camera relocation updates rescue coordinates and a replacement avatar does not inherit the fatal hit");
+        at(2,10);at(3,12);at(4,17);
+        home::Data(3).hp=home::Data(4).hp=0;step();
+        step(45,a,0,0,true,0,0,a);
+        CHECK(party::HelpPercent(3)==50 && party::HelpPercent(4)==50);
+        CHECK(party::game.falls[3].helper==1 && party::game.falls[4].helper==2);
+        g.iced=1;step(45,a,0,0,true,0,0,a);
+        CHECK(!party::Down(3) && party::Down(4) && !party::HelpPercent(4));
+        step();step(90,a);CHECK(!Reviving());
+        puts("PASS simultaneous rescues use distinct targets and a frozen helper needs a fresh hold");
+        step(1,0,0,0,false);CHECK(party::Mask()==13 && !live);
+        home::Data(4).hp=0;step(721,0,0,0,false);CHECK(party::game.failed);
+        one.hp=1;step(2,0,0,0,false);
+        CHECK(!party::game.failed && !g.rescue.failed && !g.returnAfterDeath);
+        step(1,start);CHECK(live && party::Mask()==15);
+        g.invulnerable=0;home::Data().hp=3;IceHit(10);
+        CHECK(g.iced==10);Hurt(0,nullptr);CHECK(home::Data().hp==2);
+        puts("PASS sparse party defeat does not make rejoining P2 immune to freezing or damage");
+    }
     party::VoteStep(15,15,0,false,1000);CHECK(!party::Ready(1,301));
     party::VoteStep(7,15,14,false,1000);CHECK(!party::Ready(1,301));
     party::VoteStep(15,15,0,false,1000);CHECK(!party::Ready(1,301));

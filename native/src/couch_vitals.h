@@ -2,43 +2,118 @@
 #include "gui.h"
 #ifdef COUCH_FOUR
 #include "party_seats.h"
+#include "party_layout.h"
 #endif
 #include <algorithm>
 #include <cmath>
 
 namespace coop::home::vitals {
 #ifdef COUCH_FOUR
-// A solitary player gets the entire pane. If cameras are scarce, give
-// people sharing one lens disjoint panel space, ordered by seat number.
-inline gui::Rect SeatArea(int seat,double w,double h) {
-    const auto& a=party::roster[seat].pane;
-    int index=0,count=0;
-    for(int s=1;s<=4;++s) if(party::Joined(s) && party::roster[s].pane.view==a.view) {
-        if(s<seat) ++index;
-        ++count;
-    }
-    const double pw=w*a.w,ph=h*a.h;
-    const int cols=count>2 || (count==2 && pw>ph*1.3)?2:1,rows=count>cols?2:1;
-    const double dx=pw/cols,dy=ph/rows;
-    const double x=w*a.x+(index%cols)*dx,y=h*a.y+(index/cols)*dy;
-    return {x,y,x+(count==3 && index==2?pw:dx),y+dy};
-}
 struct PanelArea {
     double x,y,scale,columns;
     gui::Rect box;
 };
-inline PanelArea PanelFor(int seat,const gui::Rect& area,double w,double h,double reserve) {
-    const auto unit=(std::min)({w/1120.,h/650.,1.45});
-    const double l=area.x1+5*unit,r=area.x2-5*unit;
-    const double top=area.y1+(area.y1<1?reserve:6*unit);
-    const double bottom=area.y2-(area.y2>h-1?64*unit:6*unit);
-    const double available=(std::min)(.375*w,r-l);
-    const double scale=(std::min)({available/436.,(bottom-top)/420.,1.4});
-    // Use spare horizontal room to increase type by up to 22%. The
-    // underlying lists reserve 22-30 units per line, including leading.
-    const double columns=(std::min)({available/436.,scale*1.22,1.4});
-    const double x=seat%2?l:r-432*columns,y=(top+bottom-414*scale)*.5;
-    return {x-columns*(seat==1?24.:544.),y-123*scale,scale,columns,{x,y,x+432*columns,y+414*scale}};
+// All dimensions except tile, left and right are global GUI pixels.
+// Keep the decision lane reserved throughout a hold so a new warning
+// never moves the row the player is reading.
+inline double WarningRow(double w,double h) {
+    return 70*(std::min)({w/1260.,h/620.,1.12})+20*(std::min)({w/1120.,h/650.,1.45});
+}
+inline double PanelTop(double w,double h) {
+    // The mirrored duo badge can extend below the warning strip at
+    // smaller resolutions. Reserve a few pixels under its lower edge.
+    const double badge=101*(std::min)({1.,w/960.,h/540.});
+    return (std::max)(badge,WarningRow(w,h)+23*(std::min)({w/1120.,h/650.,1.45}));
+}
+struct PanelPlan {
+    double left=0,right=0;
+    bool readable=true;
+    unsigned members=0,panels=0;
+    PanelArea panel[5]{};
+    gui::Rect free{};
+    double width=0,height=0;
+};
+// Pure geometry. A dock depends only on the pane and its members, never
+// on who opened a pack first. Two people in one tall pane can stack at
+// the outer edge instead of squeezing the play field between two menus.
+inline PanelPlan PlanPanels(spatial::Rect tile,double w,double h,unsigned members,unsigned panels) {
+    PanelPlan out;
+    out.width=w;out.height=h;
+    out.members=members&15;out.panels=panels&out.members;
+    const double pw=w*tile.w,ph=h*tile.h,l=w*tile.x,t=h*tile.y;
+    if(!(pw>0 && ph>0 && std::isfinite(pw) && std::isfinite(ph))) {
+        out.readable=false;
+        return out;
+    }
+    const double u=(std::min)({w/1120.,h/650.,1.45});
+    const double gutter=5*u;
+    const double top=t+(t<1?PanelTop(w,h):6*u);
+    const double bottom=t+ph-(t+ph>h-1?64*u:6*u);
+    out.free={l,top,l+pw,bottom};
+    if(!out.panels) return out;
+    int count=0;
+    for(int s=1;s<=4;++s) if(out.members&party::Bit(s)) ++count;
+    const bool outer=tile.w<.99 && (count==1 || (count==2 && tile.h>.99));
+    int dock[5]{},rows[2]{},rank=0;
+    for(int s=1;s<=4;++s) if(out.members&party::Bit(s)) {
+        const int edge=outer?int(tile.x>.25):count==1?int(s%2==0):rank%2;
+        ++rank;
+        dock[s]=edge;
+        if(out.panels&party::Bit(s)) ++rows[edge];
+    }
+    // Leave at least a quarter of the pane for the actors. Limit the
+    // panel to a familiar width even when a wide lens has a single user.
+    const double cap=rows[0] && rows[1]?.365:.72;
+    const double span=(std::max)(0.,(std::min)(.365*w,pw*cap)-2*gutter);
+    int ordinal[2]{};
+    for(int s=1;s<=4;++s) if(out.panels&party::Bit(s)) {
+        const int side=dock[s];
+        const double cell=(bottom-top+gutter)/rows[side];
+        const double avail=cell-gutter;
+        const double scale=(std::max)(0.,(std::min)({span/436.,avail/420.,1.4}));
+        const double columns=(std::min)({span/436.,scale*1.22,1.4});
+        const double x=side?l+pw-gutter-432*columns:l+gutter;
+        const double y=top+cell*ordinal[side]+++(avail-414*scale)*.5;
+        out.panel[s]={x-columns*(s==1?24.:544.),y-123*scale,scale,columns,
+                      {x,y,x+432*columns,y+414*scale}};
+        auto& inset=side?out.right:out.left;
+        inset=(std::max)(inset,(std::min)(cap,(2*gutter+432*columns)/pw));
+        if(columns<.55*u || scale<.45*u) out.readable=false;
+    }
+    out.free.x1+=pw*out.left;
+    out.free.x2-=pw*out.right;
+    return out;
+}
+// Only the camera's final assignment is published. Trial layouts cannot
+// mutate a later GUI pass. Resolution and membership are rechecked on use.
+inline PanelPlan published[5]{};
+inline unsigned publishedRevision=0;
+inline void ClearPanels(){for(auto& p:published) p={};}
+inline void PublishPanels(const PanelPlan& plan) {
+    publishedRevision=party::revision;
+    for(int s=1;s<=4;++s) if(plan.members&party::Bit(s)) published[s]=plan;
+}
+inline const PanelPlan* CurrentPanels(int seat,double w,double h) {
+    const auto& p=published[seat];
+    if(!p.members || publishedRevision!=party::revision ||
+       std::abs(w-p.width)>.5 || std::abs(h-p.height)>.5) return nullptr;
+    return &p;
+}
+// Feedback belongs in the exposed field, including when another person
+// shares this pane. Split that field into disjoint lanes for local notices.
+inline gui::Rect FeedbackArea(const PanelPlan& plan,int seat) {
+    auto area=plan.free;
+    int index=0,count=0;
+    for(int s=1;s<=4;++s) if(plan.members&party::Bit(s)) {
+        if(s<seat) ++index;
+        ++count;
+    }
+    if(count<2) return area;
+    const double pw=area.x2-area.x1,ph=area.y2-area.y1;
+    const int cols=pw>=ph*.9?2:1,rows=(count+cols-1)/cols;
+    const double dx=pw/cols,dy=ph/rows;
+    const double x=area.x1+(index%cols)*dx,y=area.y1+(index/cols)*dy;
+    return {x,y,x+(cols==2 && count==3 && index==2?pw:dx),y+dy};
 }
 #endif
 constexpr int badgeInk=gui::Rgb(15,24,42);

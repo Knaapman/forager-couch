@@ -2,7 +2,7 @@
 
 Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md).
 
-**Offline coverage.** The 22 runs cover both the older two-player behavior and the new four-seat paths, including simulated game objects, input reports, filesystem recovery and a mock Steam library. Other checks cover 46 numbered regression cases, balance reports, object catalogue validation and package integrity.
+**Offline coverage.** All 23 runs passed with 808 group results. They cover both the older two-player behavior and the new four-seat paths, including simulated game objects, input reports, filesystem recovery and a mock Steam library. Other checks cover 46 numbered regression cases, balance reports, object catalogue validation and package integrity.
 
 - Join two guests on one frame. Disconnect P2 or P4 and keep the remaining seats stable. Rejoin, use different tools and take damage independently.
 - Split north and then east, cross for an extended period, merge and split again. Check panels, cursors and hints against different viewport sizes.
@@ -17,15 +17,27 @@ Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build
 - The combat tests run the gesture against simulated characters and a substitute payment handler. They check interrupted holds, ties, full health, disconnects, one target receiving overlapping requests and two separate pairs healing at once. The item tests exercise the real mod payment handler separately with simulated inventory.
 - The two test paths still need a live check together. On a disposable world, test both directions with two pads, then a group of four. Record the stock and all four sets of vitals before and after each use. Verify that split panels show the intended seat, an early release cancels, and Down alone still eats.
 
+### Alpha 3 camera checks
+
+Both the regular and diagnostic x86 DLLs compiled. The 808 results include 40 camera and interface groups, eight motion groups, eight HUD and action groups, and 32 placement groups. Different builds can run the same checks. These are simulated results.
+
+- At 30, 60 and 120 Hz, a seven-second walk apart and back produced one split and one reunion each time. At 1280 × 720, the largest horizontal camera-induced movement in one step was 28.22, 14.42 and 7.37 GUI pixels respectively. The two crossed-player cases kept the final step below six pixels on both axes at 60 Hz.
+- A [960-frame route](tools/gametest/couch_view_test/README.md) took four players from one view to two, three, four and back. The test checks each player's projected position every frame. During P3's backpack interaction P3 moved less than 20 GUI pixels per frame. The other three cameras stayed within 0.1 pixels per frame during the settled interval.
+- The tests include every active seat combination, lost or duplicated cameras, interrupted reunions, opening menus on opposite sides, delivery of prompts to one view, and a distant building cursor. A separate path checks 1,320 moving layouts at four resolutions.
+- The solver aims for at least 85% of normal character size when together and 75% when split. These are preferences. Camera shortages, small viewports and keeping several actors visible can override them.
+
+These measurements describe camera geometry at a simulated update rate. They do not measure actual frame rate, controller latency, sprite depth or the readability of game text.
+
 **In-game status.** An early diagnostic DLL reached startup on Steam. It was closed before choosing a world. The final startup shortcut, four-player gameplay and physical controller behavior have not been verified live. The results below are from earlier two-player builds.
 
 ## Pending in-game checks
 
 1. On a disposable Classic island, record elapsed time to Controller and title in normal and diagnostic launches. Confirm startup never selects a save.
 2. Join P2, P3 and P4. Compare markers and A prompts near animals and workstations. Inspect split placement, readable menus, rewards and frame rate on a TV/monitor.
-3. Craft, build, use food, unplug and rejoin. Save, exit completely and reload. Check the party record against the same island.
-4. Trigger a sigil with everyone present. Test automatic dungeon entry separately. Check boss transitions, damage, quick food, simultaneous rescues and defeat.
-5. Repeat with physical pads, including changing controller order, then load a solo island.
+3. Walk the four-person route, cross at speed, turn away during a reunion and open a backpack opposite a builder. Look for clipped prompts, duplicate actors, jumps at the divider and stutter under heavy automation.
+4. Craft, build, use food, unplug and rejoin. Save, exit completely and reload. Check the party record against the same island.
+5. Trigger a sigil with everyone present. Test automatic dungeon entry separately. Check boss transitions, damage, quick food, simultaneous rescues and defeat.
+6. Repeat with physical pads, including changing controller order, then load a solo island.
 
 ---
 

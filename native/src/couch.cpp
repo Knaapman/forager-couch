@@ -131,11 +131,26 @@ bool Walkable(CInstance* self, double x, double y) {
 // fallback when the two spare cameras could not be reserved.
 struct Limits {
     double left, top, right, bottom;
+    bool overworld=false;
     bool Contains(double x, double y) const { return x >= left && x <= right && y >= top && y <= bottom; }
+    // A view change is not a map transition. If the camera narrows around
+    // P1, let a distant guest walk back or slide along the boundary, but
+    // never travel farther outside it. Indoor tethers stay strict.
+    bool Allows(float x,float y,float tx,float ty) const {
+        return Contains(tx,ty) || (overworld &&
+            (tx>=left || tx>=x) && (tx<=right || tx<=x) &&
+            (ty>=top || ty>=y) && (ty<=bottom || ty<=y));
+    }
+    float Ease(float from,float step,double lo,double hi) const {
+        if(!overworld || !step) return step;
+        const double room=step>0?hi-from:from-lo;
+        return step*float(std::clamp(room/12.,.2,1.));
+    }
 };
 Limits Screen(CInstance* self, float x, float y) {
     float dx, dy;
-    if (GetBuiltinReal(self,yyc::va::YYVar_room)==yyc::kRoomGame && ViewLimits(dx,dy)) return {x-dx,y-dy,x+dx,y+dy};
+    const bool overworld=GetBuiltinReal(self,yyc::va::YYVar_room)==yyc::kRoomGame;
+    if (overworld && ViewLimits(dx,dy)) return {x-dx,y-dy,x+dx,y+dy,true};
     const double cam = CallReal(self, "view_get_camera", {0});
     if (cam >= 0) {
         const double w = CallReal(self, "camera_get_view_width", {cam});
@@ -143,11 +158,11 @@ Limits Screen(CInstance* self, float x, float y) {
         if (w >= 100 && h >= 90) {
             const double l = CallReal(self, "camera_get_view_x", {cam});
             const double t = CallReal(self, "camera_get_view_y", {cam});
-            Limits view{l+14, t+36, l+w-14, t+h-18};
+            Limits view{l+14, t+36, l+w-14, t+h-18,overworld};
             if (view.Contains(x, y)) return view;
         }
     }
-    return {x-100, y-55, x+100, y+55};
+    return {x-100, y-55, x+100, y+55,overworld};
 }
 
 bool Unobstructed(CInstance* p1,float x,float y,float tx,float ty) {
@@ -159,6 +174,9 @@ bool Unobstructed(CInstance* p1,float x,float y,float tx,float ty) {
 void Regroup(CInstance* p1, float x, float y, const Limits& view) {
     g.dodge.frames=g.rescue.progress=g.recall=0;
     g.rescue.armed=false;
+#ifdef COUCH_FOUR
+    if(party::Extended()) party::InterruptSeat(party::Seat());
+#endif
     g.x = x;
     g.y = y;
     // Try all eight neighbouring directions before accepting an overlap.
@@ -213,7 +231,7 @@ bool DodgeStep(CInstance* p2,const couch_input::Pad& pad,const Limits& view) {
     constexpr int distances[]={1,1,2,2,3,3,4,4,4};
     for(int i=0;i<distances[d.frames-1];++i) {
         const float tx=g.x+d.dx,ty=g.y+d.dy;
-        if(!view.Contains(tx,ty) || !Walkable(p2,tx,ty)) break;
+        if(!view.Allows(g.x,g.y,tx,ty) || !Walkable(p2,tx,ty)) break;
         g.x=tx;
         g.y=ty;
     }
@@ -242,9 +260,10 @@ void Move(CInstance* p2, const couch_input::Pad& pad, const Limits& view) {
     // a closed door or the view edge in a frame. Probe every pixel.
     const int steps=(std::max)(1,int(std::ceil(speed*len)));
     for(int i=1;i<=steps;++i) {
-        const float tx=g.x+speed*pad.x/steps,ty=g.y+speed*pad.y/steps;
-        if(tx!=g.x && view.Contains(tx,g.y) && Walkable(p2,tx,g.y)) g.x=tx;
-        if(ty!=g.y && view.Contains(g.x,ty) && Walkable(p2,g.x,ty)) g.y=ty;
+        const float tx=g.x+view.Ease(g.x,speed*pad.x/steps,view.left,view.right);
+        const float ty=g.y+view.Ease(g.y,speed*pad.y/steps,view.top,view.bottom);
+        if(tx!=g.x && view.Allows(g.x,g.y,tx,g.y) && Walkable(p2,tx,g.y)) g.x=tx;
+        if(ty!=g.y && view.Allows(g.x,g.y,g.x,ty) && Walkable(p2,g.x,ty)) g.y=ty;
     }
     const float distance=std::hypot(g.x-oldX,g.y-oldY);
     if(distance>0) {
@@ -296,16 +315,19 @@ void Pose(CInstance* p1, float py) {
     puppet::Update(p1, GuestPeer(), s);
 }
 
+void SyncPosition() {
+    auto& p=home::Data();
+    if(p.x==g.x && p.y==g.y) return;
+    p.x=g.x;p.y=g.y;home::Dirty();
+}
+
 // In stock-camera rooms the lead player can move the camera while the
 // companion is reading a personal panel. Regroup before drawing that panel,
 // including while P2 is down, so nobody is stranded beyond the view.
 void KeepInView(CInstance* p1,float x,float y,const Limits& view) {
-    if (view.Contains(g.x,g.y)) return;
+    if (view.overworld || view.Contains(g.x,g.y)) return;
     Regroup(p1,x,y,view);
-    auto& p=home::Data();
-    p.x=g.x;
-    p.y=g.y;
-    home::Dirty();
+    SyncPosition();
     Pose(p1,y);
 }
 
@@ -399,10 +421,10 @@ bool Reachable(CInstance* p1,float px,float py,float range) {
 // Either survivor can be stranded on the wrong side of an obstacle.
 // Charging gets P2 back beside the lead player. It neither heals anyone
 // nor contributes time to the separate nearby revive.
-bool HoldRegroup(CInstance* p1,float px,float py,const couch_input::Pad& pad,const Limits& view) {
+bool HoldRegroup(CInstance* p1,float px,float py,const couch_input::Pad& pad,const Limits& view,int delta) {
     constexpr unsigned chord=couch_input::kLT|XINPUT_GAMEPAD_B;
     if((pad.down&chord)!=chord) {g.recall=0;return false;}
-    g.recall+=g.rescue.delta;
+    g.recall+=delta;
     if(g.recall>=kAssistTime) {
         Regroup(p1,px,py,view);
         home::Dirty();
@@ -632,16 +654,23 @@ static void PartyBegin(CInstance* first){
     const bool gap=elapsed<0 || elapsed>kSecond/4;
     partyDelta=(gap || paused || pausedLast)?0:(std::min)(int(elapsed),kSecond/10);
     pausedLast=paused;
-    if(gap || paused) party::Interrupt();
-    if(!live) {rescueInput=false;return;}
     const int host=int(GetBuiltinReal(first,yyc::va::YYVar_id));
+    if(gap || paused || room!=g.room || host!=g.player){
+        party::Interrupt();partyDelta=0;
+        for(int i=2;i<=4;++i) if(party::Joined(i)) party::As(i,[]{g.recall=0;});
+    }
+    if(!live) {rescueInput=false;return;}
+    // A replacement avatar must never inherit the old host's lethal hit.
+    if(g.player!=host) party::game.falls[1]={};
     const double hp=PlayerStat(host,yyc::slot::hp,-1e9);
     if(hp==-1e9) return;
     if(party::game.failed) {
         if(hp>=1 && !paused){
             party::game={};
-            for(int i=2;i<=4;++i) if(party::Joined(i)) party::As(i,[]{
-                g.returnAfterDeath=true;g.rescue={};
+            // NativeDeath stores its guard in the primary guest bank
+            // even when seat 2 is vacant. Never leak it into a later join.
+            for(int i=2;i<=4;++i) party::As(i,[&]{
+                g.returnAfterDeath=party::Joined(i);g.rescue={};g.recall=0;
             });
         }
         return;
@@ -1040,9 +1069,18 @@ static void TeamAction(CInstance* first,int player,float x,float y,Controllers& 
             if(i==1) home::Notify(couch_items::HostMeal(first),1);
             else party::As(i,[&]{home::Notify(couch_items::Meal(first),2);});
         }
+        bool disabled=false;
+        if(i==1) disabled=PlayerStat(player,0x443,0)>0;
+        else party::As(i,[&]{disabled=g.iced || g.dodge.frames;});
+        if(disabled){party::InterruptSeat(i);continue;}
         int target=0;
         float best=26.01f;
         for(int j=1;j<=4;++j) if(party::Down(j)){
+            // Keep a valid ongoing rescue and leave other helpers free
+            // to reach a second ally beside the first one.
+            const int helper=party::game.falls[j].helper;
+            if(helper && helper!=i) continue;
+            if(party::game.target[i] && party::game.target[i]!=j) continue;
             const float dist=std::hypot(px[i]-px[j],py[i]-py[j]);
             if(dist<best && Unobstructed(first,px[i],py[i],px[j],py[j])){
                 best=dist;target=j;
@@ -1074,8 +1112,9 @@ static void PartyGuest(CInstance* first,int room,int player,int world,float x,fl
     if(!guest || g.returnAfterDeath){
         Stats(first);actor::Equip(first,0);
         if(g.returnAfterDeath && p.hp<=0) RestorePartner(true);
+        const bool sameSeat=!arriving && !incoming && !g.returnAfterDeath && view.overworld;
         g.returnAfterDeath=false;
-        Regroup(first,x,y,view);
+        if(!sameSeat || !Walkable(first,g.x,g.y)) Regroup(first,x,y,view);
         if(incoming && room==yyc::kRoomGame && std::isfinite(p.x) && std::isfinite(p.y) &&
            std::hypot(p.x-x,p.y-y)>=10 && std::hypot(p.x-x,p.y-y)<128 &&
            view.Contains(p.x,p.y) && Walkable(first,p.x,p.y) && Unobstructed(first,x,y,p.x,p.y)){
@@ -1094,9 +1133,17 @@ static void PartyGuest(CInstance* first,int room,int player,int world,float x,fl
         constexpr unsigned keep=XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_START;
         pad.pressed&=keep;pad.down&=keep;pad.released&=keep;
     }
-    if(!view.Contains(g.x,g.y)) Regroup(first,x,y,view);
-    if(room!=yyc::kRoomGame) KeepInView(first,x,y,view);
-    if(party::Down(i) || p.hp<=0) {actor::Aim(nullptr,0,0,0,0,false);Pose(first,y);return;}
+    if(party::Down(i) || p.hp<=0){
+        // A downed player outside the host's reach may still call for
+        // regroup. This uses rescue time and never contributes to a revive.
+        if(party::Down(i) && !P1Down() && pad.connected && partyDelta>0 &&
+           !party::game.falls[i].helper && !Reachable(first,x,y,26)){
+            HoldRegroup(first,x,y,pad,view,partyDelta);
+        } else g.recall=0;
+        SyncPosition();
+        actor::Aim(nullptr,0,0,0,0,false);Pose(first,y);return;
+    }
+    g.recall=0;
     if(room==yyc::kRoomGame && !MenuOpen(first)) couch_place::AdvanceTimer(guest);
     const bool frozen=g.iced>0;
     if(frozen) --g.iced;
@@ -1121,7 +1168,7 @@ static void PartyGuest(CInstance* first,int room,int player,int world,float x,fl
     if(g.frames%60==0 || g.statMode!=home::Config().progression) Stats(first);
     if(!P1Down()) actor::FriendlySwing(first,g.x-x,g.y-y);
     if((pad.down&couch_input::kLT) && (pad.pressed&XINPUT_GAMEPAD_B)){
-        Regroup(first,x,y,view);party::Interrupt();home::Notify("back with p1",2);
+        Regroup(first,x,y,view);home::Notify("back with p1",2);
     }
     const int delta=int(bool(pad.pressed&XINPUT_GAMEPAD_RIGHT_SHOULDER))
                    -int(bool(pad.pressed&XINPUT_GAMEPAD_LEFT_SHOULDER));
@@ -1129,7 +1176,7 @@ static void PartyGuest(CInstance* first,int room,int player,int world,float x,fl
     const bool dodging=DodgeStep(guest,pad,view);
     if(!dodging) Move(guest,pad,view);
     Survive(first,pad);
-    if(p.x!=g.x || p.y!=g.y){p.x=g.x;p.y=g.y;home::Dirty();}
+    SyncPosition();
     const bool action=(pad.down&couch_input::kRT) || ((pad.down&XINPUT_GAMEPAD_X) && !g.dodge.consumeX);
     const bool attack=p.hp>0 && !dodging && !g.cooldown && action && actor::AttackReady(first);
     if(attack){
@@ -1200,10 +1247,22 @@ static void PartyTick(CInstance* first,couch_input::Pad second,int room,int play
     couch_input::Reward(0);
     const float x=float(GetBuiltinReal(first,YYVar_x)),y=float(GetBuiltinReal(first,YYVar_y));
     const auto view=Screen(first,x,y);
+    // Resolve indoor movement before reading coordinates for a revive,
+    // a vote or a potion. Downed and idle guests skip the movement pass.
+    // On a transition the old room's positions are never actionable.
+    bool ready=!native && !added;
+    if(ready) for(int i=2;i<=4;++i) if(party::Joined(i)){
+        party::Scope select(i);
+        if(g.player!=player || g.room!=room || g.world!=world || g.returnAfterDeath ||
+           !puppet::Instance(GuestPeer())) {ready=false;continue;}
+        KeepInView(first,x,y,view);
+        SyncPosition();
+    }
+    if(!ready) party::Interrupt();
     const bool votingAtStart=party::Voting();
     const bool assisting=Reviving();
-    TeamAction(first,player,x,y,pads,native);
-    if(!PotionStep(first,player,room,world,pads,native || votingAtStart || assisting || added)) return;
+    TeamAction(first,player,x,y,pads,!ready);
+    if(!PotionStep(first,player,room,world,pads,!ready || votingAtStart || assisting)) return;
     const bool justCancelled=votingAtStart && !party::Voting();
     couch_input::PanelButtons(pads[2],!native && couch_items::BagOpen(1),!native && couch_items::BagOpen(2));
     const bool reserved=Reviving() || party::Voting() || justCancelled || party::Fighting();
@@ -1407,7 +1466,8 @@ static void TickPair(CInstance* p1) {
         }
         return;
     }
-    if (!g.joined) {
+    const bool incoming=!g.joined;
+    if (incoming) {
         const bool resume=returning.pad>=0 && returning.slot==world;
         if(!resume) returning={};
         if (!home::Config().enabled || (!start && !resume) || !pad.connected || (pad.down & XINPUT_GAMEPAD_BACK)) return;
@@ -1440,8 +1500,11 @@ static void TickPair(CInstance* p1) {
     if (!p2) {
         Stats(p1);
         actor::Equip(p1,0);
-        Regroup(p1, px, py, view);
-        if (overworld && !arriving && p.hp>0 && std::isfinite(p.x) && std::isfinite(p.y) && std::hypot(p.x-px,p.y-py)>=10 && std::hypot(p.x-px,p.y-py)<128 &&
+        // Losing a render instance in the same live world does not
+        // imply a join. Preserve the actor's current walkable location.
+        if(incoming || arriving || !overworld || g.returnAfterDeath || !Walkable(p1,g.x,g.y))
+            Regroup(p1, px, py, view);
+        if (incoming && overworld && !arriving && p.hp>0 && std::isfinite(p.x) && std::isfinite(p.y) && std::hypot(p.x-px,p.y-py)>=10 && std::hypot(p.x-px,p.y-py)<128 &&
             view.Contains(p.x,p.y) && Walkable(p1,p.x,p.y) && Unobstructed(p1,px,py,p.x,p.y)) { g.x=p.x; g.y=p.y; }
         p.x=g.x;
         p.y=g.y;
@@ -1514,7 +1577,6 @@ static void TickPair(CInstance* p1) {
     ++g.frames;
     actor::Step();
     if (g.frames%60==0 || g.statMode!=home::Config().progression) Stats(p1);
-    if (!view.Contains(g.x,g.y)) Regroup(p1,px,py,view);
     if (!P1Down()) actor::FriendlySwing(p1,g.x-px,g.y-py);
     if (p.hp <= 0) {
         if (P1Down()) return;
@@ -1524,7 +1586,7 @@ static void TickPair(CInstance* p1) {
             r.distant=!Reachable(p1,px,py,26);
             if(survivor.pressed==XINPUT_GAMEPAD_DPAD_DOWN && survivor.down==survivor.pressed)
                 home::Notify(couch_items::HostMeal(p1),1);
-            if(r.distant && HoldRegroup(p1,px,py,pad,view)) r.progress=0;
+            if(r.distant && HoldRegroup(p1,px,py,pad,view,g.rescue.delta)) r.progress=0;
             else {g.recall=0;Assist(p1,survivor,px,py);}
         }
         p.x=g.x;
@@ -1549,7 +1611,7 @@ static void TickPair(CInstance* p1) {
         if(pad.pressed==XINPUT_GAMEPAD_DPAD_DOWN && pad.down==pad.pressed)
             home::Notify(couch_items::Meal(p1),2);
         g.rescue.distant=!Reachable(p1,px,py,26);
-        if(g.rescue.distant && HoldRegroup(p1,px,py,pad,view)) {
+        if(g.rescue.distant && HoldRegroup(p1,px,py,pad,view,g.rescue.delta)) {
             g.rescue.progress=0;
             g.rescue.distant=g.recall>0;
             g.stride=0;
@@ -1572,7 +1634,7 @@ static void TickPair(CInstance* p1) {
         if(dodging) InterruptAssist();
         else Assist(p1,pad,px,py);
     }
-    if (p.x != g.x || p.y != g.y) { p.x=g.x; p.y=g.y; home::Dirty(); }
+    SyncPosition();
     const bool action=(pad.down&couch_input::kRT) || ((pad.down&XINPUT_GAMEPAD_X) && !g.dodge.consumeX);
     const bool attack = p.hp>0 && !dodging && !g.cooldown && !assisting && action &&
                         actor::AttackReady(p1);

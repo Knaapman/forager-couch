@@ -68,11 +68,43 @@
     hooks.draw(&p4,&first);
     CHECK(drawn[3]==3 && drawn[4]==3);
     puts("PASS pane membership, grouped views and seat-specific hints stay within four quadrants at 800 to 3840 pixels");
+    width=1280;height=720;
+    for(int i=1;i<=4;++i) {
+        party::SetPane(i,3,0,0,1,1);
+        previews[i-1]={.40,.45,400.};
+    }
+    home::vitals::PublishPanels(home::vitals::PlanPanels({},width,height,15,0));
+    // The last cursor occupies the preferred lane for all four builders.
+    // Even the first player's hint must avoid it before that guest draws.
+    previews[3].cursor=.79;
+    double edge=0;
+    for(int who=1;who<=4;++who) {
+        text.clear();rect={};
+        party::As(who,[&]{Draw(party::Lane(who),false);});
+        CHECK(text.find("p"+std::to_string(who))==0 && rect.x1>edge);
+        edge=rect.x2;
+        for(const auto& target:previews)
+            CHECK(!target.Obstructs((rect.y1+rect.y2)*.5/height,(rect.y2-rect.y1)*.5/height));
+    }
     party::As(3,[&]{ pad(2,b); });
     CHECK(Count()==3 && !Active(3) && Active(4) && Active(2));
     Close(1);Close(2);
     caller=At<void*>(0x009a31ff);
     CHECK(Count()==1 && !hooks.exists(&first,&first,282));
+    // P4 is the sole builder with a teammate browsing. Their hint must
+    // stay off the dock and away from the three non-building players.
+    previews[0]={-1000.,.79,400.};
+    previews[1]=previews[2]={-1000.,.45,400.};
+    previews[3]={.40,.45,400.};
+    const auto plan=home::vitals::PlanPanels({},width,height,15,1);
+    home::vitals::PublishPanels(plan);
+    rect={};text.clear();Draw(4,false);
+    CHECK(text.find("p4")==0 && rect.x1>=plan.free.x1 && rect.x2<=plan.free.x2);
+    CHECK(!previews[0].Obstructs((rect.y1+rect.y2)*.5/height,(rect.y2-rect.y1)*.5/height));
+    for(auto& p:previews) p={.5,.5,20.};
+    rect={};text.clear();Draw(4,false);CHECK(text.empty() && rect.x2==0);
+    home::vitals::ClearPanels();
+    puts("PASS shared placement hints avoid all builders, other previews, non-building players and private menus");
     party::As(4,[&]{ pad(2,0,0,0,false); });
     CHECK(Count()==0 && hooks.exists(&first,&first,282));
     puts("PASS controller loss and cancellation destroy only their own previews, host can move while P4 builds");

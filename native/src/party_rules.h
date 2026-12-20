@@ -55,6 +55,22 @@ inline void Interrupt(){
         game.falls[s].helper=game.falls[s].progress=game.target[s]=0;
     }
 }
+// A local relocation invalidates only this helper/target pair. Other
+// players may be several seconds from expiry on the opposite island.
+inline void InterruptSeat(int seat){
+    if(!Valid(seat)) return;
+    game.armed&=~Bit(seat);
+    for(int s=1;s<=capacity;++s){
+        auto& f=game.falls[s];
+        if(s!=seat && f.helper!=seat) continue;
+        if(f.helper){
+            game.armed&=~Bit(f.helper);
+            game.target[f.helper]=0;
+        }
+        f.progress=f.helper=0;
+    }
+    game.target[seat]=0;
+}
 inline void Knock(int seat,int seconds=12){
     if(!Joined(seat) || Down(seat)) return;
     game.falls[seat]={seconds==9 || seconds==18?seconds*60000:window};

@@ -11,6 +11,9 @@ struct Frame {
     unsigned active=0, solo=0;
     Position actor[4]{};
     double width=320,height=180;
+    double seconds=1./60.;
+    double (*pressure)(unsigned mask,Rect tile,void* context)=nullptr;
+    void* context=nullptr;
 };
 struct Bounds {
     double l=0,r=0,t=0,b=0;
@@ -34,15 +37,24 @@ constexpr Pattern patterns[]={
 struct Plan {
     int shape=0;
     unsigned members[4]{};
+    // First pane in tenths. Shape numbers stay compatible with the
+    // renderer. Only a three-person group opposite a single gets 60%.
+    int first=5;
     int Count() const { return patterns[shape].count; }
-    Rect Tile(int i) const { return patterns[shape].tile[i]; }
+    Rect Tile(int i) const {
+        if(first==5 || Count()!=2) return patterns[shape].tile[i];
+        const double cut=first/10.;
+        if(shape==1) return i==0?Rect{0,0,cut,1}:Rect{cut,0,1-cut,1};
+        return i==0?Rect{0,0,1,cut}:Rect{0,cut,1,1-cut};
+    }
     bool operator==(const Plan& p) const {
-        return shape==p.shape && std::equal(members,members+4,p.members);
+        return shape==p.shape && first==p.first && std::equal(members,members+4,p.members);
     }
 };
 struct Cost {
-    double pressure=0, score=0;
+    double pressure=0, score=0, distance=0, merging=0, panel=0;
     int conflict=0;
+    bool Fits(double limit) const {return pressure<=1. && merging<=limit;}
 };
 struct Solver {
     Bounds group[16]{};
@@ -52,9 +64,41 @@ struct Solver {
     const Plan* anchors=nullptr;
     Cost cost{};
     bool found=false;
+    // The same partial group in one of 17 rectangles occurs repeatedly.
+    // Avoid re-running the caller's GUI and cursor geometry for every plan.
+    mutable double checks[17][16]{};
+    mutable unsigned checked[17]{};
     Solver(const Frame& f,int available):frame(f),capacity(available) {
         for(unsigned m=1;m<16;++m)
             for(int i=0;i<4;++i) if(m&(1u<<i)) group[m].Add(frame.actor[i]);
+    }
+    double Panel(unsigned m,Rect a) const {
+        if(!frame.pressure) return 0.;
+        int index=0;
+        if(a.h<1 && a.w<1) index=1+int(a.x>0)+2*int(a.y>0);
+        else if(a.h<1 || a.w<1) {
+            const double length=a.w<1?a.w:a.h;
+            index=(a.w<1?5:11)+3*int(a.x+a.y>0)+(length<.5?0:length>.5?2:1);
+        }
+        auto& value=checks[index][m];
+        if(!(checked[index]&(1u<<m))) {
+            checked[index]|=1u<<m;
+            const double n=frame.pressure(m,a,frame.context);
+            value=std::isfinite(n)?(std::max)(0.,n):1.e9;
+        }
+        return value;
+    }
+    int Cut(const Plan& p) const {
+        if(p.Count()!=2 || group[frame.active].count!=4) return 5;
+        // Don't make a short row or narrow column unusable. The choice
+        // depends on the base view, never on a lens's current zoom.
+        if(p.shape==1 ? frame.width<300 : frame.height<240) return 5;
+        const int n=group[p.members[0]].count;
+        return n==3?6:n==1?4:5;
+    }
+    Position Span(Rect a) const {
+        return {(std::min)(146.,frame.width*.6)*(.4+.6*a.w),
+                (std::min)(108.,frame.height*.51)*(.4+.6*a.h)};
     }
     Cost Rate(const Plan& p) const {
         Cost c;
@@ -64,26 +108,39 @@ struct Solver {
             const auto m=p.members[i];
             const auto& g=group[m];
             const Rect a=p.Tile(i);
-            // Bound every member, not only the nearest link in a chain.
-            const double dx=(g.r-g.l)/((std::min)(146.,frame.width*.6)*(.4+.6*a.w));
-            const double dy=(g.b-g.t)/((std::min)(108.,frame.height*.51)*(.4+.6*a.h));
-            c.pressure=(std::max)({c.pressure,dx,dy});
+            const auto span=Span(a);
+            const double dx=(g.r-g.l)/span.x,dy=(g.b-g.t)/span.y;
+            c.distance=(std::max)({c.distance,dx,dy});
+            c.panel=(std::max)(c.panel,Panel(m,a));
             if(g.count>1 && (frame.solo&m)) ++c.conflict;
             // Minimize within-group spread. Match the sign of the world
             // separation to the screen, giving pairs the wide arm of a T.
             const double x=2*(g.X()-all.X())/extent, y=2*(g.Y()-all.Y())/extent;
             c.score+=.25*(dx*dx+dy*dy)-(4*a.x+2*a.w-2)*x-(4*a.y+2*a.h-2)*y;
-            if(g.count>1) c.score-=3.*(g.count-1)*a.w*a.h;
-            // Keep intact parties on their edge through a subdivision or
-            // partial reunion elsewhere. New parties follow world direction.
-            if(anchors) for(int j=0;j<anchors->Count();++j) if(m==anchors->members[j]){
+            if(g.count>1) c.score-=6.*(g.count-1)*a.w*a.h;
+            // Charge for moving *people*, not only identical groups.
+            // A child cut from its old pane retains full overlap. A party
+            // losing a member should keep everyone else on their edges.
+            bool intact=false;
+            if(anchors) for(int j=0;j<anchors->Count();++j) {
+                const auto before=anchors->members[j];
+                const int common=group[m&before].count;
+                if(!common) continue;
+                intact|=m==before;
                 const Rect old=anchors->Tile(j);
                 const double overlapX=(std::min)(a.x+a.w,old.x+old.w)-(std::max)(a.x,old.x);
                 const double overlapY=(std::min)(a.y+a.h,old.y+old.h)-(std::max)(a.y,old.y);
-                if(overlapX<=0 || overlapY<=0) c.score+=32.;
-                else if(a.x==old.x && a.y==old.y && a.w==old.w && a.h==old.h) c.score-=.25;
+                const double overlap=(std::max)(0.,overlapX)*(std::max)(0.,overlapY);
+                const double loss=1.-overlap/(std::min)(a.w*a.h,old.w*old.h);
+                c.score+=loss*(2.2*common+(m==before?6.:0.));
+                if(m==before && a.x==old.x && a.y==old.y && a.w==old.w && a.h==old.h)
+                    c.score-=.25;
             }
+            // An unchanged group near the outer edge must not prevent a
+            // separate, tightly clustered pair from reuniting.
+            if(!intact) c.merging=(std::max)({c.merging,dx,dy});
         }
+        c.pressure=(std::max)(c.distance,c.panel);
         return c;
     }
     void Consider(const Plan& p,double limit) {
@@ -91,9 +148,13 @@ struct Solver {
         if(found) {
             if(next.conflict!=cost.conflict) {
                 if(next.conflict>cost.conflict) return;
-            } else if((next.pressure<=limit)!=(cost.pressure<=limit)) {
-                if(next.pressure>limit) return;
-            } else if(next.pressure>limit && std::abs(next.pressure-cost.pressure)>.001) {
+            } else if((next.panel<=1.)!=(cost.panel<=1.)) {
+                if(next.panel>1.) return;
+            } else if(next.panel>1. && std::abs(next.panel-cost.panel)>1.e-6) {
+                if(next.panel>cost.panel) return;
+            } else if(next.Fits(limit)!=cost.Fits(limit)) {
+                if(!next.Fits(limit)) return;
+            } else if(!next.Fits(limit) && std::abs(next.pressure-cost.pressure)>.001) {
                 if(next.pressure>cost.pressure) return;
             } else if(best.Count()!=p.Count()) {
                 if(p.Count()>best.Count()) return;
@@ -101,10 +162,17 @@ struct Solver {
         }
         best=p;cost=next;found=true;
     }
-    // At most 223 ordered placements. Fixed depth, no per-frame heap use.
+    // Fixed depth, no per-frame heap use. Evaluate equal halves as a
+    // fallback if the wider triple would clip the other seat's panel.
     void Assign(Plan& p,int i,unsigned remaining,double limit) {
         if(i+1==p.Count()) {
             p.members[i]=remaining;
+            p.first=Cut(p);
+            if(p.first!=5 && (Panel(p.members[0],p.Tile(0))>1. || Panel(p.members[1],p.Tile(1))>1.)) {
+                Plan halves=p;
+                halves.first=5;
+                Consider(halves,limit);
+            }
             Consider(p,limit);
             return;
         }
@@ -114,46 +182,117 @@ struct Solver {
             Assign(p,i+1,remaining^m,limit);
         }
     }
-    void Solve(double limit) {
+    void Solve(double limit,int maxPanes=4) {
         found=false;
         for(int i=0;i<8;++i) {
             Plan p{i,{}};
-            if(p.Count()>capacity || p.Count()>group[frame.active].count) break;
+            if(p.Count()>capacity || p.Count()>maxPanes || p.Count()>group[frame.active].count ||
+               (found && !cost.conflict && cost.Fits(limit) && best.Count()<p.Count())) break;
             Assign(p,0,frame.active,limit);
-            if(found && !cost.conflict && cost.pressure<=limit && best.Count()<p.Count()) break;
         }
     }
 };
 struct Tracker {
     Plan current{},pending{};
-    int age=0;
+    double age=0,together=0;
     unsigned active=0,solo=0;
+    Position last[4]{},speed[4]{};
+    bool sampled=false;
+    int preferredCut=5;
+    void Resume(const Plan& plan,unsigned mask) {
+        *this={};
+        current=plan;active=mask;preferredCut=plan.first;
+    }
+    void Motion(const Frame& f,double dt) {
+        const double response=1.-std::exp(-dt/.06);
+        for(int i=0;i<4;++i) {
+            const Position p=f.actor[i];
+            auto& v=speed[i];
+            const double dx=p.x-last[i].x,dy=p.y-last[i].y;
+            // A teleport or a new connection has no reliable velocity.
+            if(!sampled || !(active&f.active&(1u<<i)) || dx*dx+dy*dy>900.*900.*dt*dt)
+                v={};
+            else {
+                v.x+=response*(dx/dt-v.x);
+                v.y+=response*(dy/dt-v.y);
+            }
+            last[i]=p;
+        }
+        sampled=true;
+    }
+    bool Reunion(const Solver& s,const Plan& before,const Plan& after,bool& movingTogether) const {
+        movingTogether=true;
+        for(int i=0;i<after.Count();++i) {
+            const auto mask=after.members[i];
+            if(s.group[mask].count<2 ||
+               std::find(before.members,before.members+before.Count(),mask)!=before.members+before.Count())
+                continue;
+            Bounds forecast,velocities;
+            for(int j=0;j<4;++j) if(mask&(1u<<j)) {
+                const auto v=speed[j],p=s.frame.actor[j];
+                velocities.Add(v);
+                forecast.Add({p.x+.35*v.x,p.y+.35*v.y});
+            }
+            const auto span=s.Span(after.Tile(i));
+            if(forecast.r-forecast.l>span.x*.95 || forecast.b-forecast.t>span.y*.95) return false;
+            if(velocities.r-velocities.l>span.x*.30 || velocities.b-velocities.t>span.y*.30)
+                movingTogether=false;
+        }
+        return true;
+    }
     Plan Update(Solver& s) {
         const auto& f=s.frame;
+        const double dt=f.seconds>0 && std::isfinite(f.seconds)?(std::min)(f.seconds,.10):1./60.;
+        const bool resumed=active && !sampled;
+        Motion(f,dt);
         const bool changed=active!=f.active || current.Count()>s.capacity;
-        if(!changed && current.Count()>1) s.anchors=&current;
-        s.Solve(1.);
+        if(active && current.Count()>1) s.anchors=&current;
         active=f.active;solo=f.solo;
-        const auto prior=changed?Cost{}:s.Rate(current);
-        // A held crossing is not a request to trade screen positions.
-        // Screen sides unlock only when those groups fit a merged view.
-        if(!changed && !prior.conflict && prior.pressure<=1. && s.best.Count()==current.Count()){
-            age=0;
-            return current;
+        auto keep=[&]{age=together=0.;return current;};
+        auto commit=[&]{current=s.best;preferredCut=s.Cut(current);return keep();};
+        if(changed) {s.Solve(1.);return commit();}
+        // Re-evaluate the divider only when a base dimension crosses
+        // its size threshold. A moving cursor that needed equal halves
+        // should not oscillate the seam every time it touches an edge.
+        const int cut=s.Cut(current);
+        if(cut!=preferredCut) {
+            preferredCut=cut;
+            auto resized=current;
+            resized.first=cut;
+            if(cut==5 || s.Rate(resized).panel<=1.) current=resized;
         }
-        if(changed || prior.conflict>s.cost.conflict ||
-           (prior.pressure>1. && (s.cost.pressure<=1. || prior.pressure>s.cost.pressure+.12))) {
-            age=0; return current=s.best;
-        }
-        // Merges must settle first, and a pair near the edge
-        // should be well inside before merging. Never reassign seats.
-        if(s.best.Count()<current.Count() && s.cost.pressure>.76) s.Solve(.76);
-        if(current==s.best || s.best.Count()>current.Count() ||
-           (s.best.Count()==current.Count() && s.cost.score+.32>=prior.score)) {
-            age=0;return current;
-        }
-        if(!(s.best==pending)) { pending=s.best;age=0; }
-        if(++age>=(s.best.Count()<current.Count()?18:12)) { age=0;current=pending; }
+        const auto prior=s.Rate(current);
+        if(resumed && prior.pressure>1.) {s.Solve(1.);return commit();}
+        const bool safe=!prior.conflict && prior.pressure<=1.;
+        if(safe && current.Count()==1) {s.best=current;s.cost=prior;s.found=true;return keep();}
+        // A safe layout can only merge. Skip the more expensive
+        // permutations of the same or a larger number of panes.
+        if(safe) s.Solve(.76,current.Count()-1);
+        else s.Solve(1.);
+        if(s.best==current) return keep();
+        // When every available layout exceeds a target (e.g. a distant
+        // cursor), tiny changes of angle must not rotate the entire screen.
+        if(prior.panel>1. && s.cost.panel>1. && prior.conflict==s.cost.conflict &&
+           s.cost.panel+.05>=prior.panel && s.cost.distance+.10>=prior.distance)
+            return keep();
+        if(prior.conflict>s.cost.conflict || (prior.panel>1. && (s.cost.panel<=1. || s.cost.panel+.05<prior.panel)))
+            return commit();
+        const bool merge=s.best.Count()<current.Count();
+        const bool handoff=s.best.Count()==current.Count();
+        if(!safe && prior.distance>1.12 && s.cost.distance<prior.distance-.001) return commit();
+        if(!merge) {
+            // Moving across an established divide is not permission to
+            // exchange sides. Allow small overloads during a brief detour.
+            if(safe || (handoff && prior.distance<=1.08 && s.cost.distance+.06>=prior.distance))
+                return keep();
+        } else if(!s.cost.Fits(.76) || s.cost.conflict) return keep();
+        bool travelling=false;
+        if(merge && !Reunion(s,current,s.best,travelling)) return keep();
+        if(!(pending==s.best)) {pending=s.best;age=together=0.;}
+        age+=dt;
+        together=travelling?together+dt:0.;
+        if(merge ? age+1.e-9>=.65 || together+1.e-9>=.35 :
+                   age+1.e-9>=(handoff?.18:.10)) return commit();
         return current;
     }
 };

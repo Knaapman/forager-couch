@@ -411,6 +411,17 @@ void MenuPlayers(yyc::CInstance* first,double s,bool borrowed,bool native) {
     if(first && native && c.hud && p.hp>0 && !couch::P1Down() && couch_items::FullScreenMenu(first))
         couch_items::DrawSide(first,s,borrowed?1:2);
 }
+// P1 can always see the toolbar. Keep P2's own tool beside that
+// controller's stamina meter, even while the other player browses.
+void PartnerTool(yyc::CInstance* world,const Partner& partner,double w,double h,bool lower,int accent) {
+    if(partner.hp<=0 || partner.tool<=0 || w<640 || h<360) return;
+    const double unit=(std::min)({1.,w/960.,h/540.});
+    const double top=lower?std::floor(h/2):0.;
+    const double center=w-107*unit;
+    gui::Fill({center-18*unit,top+44*unit,center+18*unit,top+80*unit},navy,.94);
+    gui::Fill({center-18*unit,top+78*unit,center+18*unit,top+81*unit},accent);
+    couch_items::DrawIcon(world,partner.tool,center,top+61*unit,30*unit);
+}
 #ifdef COUCH_FOUR
 int Tint(int seat) {
     const auto& c=Config();
@@ -473,10 +484,25 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
     const bool down=party::Fallen()!=0,vote=party::Voting();
     const bool warn=showHints && !down && !vote && warnings>0;
     const int travel=showHints && !warn && !down && !vote?couch_items::TravelProgress():0;
-    const double row=70*meter+20*u;
-    const double reserved=row+(warn || down || vote || travel || !couch_input::Primary().connected?23*u:-14*u);
+    const bool duo=!party::Extended();
+    const double row=vitals::WarningRow(w,h);
+    const double badge=(std::min)({1.,w/960.,h/540.});
+    const double corner=duo?(std::max)(166*badge,(std::min)(114.,w*.19)+46*badge):6*u;
+    unsigned panels=0,painted=0;
+    for(int s=1;s<=4;++s) if(party::Joined(s)) party::As(s,[&]{
+        const int lane=party::Lane(s);
+        if(!couch_place::Active(lane) && (couch_items::BagOpen(lane) || (s==2 && ui.open)))
+            panels|=party::Bit(s);
+    });
     const auto& firstPane=party::roster[1].pane;
-    if(config.hud) {
+    if(duo) {
+        const auto& p=Data(2);
+        // Keep the native P1 hearts and P2's mirrored meter clear of
+        // either dock, even if P2 is the upper or left-hand camera.
+        vitals::Draw(w,h,false,p.hp,p.hpMax,p.energy,p.energyMax,
+                     config.hud,Tint(1),Tint(2),couch::P1Down());
+        if(config.hud && !(panels&2u)) PartnerTool(world,p,w,h,false,Tint(2));
+    } else if(config.hud) {
         if(party::Down(1)) gui::SpritePart(1269,1,0,0,36,36,6*meter,6*meter,meter,meter);
         vitals::Badge(139*meter,54*meter,"p1",meter,Tint(1));
     }
@@ -485,19 +511,30 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
         if(!party::Joined(seat)) continue;
         party::Scope scope(seat);
         const int lane=party::Lane(seat);
-        const auto area=vitals::SeatArea(seat,w,h);
-        auto panel=vitals::PanelFor(seat,area,w,h,reserved);
         const auto& pane=party::roster[seat].pane;
+        const auto* plan=vitals::CurrentPanels(seat,w,h);
+        vitals::PanelPlan fallback;
+        // A resize or a missing camera can leave the HUD without an
+        // assignment. Rebuild geometry only for the actual shared pane.
+        if(!plan || (panels&plan->members)!=plan->panels) {
+            unsigned members=0;
+            for(int i=1;i<=4;++i) if(party::Joined(i) && pane.view==party::roster[i].pane.view)
+                members|=party::Bit(i);
+            fallback=vitals::PlanPanels({pane.x,pane.y,pane.w,pane.h},w,h,members,panels);
+            plan=&fallback;
+        }
+        const auto area=vitals::FeedbackArea(*plan,seat);
+        const auto& panel=plan->panel[seat];
         const double width=area.x2-area.x1,height=area.y2-area.y1;
         const bool placing=couch_place::Active(lane),settings=seat==2 && ui.open;
         const bool open=!placing && (settings || couch_items::BagOpen(lane));
         const int color=Tint(seat);
         const auto name="p"+std::to_string(seat);
-        if(seat>1 && config.hud) GuestMeter(world,seat,column--,w,meter);
+        if(!duo && seat>1 && config.hud) GuestMeter(world,seat,column--,w,meter);
         if(!open) ui.danger[seat-1]=0;
         const bool hit=open && now<ui.danger[seat-1];
-        const double top=area.y1+(area.y1<1?reserved:6*u);
-        const double edge=area.y2-(area.y2>h-1?64*u:6*u);
+        const double top=area.y1;
+        const double edge=area.y2;
         const double center=(area.x1+area.x2)*.5;
         auto message=[&](const std::string& text,int tint,double y) {
             const double s=(std::min)({u*.83,(width-8*u)/(Translate(text).size()*16+28),height/70.});
@@ -510,26 +547,23 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
             else {
                 const gui::PanelTransform map(panel.x,panel.y,panel.scale,panel.columns,seat);
                 couch_items::DrawBag(world,false,lane);
+                painted|=party::Bit(seat);
             }
-            if(hit && !settings) {
-                const double room=width-(b.x2-b.x1)-14*u;
-                const double x=seat%2?area.x2-room*.5-5*u:area.x1+room*.5+5*u;
-                if(room>=84*u) Label(x,edge-15*u,name+" hit",colors[2],(std::min)(.84*u,room/128),gui::kAlignCenter);
-                else message(name+" hit   b to return",colors[2],edge-15*u);
-            }
+            if(hit && !settings) message(name+" hit",colors[2],edge-15*u);
         }
         // The global meters stay still. Pane badges identify who is in
         // a particular camera without flashing on every shared-screen move.
-        if(showHints && config.hud && !open && !placing && (firstPane.w<1 || firstPane.h<1 ||
-           pane.w<1 || pane.h<1) && top+35*u<edge)
+        if(showHints && config.hud && !open && !placing && !(duo && warn) &&
+           (firstPane.w<1 || firstPane.h<1 || pane.w<1 || pane.h<1) &&
+           top+35*u<edge && width>=52*u)
             vitals::Badge(area.x1+26*u,top+14*u,name.c_str(),u,color);
         if(!showHints || down || vote || party::Down(seat) || placing) continue;
         // Travel has a single party-wide lane above every panel. P1 can
         // still hold at a shrine while a companion browses their backpack.
-        if(travel && seat>1) {
+        if(travel && seat>1 && (!duo || !open || !(panels&1))) {
             const auto confirm=couch_items::Confirmation();
             if(!confirm.empty()) {
-                const double size=(std::min)(u,w*.9/(16*Translate(confirm).size()+28));
+                const double size=(std::min)(u,(w-2*corner)/(16*Translate(confirm).size()+28));
                 Label(w*.5,row,confirm,colors[4],size,gui::kAlignCenter);
                 const double radius=92*size;
                 gui::Fill({w*.5-radius,row+16*size,w*.5-radius+2*radius*travel/60.,row+20*size},colors[4]);
@@ -537,7 +571,7 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
             continue;
         }
         // Acknowledge only a confirmation for which a visible lane exists.
-        if(!open && seat>1 && !warnings) {
+        if(!open && seat>1 && !warnings && width>8*u && height>=40*u) {
             const auto confirm=couch_items::Confirmation();
             if(!confirm.empty()) {
                 message(gui::SeatText(confirm,seat),colors[4],edge-18*u);
@@ -546,13 +580,7 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
         }
         const auto& note=ui.toast[seat-1];
         if(!hit && note.end>now && !note.text.empty() && (!open || note.text.front()!='+')) {
-            if(!open) message(note.text,note.important?colors[4]:color,edge-19*u);
-            else {
-                const double room=width-(panel.box.x2-panel.box.x1)-14*u;
-                const double x=seat%2?area.x2-room*.5-5*u:area.x1+room*.5+5*u;
-                const double scale=(std::min)(u*.79,room/(Translate(note.text).size()*16+28));
-                if(scale>.38*u) Label(x,edge-18*u,note.text,colors[4],scale,gui::kAlignCenter);
-            }
+            message(note.text,note.important?colors[4]:color,edge-19*u);
             continue;
         }
         if(!config.hud || open) continue;
@@ -572,9 +600,27 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
         int position=0;
         const double slot=w/warnings;
         for(int seat=1;seat<=4;++seat) if(party::Joined(seat) && decisions[seat-1].held) {
-            party::Scope scope(seat);
-            if(couch_items::BagOpen(party::Lane(seat)) && !(seat==2 && ui.open))
-                Warn(seat,{slot*(position+.5),row,slot-12*u},Tint(seat),u);
+            if(painted&party::Bit(seat)) {
+                vitals::Lane lane{slot*(position+.5),row,slot-12*u};
+                if(duo) {
+                    // In a duo the partner sees the spend warning. Keep
+                    // that lane on their side through camera crossings.
+                    const int observer=3-seat;
+                    const auto& p=party::roster[observer].pane;
+                    if(p.y>.25) {
+                        const auto* plan=vitals::CurrentPanels(observer,w,h);
+                        if(!plan) continue;
+                        const auto& a=plan->free;
+                        lane={(a.x1+a.x2)*.5,a.y1+17*u,a.x2-a.x1-10*u};
+                    } else {
+                        const bool half=p.w<.99 || p.h>.99;
+                        const double x=half?(p.w<.99?p.x:(observer-1)*.5):0.;
+                        const double l=(std::max)(w*x+5*u,corner),r=(std::min)(w*(x+(half?.5:1.))-5*u,w-corner);
+                        lane={(l+r)*.5,row,r-l};
+                    }
+                }
+                Warn(seat,lane,Tint(seat),u);
+            }
             ++position;
         }
         return;
@@ -601,8 +647,7 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
         const int caller=party::Caller();
         party::Scope scope(caller);
         auto& d=decisions[caller-1];
-        if(d.action=="summoning boss" && d.held==d.limit-1 &&
-           couch_items::BagOpen(party::Lane(caller)) && !(caller==2 && ui.open))
+        if(d.action=="summoning boss" && d.held==d.limit-1 && (painted&party::Bit(caller)))
             d.shownAt=GetTickCount64();
     }
 }
@@ -747,7 +792,11 @@ void Draw(yyc::CInstance* world,int view) {
     const double s=(std::min)({w/1120.,h/650.,1.45});
     const auto now=GetTickCount64();
 #ifdef COUCH_FOUR
-    const bool partyHud=couch::Active() && party::Extended();
+    const bool privateDuo=!party::Extended() && party::Joined(2) &&
+        vitals::CurrentPanels(1,w,h) && vitals::CurrentPanels(2,w,h) &&
+        (ui.open || couch_items::BagOpen(1) || couch_items::BagOpen(2)) &&
+        !couch::P1Down() && Data().hp>0;
+    const bool partyHud=couch::Active() && (party::Extended() || privateDuo);
     if(ui.open && partyHud) {
         PartyDraw(world,w,h,now);
         return;
@@ -835,7 +884,12 @@ void Draw(yyc::CInstance* world,int view) {
     const bool panel[]={left && !placing[0],right && !placing[1]};
     const bool reversed=view>1 && DuoLane(0)==1;
     const bool lowerGuest=view==3 && !reversed;
-    vitals::Draw(w,h,lowerGuest && !panel[1],partner.hp,partner.hpMax,partner.energy,
+#ifdef COUCH_FOUR
+    const bool lowerMeter=lowerGuest && !vitals::CurrentPanels(2,w,h);
+#else
+    const bool lowerMeter=lowerGuest;
+#endif
+    vitals::Draw(w,h,lowerMeter && !panel[1],partner.hp,partner.hpMax,partner.energy,
                  partner.energyMax,c.hud,Color(c.color1),Color(c.color2),couch::P1Down());
     if(reversed && c.hud && gui::ContextHintsAllowed() && !couch::P1Down() && partner.hp>0) {
         // The native hearts stay at the top left. Mark each scene at its
@@ -848,16 +902,7 @@ void Draw(yyc::CInstance* world,int view) {
             vitals::Badge(29*s,h*.5+20*s,"p1",s,Color(c.color1));
         }
     }
-    // P1 can always see the toolbar. Mirror P2's own held item next to
-    // their stamina meter using the installed item's sprite.
-    if(c.hud && partner.hp>0 && partner.tool>0 && !panel[1] && w>=640 && h>=360) {
-        const double unit=(std::min)({1.,w/960.,h/540.});
-        const double top=lowerGuest?std::floor(h/2):0.;
-        const double center=w-107*unit;
-        gui::Fill({center-18*unit,top+44*unit,center+18*unit,top+80*unit},navy,.94);
-        gui::Fill({center-18*unit,top+78*unit,center+18*unit,top+81*unit},Color(c.color2));
-        couch_items::DrawIcon(world,partner.tool,center,top+61*unit,30*unit);
-    }
+    if(c.hud && !panel[1]) PartnerTool(world,partner,w,h,lowerMeter,Color(c.color2));
     const int travel=couch_items::TravelProgress();
     if(c.hud && !travel && !couch::P1Down() && partner.hp>0 && !(view==3 && panel[0]) &&
        yyc::GetBuiltinReal(world,yyc::va::YYVar_room)==yyc::kRoomGame) {

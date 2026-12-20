@@ -1,8 +1,8 @@
-# Forager Couch · Four-player alpha
+# Forager Couch · 2.0.0-alpha.3-dev
 
 **Windows · Steam Forager 4.1.9 · Build 6160665 · Two to four XInput controllers**
 
-This is a test build. Start on a fresh Classic island. The four-player controls have been exercised with simulated inputs and game objects. A four-controller playthrough in Forager is still pending.
+**Alpha 3 is experimental.** Start on a fresh Classic island. The camera and controls have been checked in simulation. A four-controller playthrough is still pending.
 
 ## Start a party
 
@@ -25,7 +25,7 @@ The party keeps the same numbers when someone leaves. Hold **View** and tap **St
 | D-pad Left | Team skills |
 | D-pad Right | Build in the overworld |
 | LT + A | Quick crafting at a supported station |
-| LT + B | Guest regroups with P1 |
+| LT + B | Regroup with P1 as a guest |
 | View on P2 | Co-op settings and controller checks |
 
 **One inventory, separate characters.** Every player sees the same quantities. There is no transfer step. One berry leaves the stack once and affects the eater. Health, energy and tool choice belong to each player. Skills, unlocks, the map and coins belong to the party.
@@ -54,19 +54,25 @@ Highlight a **Healing Potion** or regular food in the shared backpack and press 
 | Market | Flick right stick for All, Can buy or Short. X estimates the affordable quantity |
 | Vault | Flick right stick for All, In pack or Absent. X locates stored items in active vaults |
 
+**Placing a building** uses the left stick or D-pad. Stop moving the cursor and press **A** to place, or **B** to cancel. In a separate view, the camera follows a distant cursor. An edge arrow points back to your character.
+
 Personal panels leave the world running. Enemies and hunger stay active. For the native full menu, P1 or P2 can open their pack, release the buttons and hold **Y alone** for about half a second. Native screens can pause everyone. P1 handles shared dialogue initiated by P3 or P4. Market purchases and vault transfers use the native interface.
 
 ## Split and reunite
 
-Move together to share the screen. In automatic view, go north to split off at the top. Spread east and west within that group to split the upper half again. Once split, crossing paths leaves the views in place. Reunite before heading in new directions. When there are too few spare game cameras, the remaining views widen or return to the original camera. Dungeons and interiors keep the party within the native camera's reach.
+**Automatic view** keeps nearby players together. Head north to split off at the top. Brief detours near the edge usually keep the shared view. A split starts with a crop of your current view and eases into place over about **0.3 seconds**. If three players stay together and one heads off, the trio gets **60%** of the screen when space allows.
+
+Crossing paths or browsing your backpack keeps you on your side. Stay close for a moment to merge. With just two players, P2 can click **R3** in the overworld outside boss fights to cycle through dynamic, shared, vertical and horizontal views.
+
+If Forager runs out of spare cameras, a distant guest can be offscreen. Walk back toward P1 or use **LT + B** to regroup. Losing a camera alone won't teleport you. Dungeons and interiors still keep everyone within the original camera's reach.
 
 ## Bosses and rescue
 
 With P3 or P4 present, open a sigil's details and **hold A**. Gather around P1. The others **tap A** to approve. **B** cancels. A roster change or a lost confirmation cancels the request. The party must be together when the game spends the sigil. Dungeon key followers and automatic doors still use Forager's own logic.
 
-During a recognized boss encounter, personal menus close. New menu shortcuts and controller handoffs are blocked. Existing game dialogs and rewards can still be dismissed. Use **D-pad Down** to eat and release held menu buttons after combat before opening anything again.
+During a recognized boss fight, personal menus close. You can dismiss existing dialogs and rewards. Use **Down** to eat. In automatic overworld view, the camera shifts toward a nearby boss. An orange **!** can point toward one offscreen.
 
-To revive, get close, release A and **hold A for 1.5 seconds**. The default window is **12 seconds per fallen player**. If everyone falls or a timer expires, the mod hands defeat back to Forager. The combat presets can change the rescue window.
+**Rescue** starts with **12 seconds** per fallen player by default. A distant fallen guest can hold **LT + B for 1.5 seconds** to return to a standing P1. This uses rescue time. A teammate still needs to stand beside them, release **A**, then **hold A for 1.5 seconds**. Two helpers can revive different players at once. If everyone falls or a timer expires, Forager handles defeat. Combat presets can change the time limit.
 
 ## Balance and local measurements
 

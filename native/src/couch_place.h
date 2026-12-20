@@ -19,14 +19,17 @@ struct PreviewArea {
     bool Covers(double center,double half) const {
         return height>0 && center+half>cursor-34./height && center-half<cursor+14./height;
     }
+    bool Obstructs(double center,double half) const {
+        return Covers(center,half) ||
+               (height>0 && center+half>builder-20./height && center-half<builder+12./height);
+    }
     double HintY(double half,bool stacked) const {
         if(!(height>0)) return .79;
         for(double center:{.79,.34,.57,.67,.26,.48}) {
             // In a horizontal split the partner's warning and placement
             // notifications use the middle of the screen at 32% of this half.
             if(stacked && center-half<.39 && center+half>.25) continue;
-            if(Covers(center,half)) continue;
-            if(center+half>builder-20./height && center-half<builder+12./height) continue;
+            if(Obstructs(center,half)) continue;
             return center;
         }
         // Hide the optional hint when neither subject is clear.

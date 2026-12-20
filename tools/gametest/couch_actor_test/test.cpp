@@ -45,7 +45,7 @@ int ammo=6,checks=0,hits=0,dirty=0,folks=0,timer=0,depth=0,harvested=0,lastTool=
 double barrier=0,exitX=0,damage=0,hearts=3;
 int guard=0;
 int rewardId=0,rewardSeen=0,coverKind=0;
-bool camera=false;
+bool camera=false,lostViews=false;
 bool failCreate=false;
 bool menu=false,live=false,bag=false,hostBag=false,target=false,resource=false,water=false,bridge=false;
 float aimX=0,aimY=0,facing=0,toolSwing=0;
@@ -344,9 +344,9 @@ void StopViews(yyc::CInstance*){++sim::stopped;}
 void SetViews(yyc::CInstance* a,yyc::CInstance* b,bool){
     if(!a && !b) ++sim::invalidated;
     else CHECK(sim::hostAlive && (sim::live || party::Extended()) &&
-               (sim::room==yyc::kRoomGame || (IsPartyRoom(sim::room) && (sim::bag || sim::hostBag || sim::settings || sim::holdingAction))));
+               (sim::room==yyc::kRoomGame || (IsPartyRoom(sim::room) && (party::Extended() || sim::bag || sim::hostBag || sim::settings || sim::holdingAction))));
 }
-bool ViewLimits(float& x,float& y){CHECK(sim::room==yyc::kRoomGame);x=y=1300;return true;}
+bool ViewLimits(float& x,float& y){CHECK(sim::room==yyc::kRoomGame);x=y=1300;return !sim::lostViews;}
 }
 namespace puppet {
 Swing ReadSwing(yyc::CInstance*){
@@ -1471,6 +1471,32 @@ int main(){
     g.iced=60;step(1,0,0,0,false);slot=2;step(1,start);
     CHECK(Active() && !g.iced && !g.exhaust && !g.cooldown && !g.dodge.cooldown);
     puts("PASS reconnect retains hunger, freeze and cooldowns, hides frozen prompts and clears state on a new world");
+    fresh();step(160,0,1);
+    const auto distant=two.x;
+    CHECK(distant>one.x+128);
+    camera=lostViews=true;
+    step(90);CHECK(two.x==distant && p.x==two.x);
+    live=false;step();CHECK(live && two.x==distant);
+    step(8,0,1);CHECK(two.x==distant);
+    step(5,0,0,1);CHECK(two.y>one.y && two.x==distant);
+    barrier=distant-10;step(15,0,-1);
+    CHECK(two.x<distant && two.x>=barrier+2.99);
+    barrier=0;step(10,0,-1);CHECK(two.x<distant-10);
+    const auto beforeRestore=two.x;
+    lostViews=false;step();CHECK(two.x==beforeRestore);
+    step(10,0,1);CHECK(two.x>beforeRestore);
+    lostViews=true;step(1,recall);
+    CHECK(two.x==one.x+16 && two.y==one.y && p.x==two.x);
+    puts("PASS camera loss and puppet rebuild preserve position, return or slide along edge, respect walls and allow explicit regroup");
+    g.x=float(one.x)+62;g.y=float(one.y);step(1,0,1);
+    CHECK(two.x>one.x+62 && two.x<one.x+62.9);
+    step(30,0,1);CHECK(two.x<=one.x+66 && two.x>one.x+65);
+    const auto atEdge=two.x;
+    step(9,couch_input::kLT|XINPUT_GAMEPAD_X,1);
+    CHECK(two.x==atEdge);
+    step(4,0,-1);CHECK(two.x<atEdge-2);
+    camera=lostViews=false;
+    puts("PASS native camera fallback eases outward walking, blocks escaping rolls and lets the guest turn back");
 }
 
 #endif

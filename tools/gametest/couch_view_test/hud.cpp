@@ -21,7 +21,8 @@ std::map<std::string,std::pair<double,double>> positions;
 std::string value;
 yyc::CInstance world;
 bool open[5]{};
-int draws[5]{};
+int draws[5]{},tools=0;
+double meterTop=0;
 int hearts=0,partial=0,dirty=0,travel=0,service=0,receipts=0;
 bool Has(const std::string& str) {
     for(const auto& text:labels) if(text.find(str)!=std::string::npos) return true;
@@ -30,8 +31,12 @@ bool Has(const std::string& str) {
 void Check(double x,double y){
     CHECK(x>=-.001 && x<=w+.001 && y>=-.001 && y<=h+.001);
     if(auto* panel=coop::gui::PanelTransform::current) {
-        const auto bounds=coop::home::vitals::SeatArea(panel->seat,w,h);
-        CHECK(x>=bounds.x1 && x<=bounds.x2 && y>=bounds.y1 && y<=bounds.y2);
+        const auto& pane=coop::party::roster[panel->seat].pane;
+        CHECK(x>=w*pane.x && x<=w*(pane.x+pane.w) && y>=h*pane.y && y<=h*(pane.y+pane.h));
+        if(const auto* plan=coop::home::vitals::CurrentPanels(panel->seat,w,h)){
+            const auto& bounds=plan->panel[panel->seat].box;
+            CHECK(x>=bounds.x1-.01 && x<=bounds.x2+.01 && y>=bounds.y1-.01 && y<=bounds.y2+.01);
+        }
     }
 }
 }
@@ -67,6 +72,7 @@ bool CallBuiltin(const char* fn,CInstance*,int argc,RValue* a,RValue* r) {
         Check(a[6].real+a[4].real*a[8].real,a[7].real+a[5].real*a[9].real);
         if(a[0].real==105) CHECK(a[8].real==a[9].real);
         if(a[0].real==1269) {
+            if(hearts==0) meterTop=a[7].real;
             if(a[4].real<36) ++partial;
             else ++hearts;
         }
@@ -109,7 +115,7 @@ void DrawBag(yyc::CInstance*,bool bottom,int lane) {
     gui::Text(x+27,142,lane==1?"p1 pack":"p2 pack",1.,tint);
     ++fake::draws[seat];
 }
-void DrawIcon(yyc::CInstance*,int,double,double,double){}
+void DrawIcon(yyc::CInstance*,int,double,double,double){++fake::tools;}
 void CloseBag(int){}
 void CancelOffer(){}
 bool BorrowedMenu(){return false;}
@@ -144,7 +150,7 @@ int main(){
     using namespace coop;
     using namespace coop::home;
     auto draw=[](int view=1){
-        labels.clear();positions.clear();hearts=partial=0;
+        labels.clear();positions.clear();hearts=partial=tools=0;
         gui::Begin(&world);
         Draw(&world,view);
         CHECK(!gui::PanelTransform::current && party::Seat()==2);
@@ -230,4 +236,89 @@ int main(){
         Data(2).hp=3;
     }
     puts("PASS scoped notices, absent P2, personal progress and reversed duo feedback and rescue lanes");
+
+    using namespace home::vitals;
+    const auto overlaps=[](const gui::Rect& a,const gui::Rect& b) {
+        return a.x1<b.x2 && b.x1<a.x2 && a.y1<b.y2 && b.y1<a.y2;
+    };
+    for(auto bounds: {std::pair<int,int>{1280,720},{1365,767},{2560,1080},{1024,768},{3840,2160},{640,360}}){
+        w=bounds.first;h=bounds.second;
+        for(const auto& shape:spatial::patterns) for(int i=0;i<shape.count;++i){
+            const auto t=shape.tile[i];
+            for(unsigned members=1;members<16;++members) for(unsigned mask=0;mask<16;++mask){
+                const auto plan=PlanPanels(t,w,h,members,mask);
+                CHECK(plan.members==members && plan.panels==(mask&members));
+                CHECK(plan.left>=0 && plan.right>=0 && plan.left+plan.right<=.731);
+                CHECK(plan.free.x2>plan.free.x1 && plan.free.y2>plan.free.y1);
+                for(int s=1;s<=4;++s) if(plan.panels&party::Bit(s)){
+                    const auto& p=plan.panel[s];
+                    CHECK(p.scale>0 && p.columns>=p.scale && p.columns<=1.221*p.scale);
+                    CHECK(p.box.x1>=w*t.x && p.box.x2<=w*(t.x+t.w));
+                    CHECK(p.box.y1>=h*t.y && p.box.y2<=h*(t.y+t.h));
+                    CHECK(p.box.y1>=PanelTop(w,h) && !overlaps(p.box,plan.free));
+                    CHECK(std::abs(p.x+p.columns*(s==1?24:544)-p.box.x1)<.01);
+                    CHECK(std::abs(p.y+p.scale*123-p.box.y1)<.01);
+                    const auto one=PlanPanels(t,w,h,members,party::Bit(s));
+                    CHECK((p.box.x2<=plan.free.x1)==(one.panel[s].box.x2<=one.free.x1));
+                    for(int j=1;j<s;++j) if(plan.panels&party::Bit(j))
+                        CHECK(!overlaps(p.box,plan.panel[j].box));
+                }
+            }
+        }
+    }
+    puts("PASS compact panel bounds, stable docks and open actor space for every membership and menu mask");
+    w=1280;h=720;ui={};Data(2).hp=2.5f;Data(2).tool=126;
+    for(int view:{1,2,3}) for(bool swapped:{false,true}) for(unsigned mask:{1u,2u,3u}) {
+        ClearPanels();
+        BeginDecisionFrame();
+        for(int s=1;s<=2;++s) {
+            fake::open[s]=(mask&party::Bit(s))!=0;
+            const int i=view==1?0:swapped?2-s:s-1;
+            const auto pane=spatial::patterns[view-1].tile[i];
+            party::SetPane(s,i+1,pane.x,pane.y,pane.w,pane.h);
+            PublishPanels(PlanPanels(pane,w,h,view==1?3u:party::Bit(s),mask));
+        }
+        fake::open[1]=fake::open[2]=false;
+        draw(view);
+        const auto top=meterTop;
+        CHECK(fake::tools==1 && top<h*.25);
+        fake::open[1]=(mask&1)!=0;fake::open[2]=(mask&2)!=0;
+        draw(view);
+        const auto initial=positions;
+        CHECK(hearts==4 && partial==1 && meterTop==top);
+        CHECK(fake::tools==(fake::open[2]?0:1));
+        for(int s=1;s<=2;++s) if(fake::open[s]) CHECK(Decision(s,"learn skill",1,60));
+        draw(view);
+        for(int s=1;s<=2;++s) if(fake::open[s]) {
+            const auto id="p"+std::to_string(s);
+            CHECK(positions.at(id+" pack")==initial.at(id+" pack"));
+            const auto receipt=positions.at(id+"  learn skill");
+            const auto& observer=party::roster[3-s].pane;
+            CHECK(receipt.first>=w*observer.x && receipt.first<=w*(observer.x+observer.w));
+            CHECK(receipt.second>=h*observer.y && receipt.second<=h*(observer.y+observer.h));
+            CHECK(decisions[s-1].shownAt);
+            for(int j=1;j<=2;++j) if(fake::open[j])
+                CHECK(!CurrentPanels(j,w,h)->panel[j].box.Contains(receipt.first,receipt.second));
+        }
+        {gui::ContextHints hidden(false);draw(view);}
+        CHECK(!decisions[0].shownAt && !decisions[1].shownAt);
+        // A trial candidate is deliberately evaluated after publishing.
+        // Its pane cannot displace the dock the camera has already used.
+        PlanPanels(spatial::TR,w,h,3,3);
+        draw(view);
+        for(int s=1;s<=2;++s) if(fake::open[s]) {
+            const auto id="p"+std::to_string(s)+" pack";
+            CHECK(positions.at(id)==initial.at(id));
+        }
+        if(fake::open[2]) {
+            ui.open=true;draw(view);
+            CHECK(Has("couch co-op") && !Has("p2 pack") && !decisions[1].shownAt);
+            ui.open=false;
+        }
+    }
+    CHECK(!CurrentPanels(1,w+5,h));
+    party::Leave(2);
+    CHECK(!CurrentPanels(1,w,h));
+    ClearPanels();
+    puts("PASS adaptive duo private screens, mirrored hearts, partner warning receipts, settings and hidden holds");
 }

@@ -36,6 +36,8 @@ struct Cam {
 #ifdef COUCH_FOUR
 yyc::CInstance three{5,673,672},four{6,674,672};
 bool aim3=false;
+yyc::CInstance boss{55,840,570,27};
+bool bossHere=false;
 int ids[]={100,101,102,103,104};
 #endif
 Cam cameras[5];
@@ -81,7 +83,11 @@ double ToReal(const RValue& x){return x.real;}
 bool IsNumber(const RValue& x){return x.kind==kReal;}
 void Free(RValue*){}
 RValue* GlobalVar(int slot){return &sim::edges[slot];}
+bool IsDeactivated(const CInstance*){return false;}
 CInstance* FindInstance(int id){
+#ifdef COUCH_FOUR
+    if(id==sim::boss.id && sim::bossHere) return &sim::boss;
+#endif
     if(islands.receiver && id==islands.helper.id) return &islands.helper;
     for(auto& o:islands.signs) if(o.id==id) return &o;
     return id==1?&sim::one:id==2 && !sim::missing?&sim::two:nullptr;
@@ -208,6 +214,10 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     }
     if(name=="display_get_gui_width") return sim::width;
     if(name=="display_get_gui_height") return sim::height;
+#ifdef COUCH_FOUR
+    if(name=="instance_number" && (a[0]==24 || a[0]==27 || a[0]==45)) return a[0]==27 && sim::bossHere;
+    if(name=="instance_find" && a[0]==27 && sim::bossHere) return sim::boss.id;
+#endif
     if(name=="instance_number") return a[0]==229 ? double(islands.signs.size()) : a[0]==228 && islands.native;
     if(name=="instance_find") {
         CHECK(a[0]==229 && args.size()==2);
