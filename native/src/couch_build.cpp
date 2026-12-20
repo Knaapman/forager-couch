@@ -332,6 +332,6 @@ void Draw(CInstance* world,int owner,bool bottom) {
     const auto& goal=goals[owner-1];
     const bool tracked=!goal.entry.name.empty() && goal.entry.index==selected.index;
     text(18,398,tracked?"r3 untrack":"r3 track",.72,tracked?accent:soft);
-    text(414,398,"y menu pauses both",.7,soft,gui::kAlignRight);
+    text(414,398,"hold y pauses both",.7,soft,gui::kAlignRight);
 }
 } // namespace coop::couch_build

@@ -5,12 +5,13 @@
 namespace coop::actor {
 void Reset();
 void Equip(yyc::CInstance* p1, int direction);
-void Aim(yyc::CInstance* p2, float x, float y, float ax, float ay, bool aiming);
+void Aim(yyc::CInstance* p2, float x, float y, float ax, float ay, bool enabled, bool explicitAim=true);
 void DrawShot();
 void FriendlySwing(yyc::CInstance* p1, float dx, float dy);
 void EnemyContact(yyc::CInstance* attacker, yyc::CInstance* partner, int argc, yyc::RValue** args);
 bool AttackReady(yyc::CInstance* p1);
 int Period();
+float ToolSwing(float facing,float recoil);
 float AttackEnergy();
 void Strike(yyc::CInstance* p1, yyc::CInstance* p2, float x, float y, float ax, float ay);
 void Step();

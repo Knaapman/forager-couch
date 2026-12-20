@@ -20,7 +20,7 @@ You can also pass a directory. Only files matching `*coop_native_*.log` in that 
 ## Read the numbers
 
 - **Activity** uses `couch: stats` rows, when present. Each row describes a separate interval. Divide each total by the combined active steps and multiply by 3,600 for the rate per simulated minute at 60 steps per second. Short intervals have proportionally less weight. Solo, co-op, pace, preset and available counters are grouped separately.
-- **XP** shows base XP and the award passed to the game before its bonuses. Pace 0 means normal, 1 means 50% more effort and 2 means 80% more effort. Recognized mining rod kills pass full XP at every pace. The totals combine those awards with other sources. Compare `xpAward` per active minute between otherwise matched runs. For example, 110 in co-op versus 100 solo means 10% more team XP in the same simulated time. These example numbers are hypothetical.
+- **XP** shows base XP and the award passed to the game before its bonuses. Pace 0 means normal, 1 means 50% more effort and 2 means 80% more effort. Compare `xpAward` per active minute between otherwise matched runs. For example, 110 in co-op versus 100 solo means 10% more team XP in the same simulated time. These example numbers are hypothetical.
 - **Combat** covers confirmed direct melee hits on enemies. P2 uses `hits` and `damage`. P1 uses `p1Hits` and `p1Damage` where available. Arrows, rod casts and other sources are outside these counters. The totals cannot establish overall party damage or each player's percentage of a kill.
 - **Adjusted hits** are the subset of damaging melee hits where the mod reduced the input to the native attack. Divide `p1Scaled` by `p1Hits` and `p2Scaled` by `hits` when the denominator is positive. These counts cannot determine the precise HP saved by the modifier after native calculations.
 - **Boss melee** uses `p1BossHits`, `p2BossHits`, `p1BossDamage` and `p2BossDamage`. These are subsets of the melee totals across seven known boss types. Keep distinct encounters in separate logs for comparisons.
@@ -29,6 +29,21 @@ You can also pass a directory. Only files matching `*coop_native_*.log` in that 
 - **Legacy P2 boss HP loss** sums only HP decreases recorded inside individual P2 hits, clipped at zero remaining HP. These raw events can include ranged attacks. It ignores intervening HP changes and untyped targets. It cannot establish who landed the killing blow, how long the fight lasted or how much damage P1 dealt.
 
 Use `--samples` to see each stats row or `--json` for all parsed samples and summaries. Truncated or invalid stats rows are skipped with their line numbers. Diagnostic markers flag some prepared encounters. Their absence does not prove a normal run.
+
+## How much XP came from mining rods?
+
+On an automated island the XP pace setting can have a smaller effect than you expect. Recognized mining rod awards pass through at full value. Newer logs show this breakdown in solo and co-op, including normal pace.
+
+| Report field | Meaning |
+| --- | --- |
+| `rodAwards` | Number of positive XP callbacks matched to a lethal mining rod hit |
+| `rodXp` | Matched rod XP already included in both `xpBase` and `xpAward` |
+| `otherBase`, `otherAward` | All remaining XP before and after the pace setting, including any missed rod matches |
+| `rodSharePercent` in JSON | Matched rod XP divided by total awarded XP across the group, or `null` if no XP was awarded |
+
+For example, suppose a minute contains 90 base XP from matched rods and 90 from other activities. At +80% effort, the report could show 90 rod XP and 50 other XP for a total of 140. The rods supplied 64.29% of the award. Compare **otherAward per minute** to see how quickly the rest of play advances the team. Compare **xpAward per minute** to see the combined result.
+
+The matcher checks the same island, resource and destruction event on the hit step or the next eligible step. It keeps up to 64 recent marks. Late, overwritten or unrecognized matches can remain in other XP. A zero count means no matches were observed. It cannot prove a player mined everything by hand. Older windows without these counters remain separate and have no breakdown.
 
 ## Potion and growth observations
 

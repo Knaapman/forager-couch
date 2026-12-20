@@ -39,16 +39,18 @@ int room=yyc::kRoomGame,slot=3,gear[4]={114,121,126,118};
 int ammo=6,checks=0,hits=0,dirty=0,folks=0,timer=0,depth=0,harvested=0,lastTool=0,warningCount=0;
 double barrier=0,exitX=0,damage=0,hearts=3;
 int guard=0;
-int rewardId=0,rewardSeen=0;
+int rewardId=0,rewardSeen=0,coverKind=0;
 bool camera=false;
 bool failCreate=false;
-bool menu=false,live=false,bag=false,target=false,resource=false,water=false,bridge=false;
+bool menu=false,live=false,bag=false,hostBag=false,target=false,resource=false,water=false,bridge=false;
+float aimX=0,aimY=0,facing=0,toolSwing=0;
 int removeActor=0,stopped=0,invalidated=0;
 bool captured=false,inspecting=false,hostAlive=true;
 couch_input::Pad report;
-void step(int n=1,unsigned buttons=0,float x=0,float y=0,bool connected=true) {
+void step(int n=1,unsigned buttons=0,float x=0,float y=0,bool connected=true,float rx=0,float ry=0) {
     for(int i=0;i<n;++i) {
         report={};report.slot=1;report.connected=connected;report.x=x;report.y=y;
+        report.rx=rx;report.ry=ry;
         report.down=buttons;report.pressed=i==0?buttons:0;
         coop::couch::BeforeP1Step(&one);coop::couch::Tick(&one);
     }
@@ -143,6 +145,10 @@ RValue ArrayElement(RValue* array,int i) {
 }
 double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     auto a=args.begin();std::string n(fn);
+    if(n=="instance_exists") {
+        CHECK(args.size()==1 && (a[0]==287 || a[0]==324 || a[0]==265));
+        return a[0]==coverKind;
+    }
     if(n=="instance_find" && a[0]==289) {
         CHECK(args.size()==2 && a[1]==0);
         return rewardId?rewardId:kNoOne;
@@ -235,6 +241,7 @@ void PerformEvent(CInstance* p,CInstance* other,int k,int number) {
 namespace couch_input {
 void Reward(int instance){sim::rewardSeen=instance;}
 Pad Poll(bool,bool,bool){return sim::report;}
+void PanelButtons(Pad&,bool,bool){}
 int Exchange(bool allowed){sim::canExchange=allowed;return 0;}
 bool SharedMenu(){return false;}
 void SetSharedMenu(bool,bool){}
@@ -268,6 +275,7 @@ void SetEnemiesSeeAll(bool){}
 void Update(yyc::CInstance*,net::PeerId,const State& v){
     if(sim::failCreate) return;
     sim::live=true;sim::two.x=v.x;sim::two.y=v.y;sim::lastTool=v.tool;
+    sim::aimX=v.aimX;sim::aimY=v.aimY;sim::facing=v.swing.facing;sim::toolSwing=v.swing.toolSwing;
 }
 void Destroy(yyc::CInstance*,net::PeerId){sim::live=false;}
 yyc::CInstance* Instance(net::PeerId){return sim::live?&sim::two:nullptr;}
@@ -287,7 +295,9 @@ bool Testing(){return false;}
 void ResetPanel(){sim::inspecting=false;}
 }
 namespace gui {
-void Fill(const Rect&,int,double){}
+bool recording=false;
+std::vector<Rect> marks;
+void Fill(const Rect& r,int,double){if(recording)marks.push_back(r);}
 int filled=0,empty=0;std::string caption;double lastX=0,lastY=0;
 void Text(double x,double y,const std::string& value,double,int,int){caption=value;lastX=x;lastY=y;}
 void SpritePart(int sprite,int frame,double,double,double w,double h,double,double,double scale,double,int){
@@ -305,7 +315,7 @@ bool TryFairy(yyc::CInstance* first){
 }
 void Draw(yyc::CInstance*){}
 bool NativeUI(yyc::CInstance*){return sim::menu;}
-bool BagOpen(int n){return n==2 && sim::bag;}
+bool BagOpen(int n){return n==2?sim::bag:n==1 && sim::hostBag;}
 void CloseBag(int){sim::bag=false;}
 void ClosePersonal(){sim::bag=false;}
 void Reset(){sim::bag=sim::captured=false;}
@@ -345,6 +355,55 @@ int main(){
         rewardId=0;step();CHECK(!rewardSeen && Active() && !bag);
     }
     puts("PASS native item rewards close panels, suppress P2 and follow consecutive prizes");
+    {
+        const auto savedRock=rock;
+        resource=true;
+        rock.x=two.x-19;rock.y=two.y;
+        step(1,0,-1);
+        CHECK(actor::preview.target==rock.id && facing==-1 && aimX==two.x-23);
+        step();
+        CHECK(actor::preview.target==rock.id && actor::preview.cx==rock.x);
+        step(1,0,1,0,true,-1,0);
+        CHECK(facing==-1 && aimX==two.x-23 && actor::preview.target==rock.id);
+        auto drawMarker=[](){
+            gui::marks.clear();gui::recording=true;
+            actor::DrawShot();
+            gui::recording=false;
+            return gui::marks.size();
+        };
+        hostBag=true;step();
+        CHECK(drawMarker()==16 && actor::preview.target==rock.id);
+        for(const auto& rect:gui::marks) {
+            CHECK(!rect.Contains(rock.x,rock.y));
+            CHECK(rect.x1>=std::round(rock.x)-9 && rect.x2<=std::round(rock.x)+9);
+            CHECK(rect.y1>=std::round(rock.y)-9 && rect.y2<=std::round(rock.y)+9);
+        }
+        hostBag=false;
+        rock.hp=0;CHECK(drawMarker()==0);rock.hp=9;
+        bag=true;step();CHECK(drawMarker()==0);
+        bag=false;step();CHECK(drawMarker()==16);
+        menu=true;step();CHECK(drawMarker()==0);
+        menu=false;step();CHECK(drawMarker()==16);
+        for(int kind:{287,324,265}) {
+            coverKind=kind;step(1,rt);CHECK(drawMarker()==0 && hits==0);
+            coverKind=0;step();CHECK(drawMarker()==16);
+        }
+        home::Config().hud=0;step();CHECK(drawMarker()==0);
+        home::Config().hud=1;
+        step(1,0,0,0,true,0,-1);
+        CHECK(aimY==two.y-23 && aimX==two.x && actor::preview.target==0);
+        step(1,0,0,0,true,1,0);
+        CHECK(facing==1 && aimX==two.x+23 && actor::preview.target==0);
+        step();CHECK(drawMarker()==0 && hits==0);
+        rock=savedRock;resource=false;
+    }
+    puts("PASS pickaxe marker follows movement or aim, survives P1 inventory, hides on pause, P2 menus and a dead target");
+    step(1,rt,0,0,true,-1,0);CHECK(facing==-1 && toolSwing==140 && hits==0);
+    step(1,0,0,0,true,1,0);CHECK(facing==1 && toolSwing==-105);
+    step(7);CHECK(toolSwing==0);
+    step(19);step(1,rt);CHECK(facing==1 && toolSwing==-120 && hits==0);
+    step(27);CHECK(toolSwing==0);
+    puts("PASS native left and right pickaxe recoil, mid-swing reversal and return to idle");
     target=resource=true;
     rock.x=two.x+14;rock.hp=2;mob.x=two.x+29;
     step(1,rt);CHECK(rock.hp<=0 && mob.hp==20 && hits==1 && harvested==1 && depth==0);

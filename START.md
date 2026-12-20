@@ -13,15 +13,30 @@
 3. When you can walk, press **Start** on controller 2. Look for the coloured P2 character and the second set of hearts on the right. If P2 does not appear, close any menu and release both sticks before pressing Start again. If co-op was disabled, tap View on the second controller, switch co-op back on, close with B and press Start.
 4. Press **D-pad Up** on either pad. While the backpack is open, the other player can walk and harvest or open their own backpack. Press **B** to close yours. Auto view leaves space for each panel. When you are close together with both packs open, look between the two panels for both characters.
 
-**For a TV**, use Forager’s Fullscreen option on the flag tab. In a world, aim at a tree and hold **X** to harvest. P2 can also hold **RT**.
+**On one TV/monitor**, use Forager’s Fullscreen option on the flag tab. In a world, aim at a tree and hold **X** to harvest. P2 can also hold **RT**.
+
+## Four shortcuts for both players
+
+With your panel closed, tap one D-pad direction at a time. Your partner can keep playing.
+
+| D-pad | While playing | Inside your backpack grid |
+|---|---|---|
+| Up | Open your backpack | Previous item |
+| Down | Eat one quick meal if hurt or hungry | Next item |
+| Left | Open Team Skills | Give one from the selected stack |
+| Right | Open Build in the overworld | Take one from the selected stack |
+
+**Need help?** On controller 2, tap **View**, release it and tap **Y** for Controls. Tap **Y** again for settings. In either backpack, click the right stick for help.
+
+**Need the full menu?** First open your personal backpack, Build list, land map or crafting panel. Release the opening controls, then hold **Y alone for 0.45 seconds**. This can pause both players. If P2 opened the pack with Y, release it and start a fresh hold.
 
 ## Health, stamina and XP
 
 P1's hearts and green stamina bar are on the left. P2's are on the right, in the lower half when you choose Top and bottom. By default both players share permanent upgrades to maximum hearts and stamina. Your current hearts and energy are separate. P2’s maximum can change on the first join after upgrading.
 
-**One meal feeds one player.** Eating a berry removes one from the stack and gives energy only to the eater. Food that restores hearts heals only the eater. Open your pack with **D-pad Up**, click the **left stick** for Tools, then press **X** for a quick meal. To choose a food, press **D-pad Left** in Tools, browse Supplies with **Up / Down**, then tap **LT**. The preview shows what that food restores.
+**One meal feeds one player.** Eating a berry removes one from the stack and gives energy only to the eater. Food that restores hearts heals only the eater. With your panel closed, tap **D-pad Down alone** for one quick meal. Release it before eating again. The same shortcut is available as **X** in Tools. To choose a food, open your pack with **D-pad Up**, click the **left stick** for Tools, press **D-pad Left**, browse Supplies with **Up / Down**, then tap **LT**. The preview shows what that food restores.
 
-**Using Forager’s Items menu?** Open it with **D-pad Up → Y**. Check the P1 or P2 control indicator before using food. The player in control eats it. The original toolbar always acts for P1. For a meal while your partner keeps playing, use your own item card or Supplies.
+**Using Forager’s Items menu?** Press **D-pad Up**, release it and **hold Y** in your pack. Check the P1 or P2 control indicator before using food. The player in control eats it. The original toolbar always acts for P1. For a meal while your partner keeps playing, use your own item card or Supplies.
 
 **TEAM XP** is the shared level bar. Both players help unlock skills. By default P2 follows that level, including when joining a world in progress. The Team XP label makes room for Forager’s skill point notice whenever a point is waiting.
 
@@ -33,7 +48,7 @@ P1's hearts and green stamina bar are on the left. P2's are on the right, in the
 | **50% more effort** | 2/3 of normal | About 33% faster together |
 | **Normal** | Full XP | Twice as fast together |
 
-For example, two awards worth 90 XP each give the team 100 XP at the default pace, before any bonuses. The mod carries fractions between awards at the same pace, so you might see a small award on the next gain.
+A mining rod that breaks a resource keeps full base XP when the mod can identify the source. Other awards follow the selected pace. For example, two manual awards worth 90 XP each give the team 100 XP at the default pace, before any bonuses. The mod carries fractions between awards at the same pace, so you might see a small award on the next gain.
 
 For an extra **cyan P2 bar**, tap **View** on P2. From the first setting press **RB**, then **D-pad Down** once to reach **P2 level**. Switch **Shared** to **Personal** with D-pad Right and press **B** to save. P2 earns 1 personal XP per damaging hit or 3 for the finishing blow. Each level takes 10 times the current level in XP, up to level 100. Personal levels affect P2's maximum hearts and stamina. Skill points and world unlocks still belong to both of you.
 
@@ -41,7 +56,7 @@ For an extra **cyan P2 bar**, tap **View** on P2. From the first setting press *
 
 | Action | Player 1 | Player 2 |
 |---|---|---|
-| Open your backpack | D-pad Up or B | D-pad Up or Y |
+| Open your backpack | D-pad Up or B | D-pad Up or tap Y |
 | Move around the 4 × 2 item grid | Left stick | Left stick |
 | Select previous / next item | D-pad Up / Down | D-pad Up / Down |
 | Change backpack page | LB or RB | LB or RB |
@@ -55,12 +70,13 @@ For an extra **cyan P2 bar**, tap **View** on P2. From the first setting press *
 | Filter all, mine or partner | Tap LT | Tap LT |
 | Split a stack evenly | Tap RT | Tap RT |
 | Take a stack / give a stack | A / X | A / X |
-| Quick crafting near a supported station | Hold LT and tap A | A or LT + A |
+| Personal crafting at a supported station | A or LT + A | A or LT + A |
 | Select recipe / quantity | Up or Down / Left or Right | Up or Down / Left or Right |
-| One or maximum batch | X | X |
+| One or up to ten | X | X |
+| Preview a large furnace order | Hold RT and tap X | Hold RT and tap X |
 | Start the selected job | A | A |
 | Close your panel | B | B |
-| Open Forager’s shared menu from your panel | Y | Y |
+| Open Forager’s shared menu from your panel | Hold Y alone | Hold Y alone |
 
 Use the stick to browse without changing shares. In the grid, LT filters the list. On an item card, LT uses one serving. Hold D-pad Left or Right to repeat a transfer. For odd totals the larger share keeps the extra item. Filters are independent and reset on close.
 
@@ -70,7 +86,7 @@ Your personal panels keep the world running. Choose a safe spot. The other playe
 
 1. Open your own backpack with **D-pad Up**. Highlight a stack and tap **Start** alone. The card shows the total, each player’s share when enabled and a short description when available.
 2. Browse with **LB / RB**. For food or a **Healing Potion**, check the hearts or energy shown, then tap **LT alone** to use one from your share. Only you recover. A Healing Potion gives no food XP. If your share is empty, return to the grid with **B** and use **D-pad Right** to take one.
-3. **B** or **Start** returns to the grid. For the full Items menu, press **Y**. This may pause both players.
+3. **B** or **Start** returns to the grid. For the full Items menu, **hold Y**. This may pause both players.
 
 **Rare food and minerals.** If the card directs you to Supplies, return to the grid, click the **left stick** and press **D-pad Left**. Highlight the item and tap **LT twice** before the prompt fades (about 1.7 seconds at 60 steps per second). If the stack or selection changes, check again. Edible minerals require Calciverous. Quick meals skip rare foods, minerals and Healing Potions.
 
@@ -106,9 +122,11 @@ Click the **right stick** in the pack to open controller help. Use LB and RB to 
 
 ## Craft and queue a batch
 
-At a supported station in the overworld, press **LT + A**. Choose a recipe with Up or Down and change the quantity with Left or Right. Tap **X** for one or the maximum, up to ten. Check the materials and tap **A** to start. If you see **Review**, check the updated quantity and tap A again.
+Press **A** when targeting a supported station in the overworld. If a nearby animal or other object takes priority, use **LT + A** to pick out a station. Choose a recipe with Up or Down and change the quantity with Left or Right. Tap **X** for one or the maximum, up to ten. Check the materials and tap **A** to start. If you see **Review**, check the updated quantity and tap A again.
 
-**Which recipes appear?** Besides the four basic furnace recipes, the panel checks 64 possible recipes across 11 station types, including seeds, potions and scrolls. A recipe needs matching game data, an English name and the right unlock. Use the full menu with **Y** at an idle station if a recipe is missing. Some crafted items still require P1 to use them.
+**Large furnace orders.** For coal, brick, iron ingots and gold ingots, hold **RT** and tap **X** on the recipe list. This previews as many as you can afford, up to 100. Release both buttons, check the cost and press **A** to pay. Left reduces the order. X returns it to one. If your partner spends the same materials, the larger order waits for you to adjust it or replenish the stock. A queued order cancels if you cannot afford it when the furnace becomes free.
+
+**Which recipes appear?** Besides the four basic furnace recipes, the panel checks 64 possible recipes across 11 station types, including seeds, potions and scrolls. A recipe needs matching game data, an English name and the right unlock. If a recipe is missing, **hold Y** in the recipe panel at an idle station to open the full menu. Some crafted items still require P1 to use them.
 
 **While a job is running**, press **LT + A** to check progress. Tap **X** for a reminder. To line up the next batch, use one of these shortcuts on the progress screen.
 
@@ -117,9 +135,9 @@ At a supported station in the overworld, press **LT + A**. Choose a recipe with 
 
 **Confirm with A** after checking the recipe and quantity. Stay close and keep the panel open. Each station holds one follow-up between both players. The station charges for it when the current job ends. If materials run short, the order cancels. Press **B** to cancel it yourself. Leaving, disconnecting or opening a shared menu also clears it.
 
-**Use Y with care.** At a busy station, **Y** on the progress screen calls the game’s normal station action. It may pause both players or interrupt the current job. If your partner already has the next batch queued, this shortcut is unavailable. Use **B** to close the panel safely.
+**Busy station?** Holding **Y** on the progress screen calls the game’s normal station action. It may pause both players or interrupt the current job. If your partner already has the next batch queued, this shortcut is unavailable. Use **B** to close the panel safely.
 
-**Add a recipe.** Open an idle station with **LT + A**, then **Y** for its full menu. Make two ordinary stackable items in one batch, paying entirely from the backpack. Alternatively, make one item, collect it into the backpack and keep it there. Use **LT + A → Y** again at that same station and make one more of the same item. Two matching singles teach a one-at-a-time recipe. Try **LT + A** again when the station is free. Only eligible recipes with matching costs and timing are remembered. Leaving co-op or changing rooms clears them.
+**Add a recipe.** Open an idle station with **LT + A**, release both and **hold Y** for its full menu. Make two ordinary stackable items in one batch, paying entirely from the backpack. Alternatively, make one item, collect it into the backpack and keep it there. Use **LT + A → hold Y** again at that same station and make one more of the same item. Two matching singles teach a one-at-a-time recipe. Try **LT + A** again when the station is free. Only eligible recipes with matching costs and timing are remembered. Leaving co-op or changing rooms clears them.
 
 ## Build and buy land
 
@@ -129,17 +147,17 @@ At a supported station in the overworld, press **LT + A**. Choose a recipe with 
 
 1. Release the stick and tap **A** to review. Check the island code, cost and coins left. The earlier **Last price** can change.
 2. Once **A Buy** appears, tap **A again** within 480 game steps (about 8 seconds at 60 steps per second) to spend coins from **the shared wallet** and buy the island for both players. **B** cancels the offer. Press B again to return to Build.
-3. If the price changes, your partner buys land or the offer expires, review the new numbers before confirming. **Y** opens the full map if you need it. This can pause both players. Release both sticks, check which sign is highlighted and verify its price before buying there.
+3. If the price changes, your partner buys land or the offer expires, review the new numbers before confirming. **Hold Y** in the private map to open the full map if you need it. This can pause both players. Release both sticks, check which sign is highlighted and verify its price before buying there.
 
 ## Spend a shared skill point
 
-**Either player** can press **D-pad Up**, click the **left stick (L3)** for Tools, then tap **RT** for **Team skills**. Browse with the stick or D-pad. Both players can have this panel open, each with a separate cursor. **B** returns to Tools.
+**Either player** can tap **D-pad Left** during play to open **Team Skills**. Release Left, then browse with the stick or D-pad. Both players can look at the same tree with separate cursors. **B** returns straight to play. If you opened skills with **D-pad Up → click left stick (L3) → RT**, **B** returns to Tools.
 
 **Learn for both.** In the overworld, highlight an **Available** skill, release all controls and hold **A alone** until the bar fills (75 game steps, about 1¼ seconds at 60 steps per second). Each unlock costs one team point. Check for **Learned** and one fewer point. If your partner unlocks another skill during your hold, release A and check the updated tree.
 
 **Want a pet?** Either player can learn **Pet** from Team skills when available. It costs one shared point. Look for one companion near P1 after purchase, even if P2 chose the skill.
 
-**Prefer Forager’s original skill tree?** Either player can open it from the backpack with **D-pad Up → Y → LB → Gear → Skills**. Use this shared screen if the private panel cannot complete a purchase. Press **A** on **Skills**. The small P1 or P2 in the corner shows who has control. Choose a skill, press A to inspect it, then hold A until the tree expands and the point count changes. This can take several seconds. B returns to the tree or the island. Release both sticks while returning. If P2 does not reappear, press Start on pad 2 once you can walk.
+**Prefer Forager’s original skill tree?** Either player can open it from the backpack with **D-pad Up → hold Y → LB → Gear → Skills**. Use this shared screen if the private panel cannot complete a purchase. Press **A** on **Skills**. The small P1 or P2 in the corner shows who has control. Choose a skill, press A to inspect it, then hold A until the tree expands and the point count changes. This can take several seconds. B returns to the tree or the island. Release both sticks while returning. If P2 does not reappear, press Start on pad 2 once you can walk.
 
 ## When a full menu opens
 
@@ -149,7 +167,7 @@ After the full menu closes, leave the other pad neutral for a moment to return t
 
 ## Save and return
 
-**To save**, P1 presses **Up → Y**, then **RB** three times from Items to reach the flag. Choose **Save and exit to menu** and confirm with A. To quit from Play on the title screen, press **Up**, wait for the highlight to move, press **Left** and check **Exit** is selected before pressing **A**. If the menu shortcut fails, have P2 leave with View + Start, release all buttons, then use P1’s ordinary B menu. Rejoin with Start after loading.
+**To save**, P1 presses **D-pad Up**, releases it and **holds Y**. Press **RB** three times from Items to reach the flag. Choose **Save and exit to menu** and confirm with A. To quit from Play on the title screen, press **Up**, wait for the highlight to move, press **Left** and check **Exit** is selected before pressing **A**. If the menu shortcut fails, have P2 leave with View + Start, release all buttons, then use P1’s ordinary B menu. Rejoin with Start after loading.
 
 **Keep using the same Steam profile and PC for your island.** The mod stores P2 locally by account, world slot, save folder and a check of the saved world contents. Steam Cloud can sync Forager worlds, but the partner record stays on this PC. On a new world, **P2 profile waiting for world save** can appear until Forager saves for the first time. Wait for **P2 profile saved**. If the warning persists, save normally and see the [recovery guide](tools/gametest/couch_save_test/README.md). **New P2 profile - old copy kept** means the previous record did not match. This can happen after a cloud rollback, a replaced world or an older save without a world stamp.
 
@@ -161,15 +179,15 @@ After the full menu closes, leave the other pad neutral for a moment to return t
 | Hold B | Run |
 | X or RT | Harvest, attack, dig or cast |
 | LB or RB | Cycle unlocked tools, including rods. |
-| A | Use a station or puzzle. For a supported idle station, press Y inside the private recipe panel to open the full menu. |
+| A | Use a station or puzzle. For a supported idle station, hold Y inside the private recipe panel to open the full menu. |
 | A, then A again | Read the NPC, boss key, door or treasure prompt before agreeing. The game can use a key or quest items. |
 | LT + X | Release B, hold LT and tap X. Dodge in the direction you move, or where you aim when stationary. Release X before attacking. Each roll costs four energy. Wait 45 steps between rolls (about ¾ second). |
 | D-pad Down | Eat a quick meal from your share when hurt or hungry. |
-| D-pad Left | Controls |
+| D-pad Left | Open Team Skills. B returns to play. |
 | Click right stick | Cycle Auto, Shared, Side by side and Top and bottom |
 | LT + B | Regroup near P1 |
 | Tap left stick | With the pack closed, borrow or return P1’s controls. |
-| Tap View / Back | Co-op settings. Use LB or RB to change page, arrows to adjust and A or B to save. |
+| Tap View / Back | Co-op settings. Tap Y for Controls. Use LB or RB to change page, arrows to adjust and A or B to save. |
 | Hold View / Back and press Start | Leave co-op immediately. Release both buttons and tap Start to join again. |
 
 ## Boss keys and dungeon rewards

@@ -464,13 +464,13 @@ void Draw(int owner,bool bottom) {
     const std::string square={char('a'+ui.tile%side),char('1'+ui.tile/side)};
     text(18,372,(review?(nl?"a koop ":"a buy "):(nl?"a bekijk ":"a review "))+square,.82,
          offer?accent:ui.warning?red:soft);
-    text(414,372,nl?"y hele kaart":"y full map",.8,white,gui::kAlignRight);
+    text(414,372,nl?"houd y kaart":"hold y map",.8,white,gui::kAlignRight);
     const char* message=nullptr;
     switch (ui.notice) {
     case Notice::Locked: message=nl?"land niet beschikbaar":"land unavailable"; break;
     case Notice::Funds: message=nl?"te weinig munten":"not enough coins"; break;
     case Notice::Changed: message=nl?"prijs of kaart gewijzigd":"price or map changed"; break;
-    case Notice::Fallback: message=nl?"koop via y":"use y to buy"; break;
+    case Notice::Fallback: message=nl?"houd y om te kopen":"hold y to buy"; break;
     case Notice::Bought: message=nl?"land gekocht":"land purchased"; break;
     case Notice::Failed: message=nl?"koop mislukt":"purchase failed"; break;
     default: break;
@@ -480,7 +480,7 @@ void Draw(int owner,bool bottom) {
         if (ui.money<price) text(18,398,nl?"te weinig munten":"not enough coins",.68,red);
         else text(18,398,(nl?"over ":"left ")+Amount(ui.money-price),.72,gold);
     } else text(18,398,Marker(owner)==ui.tile?"r3 clear":"r3 mark",.72,accent);
-    text(414,398,nl?"y pauzeert beiden":"y pauses both",.67,soft,gui::kAlignRight);
+    text(414,398,nl?"houd y voor pauze":"hold y pauses both",.67,soft,gui::kAlignRight);
     // Never charge for a quote that failed to reach this player's screen.
     if (review && offer && s>0) ui.quote.shown=true;
 }

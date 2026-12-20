@@ -174,7 +174,7 @@ void SettingsPanel(double w,double h,double left=0,double top=0) {
     text(640,37,ui.help?"y settings":"y controls    x test",colors[1],.84,gui::kAlignRight);
     if(ui.help){
         const char* keys[]={"start","sticks","x or rt","lb or rb","a","lt and a","b or lt and x","up or down","y","l3 or r3","lt and b","view and start"};
-        const char* docs[]={"join","move and aim","swing or shoot","change tool","use or hold to revive","quick crafting","run or dodge","pack or eat","pack then y full menu","take control or camera","regroup or hold for help","leave"};
+        const char* docs[]={"join","move and aim","swing or shoot","change tool","use or hold to revive","quick crafting","run or dodge","pack or eat","pack then hold y for menu","take control or camera","regroup or hold for help","leave"};
         for(int i=0;i<12;i++){
             text(24,97+i*30,keys[i],white,.84);
             text(640,97+i*30,docs[i],colors[1],.84,gui::kAlignRight);
@@ -203,7 +203,7 @@ void SettingsPanel(double w,double h,double left=0,double top=0) {
     }
     else if(!ui.help && ui.row==Level) center(485,Config().progression?
         "team xp   one skill tree":"p2 earns extra levels   skills stay shared",colors[4],.73);
-    else center(485,ui.help?"left help   right build   up pack   down eat":"up down select   left right change",white,.75);
+    else center(485,ui.help?"left skills   right build   up pack   down eat":"up down select   left right change",white,.75);
     center(519,"a or b to save and close",colors[1],.85);
 }
 void Label(double x,double y,std::string msg,int color,double s,int a){
@@ -294,7 +294,7 @@ bool SettingsOpen(){return ui.open;}
 bool Testing(){return ui.open && ui.testing;}
 void ResetPanel(){couch_input::Inspect(false);ui={};}
 bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
-    if(ui.open || (pad.pressed & (XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_DPAD_LEFT))) couch_items::CancelOffer();
+    if(ui.open || (pad.pressed & XINPUT_GAMEPAD_BACK)) couch_items::CancelOffer();
     ui.host=int(yyc::GetBuiltinReal(first,yyc::va::YYVar_id));
     if(pad.connected && !ui.connected) ui.hintEnd=GetTickCount64()+6500;
     ui.connected=pad.connected;
@@ -306,14 +306,6 @@ bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
     }
     if(ui.open && couch_items::NativeUI(first)) Close(false);
     if(ui.waiting){ui.waiting=pad.down || std::hypot(pad.x,pad.y)>.45;return ui.waiting;}
-    if(!ui.open && couch::Active() && (pad.pressed&XINPUT_GAMEPAD_DPAD_LEFT) &&
-       !couch_items::BagOpen() && !couch_input::SharedMenu() && !couch_items::NativeUI(first)){
-        ui.open=ui.help=true;
-        ui.axis=0;
-        ui.swap=Config().swap;
-        ui.welcomeEnd=0;
-        return true;
-    }
     if(pad.pressed&XINPUT_GAMEPAD_BACK) ui.pending=true;
     if((pad.down|pad.pressed)&XINPUT_GAMEPAD_START) ui.pending=false;
     if(pad.released&XINPUT_GAMEPAD_BACK && ui.pending){
@@ -469,15 +461,15 @@ void Draw(yyc::CInstance* world,int view) {
               status,Color(i?c.color2:c.color1),scale,i?gui::kAlignRight:gui::kAlignLeft);
     }
     if(!couch_input::Primary().connected) Label(w/2,h*.24,"p1 disconnected",colors[2],s,gui::kAlignCenter);
-    if(c.hud && now<ui.welcomeEnd && !left && !right && !couch::P1Down() && Data().hp>0)
-        gui::Text(w/2,h*.83,now+3250>ui.welcomeEnd?"p2   d-pad left for help   view for options":"both players   d-pad up for personal packs",s*.86,Color(c.color2),gui::kAlignCenter);
+    if(c.hud && gui::ContextHintsAllowed() && now<ui.welcomeEnd && !left && !right && !couch::P1Down() && Data().hp>0)
+        gui::Text(w/2,h*.83,now+3250>ui.welcomeEnd?"left skills   right build   down eat":"both players   d-pad up for personal packs",s*.86,Color(c.color2),gui::kAlignCenter);
     if(left) couch_items::DrawBag(world,view==3,1);
     if(right) couch_items::DrawBag(world,view==3,2);
-    else if(c.hud && now>=ui.toast[1].end && (view!=1 || now>=ui.toast[0].end) && Data().hp>0 && !couch::P1Down()){
+    else if(c.hud && gui::ContextHintsAllowed() && now>=ui.toast[1].end && (view!=1 || now>=ui.toast[0].end) && Data().hp>0 && !couch::P1Down()){
         auto prompt=couch_items::Prompt();
         if(!prompt.empty()) Label((view==2 || left)?w*.75:w*.5,h*(view==3?.88:.75),prompt,Color(c.color2),s,gui::kAlignCenter);
     }
-    if(!right && Data().hp>0 && !couch::P1Down()) {
+    if(gui::ContextHintsAllowed() && !right && Data().hp>0 && !couch::P1Down()) {
         auto confirm=couch_items::Confirmation();
         if(!confirm.empty()) {
             const double scale=(std::min)(s*.88,w*.43/(Translate(confirm).size()*16+28));
@@ -488,14 +480,15 @@ void Draw(yyc::CInstance* world,int view) {
     // above a panel follows that panel, including the stacked presentation.
     for(int i=0;i<2;++i) {
         const auto& note=ui.toast[i];
-        if(note.end<=now) continue;
+        if(note.end<=now || (!note.important && !gui::ContextHintsAllowed())) continue;
         if(couch::P1Down() || Data().hp<=0) continue;
         const bool panel=i?right:left;
-        const bool separate=view!=1 || left || right;
-        const double tx=view==3 || !separate ? w*.5 : w*(i?.75:.25);
+        // The shared camera still has two owners. Line the feedback up
+        // with their hearts instead of stacking identical text in the middle.
+        const double tx=view==3 ? w*.5 : w*(i?.75:.25);
         const double ty=panel ? (view==3?h*(i?.53:.03):h*.14) :
-            view==3 ? h*(i?.88:.38) : h*.78-(!separate && !i ? 36*s:0);
-        const double avail=(view==3 || !separate)?w*.94:w*.46;
+            view==3 ? h*(i?.88:.38) : h*.78;
+        const double avail=view==3?w*.94:w*.46;
         const double scale=(std::min)(s,avail/(Translate(note.text).size()*16+28));
         Label(tx,ty,note.text,note.important?colors[4]:Color(i?c.color2:c.color1),scale,gui::kAlignCenter);
     }

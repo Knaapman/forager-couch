@@ -47,7 +47,8 @@ double harvestX = 0, harvestY = 0;
 int harvestWindow = 0;
 bool automatic = false;
 int waitForMenu = 0, buildDelay = 0, tabsLeft = 0, tabsOwner = 0;
-bool hostReady=false, hadGuestPanel=false;
+bool stationOpening=false;
+bool hostReady=false, hadGuestPanel=false, menuPending=false;
 int hostMenuWait=0, focusDelay=0;
 bool landRequest=false;
 // Keep only selections while the engine owns the screen. No inventory
@@ -687,7 +688,7 @@ void BuildStep(CInstance* first,CInstance* actor,const couch_input::Pad& pad,int
     if(action==Action::None) return;
     if(action==Action::Place) {
         if(!Cursor(first,actor,owner,couch_build::Selected(owner))) {
-            home::Notify("use y for full build",owner);
+            home::Notify("hold y for full build",owner);
             return;
         }
         couch_build::Close(owner);
@@ -728,6 +729,28 @@ void SwitchTab(CInstance* first,const couch_input::Pad& second) {
         Log("couch: P%d next build tab requested, %d left",tabsOwner,tabsLeft);
     }
 }
+// Take the edge before a press can dismiss a prompt. Dispatch it only after
+// the normal panel and native menu checks. The other pad can keep browsing.
+bool ShortcutButton(const couch_input::Pad& pad) {
+    return pad.connected && pad.down==pad.pressed &&
+        (pad.pressed==XINPUT_GAMEPAD_DPAD_DOWN || pad.pressed==XINPUT_GAMEPAD_DPAD_LEFT);
+}
+bool ShortcutPressed(const couch_input::Pad& pad,int owner) {
+    return ShortcutButton(pad) && !menuPending && !dialogueWait && !hostMenuWait && !home::SettingsOpen() &&
+        !couch_input::SharedMenu() && !BagOpen(owner) && !SideOpen(owner) &&
+        interrupted.owner!=owner && (owner==1 || pendingUse.id<=0) &&
+        couch::Active() && !couch::P1Down();
+}
+void Shortcut(CInstance* first,int owner,unsigned press) {
+    if(press==XINPUT_GAMEPAD_DPAD_LEFT) {
+        PackMark mark;
+        mark.tools=mark.quickSkills=true;
+        mark.skill=0;
+        ResumeBag(first,owner,mark);
+        return;
+    }
+    home::Notify(owner==1?HostMeal(first):Meal(first),owner);
+}
 }  // namespace
 
 bool NativeUI(CInstance* first) {return Menu(first) || Placing(first);}
@@ -749,15 +772,35 @@ void ClosePersonal() {
     if(BagOpen(1)) CloseBag(1);
     if(BagOpen(2)) CloseBag(2);
     hostMenuWait=0;
-    hostReady=false;
+    hostReady=stationOpening=false;
     couch_input::Personal(false,false);
+}
+
+// Let Forager select the target and run its usual interaction checks.
+// Only the native interaction path gets rerouted. LT+A and P2 already
+// use Inspect directly. Holding Y explicitly calls the original event.
+bool HostStation(CInstance* station) {
+    if(!station || !hostReady || hostId<=0 || !couch::Active() || couch::P1Down() ||
+       home::SettingsOpen() || couch_input::SharedMenu() || dialogueWait || hostMenuWait ||
+       BagOpen(1) || !couch_input::Primary().connected || !couch_craft::Supports(station)) return false;
+    auto* first=FindInstance(hostId);
+    if(!first || IsDeactivated(first) || GetBuiltinReal(first,va::YYVar_object_index)!=obj::player ||
+       NativeUI(first) || GetBuiltinReal(first,va::YYVar_room)!=kRoomGame ||
+       std::hypot(GetBuiltinReal(first,va::YYVar_x)-GetBuiltinReal(station,va::YYVar_x),
+                  GetBuiltinReal(first,va::YYVar_y)-GetBuiltinReal(station,va::YYVar_y))>38 ||
+       !couch_craft::Inspect(first,station,1)) return false;
+    stationOpening=true;
+    couch_input::Personal(true,true);
+    Log("couch: P1 native interact opened personal station %d",Id(station));
+    return true;
 }
 
 void HostStep(CInstance* first) {
     hadGuestPanel=BagOpen(2);
+    menuPending=dialogueWait>0 || hostMenuWait>0;
     const auto& pad=couch_input::Primary();
     if(dialogueWait) {
-        if(!first || couch::P1Down() || pad.pressed || couch_input::SharedMenu()) dialogueWait=0;
+        if(!first || couch::P1Down() || (pad.pressed && !ShortcutButton(pad)) || couch_input::SharedMenu()) dialogueWait=0;
         else if(Menu(first)) {HandOff(true,true);return;}
         else --dialogueWait;
     }
@@ -770,7 +813,7 @@ void HostStep(CInstance* first) {
     if (!pad.connected) {
         if(BagOpen(1)) CloseBag(1);
         hostMenuWait=0;
-        hostReady=false;
+        hostReady=stationOpening=false;
         couch_input::Personal(false,false);
         return;
     }
@@ -780,6 +823,13 @@ void HostStep(CInstance* first) {
         return; // the button that dismissed the native UI is already handled
     }
     if (hostMenuWait>0) { --hostMenuWait; return; }
+    if(stationOpening) {
+        // The native event can run on either side of the player's Step.
+        // Consume its A through release. Never buy the first row on entry.
+        if(couch_craft::Active(1) && (pad.down & XINPUT_GAMEPAD_A) && !(pad.pressed & XINPUT_GAMEPAD_B))
+            return;
+        stationOpening=false;
+    }
     if(couch_place::Active(1)) {
         couch_place::Step(pad,1);
     } else if (couch_build::Active(1)) {
@@ -807,7 +857,8 @@ void HostStep(CInstance* first) {
         auto station=QuickStation(first,pad);
         if(station) couch_craft::Inspect(first,station,1);
         else home::Notify("move closer to a station",1);
-    } else BagStep(first,pad,frames,1);
+    } else if(ShortcutPressed(pad,1)) Shortcut(first,1,pad.pressed);
+    else BagStep(first,pad,frames,1);
     couch_input::Personal(true,BagOpen(1));
 }
 
@@ -832,6 +883,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     const bool native=Menu(first);
     couch_craft::Observe(first,second,native);
     const bool guestOwns=couch_input::SharedMenu();
+    const bool shortcut=ShortcutPressed(pad,2);
     if(native || guestOwns || BagOpen() || home::SettingsOpen() ||
        (pad.pressed & ~unsigned(XINPUT_GAMEPAD_A)) || std::hypot(pad.x,pad.y)>.25) pendingUse={};
     const int sideOwner=guestOwns?1:2;
@@ -841,7 +893,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     if(ReturnToPanel(first,second,pad,native || Placing(first),browsing)) return true;
     if (hint) --hint;
     if (interactionDelay>0) --interactionDelay;
-    if (frames == 0) Hint("x hit  a use  up pack  y menu", 215);
+    if (frames == 0) Hint("up pack   left skills   right build", 215);
     if (frames++ % 60 == 0) MirrorGear(first, second);
     if(GetBuiltinReal(first,va::YYVar_room)==kRoomGame) couch_build::Track(first);
     if((tabsLeft || focusDelay) && !(tabsOwner==1 && hostMenuWait==18)) SwitchTab(first,pad);
@@ -893,6 +945,10 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
         if(GetBuiltinReal(first,va::YYVar_room)==kRoomGame) couch_build::Open(first,2);
         else home::Notify("build in the overworld",2);
         return true;
+    }
+    if(shortcut) {
+        Shortcut(first,2,pad.pressed);
+        return BagOpen(2) || FindInstance(hostId)!=first || Menu(first);
     }
     // The guest is not the engine's magnetic pickup target. Collect in a small radius
     // using the game's own event as in sync::CollectNow, including stack handling.
@@ -1013,7 +1069,7 @@ void Reset() {
     pendingUse={};
     focusKind=Interaction::Station;
     focusId=kNoOne;
-    hadGuestPanel=false;
+    hadGuestPanel=menuPending=false;
     interactionDelay=0;
     harvestWindow=0;
     couch_input::SetSharedMenu(false);

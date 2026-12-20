@@ -56,7 +56,7 @@ for folder in ('couch_input_test','couch_backup_test','couch_bag_test','couch_sa
                'couch_learn_test','couch_xp_test','couch_dig_test','couch_meals_test',
                'couch_spawn_test','couch_buffs_test','couch_combat_test'):
     names.update('tools/gametest/'+folder+'/'+n for n in ('run.cmd','test.cpp') if n!='test.cpp' or folder!='couch_input_test')
-    for name in ('run.cmd','README.md','test.cpp','menu.cpp','flow.cpp','.gitignore'):
+    for name in ('run.cmd','README.md','test.cpp','menu.cpp','flow.cpp','draw.cpp','.gitignore'):
         path = root / 'tools' / 'gametest' / folder / name
         if path.is_file():
             names.add(path.relative_to(root).as_posix())

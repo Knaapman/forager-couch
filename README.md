@@ -45,9 +45,14 @@
 
 [Follow an island from the first bridge to the next land purchase](docs/PLAY.md) · [See the boss fights and rewards](docs/PLAY.md#boss-fights-and-rewards)
 
+## Automation in the 1.3.0 development build
+
+- At a furnace, open **LT + A**. Choose coal, brick, iron or gold. **X** still selects up to ten. Hold **RT** and tap **X** for up to 100. Release both, check the materials and press **A** to start. Your partner can keep playing.
+- A confirmed mining rod harvest earns its full base XP even at the slower co-op pace. The optional [session report](MEASURE.md) now separates these awards from the rest. Unidentified awards still follow the team setting.
+
 ## Co-op balance and modifiers
 
-**Team XP defaults to 80% more effort.** With P2 playing, 90 base XP earns the team 50 XP before bonuses. If you each earn XP at your usual solo pace, you’ll level about **11% faster together**. Playing solo restores the normal rate. Joining or leaving never changes XP you’ve already earned.
+**Team XP defaults to 80% more effort.** With P2 playing, 90 base XP from manual work earns the team 50 XP before bonuses. If you each earn XP at your usual solo pace, you’ll level about **11% faster together**. Playing solo restores the normal rate. Joining or leaving never changes XP you’ve already earned.
 
 To adjust these settings, press **View on pad 2**. Use **LB / RB** to switch pages, **Left / Right** to change a value and **A** or **B** to save. Previous settings carry over.
 
@@ -72,16 +77,22 @@ Times assume 60 game steps per second. [More on rescue limits](COUCH.md#rooms-an
 
 ## Keep this handy on the couch
 
+**1.3.0-dev controls.** Use the four D-pad shortcuts while walking. In a backpack, Up and Down browse items while Left and Right transfer them. If you downloaded **1.2.0**, use the [controls for that release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
+
 | Action | Controller |
 | --- | --- |
 | Harvest or attack | Hold **X**. P2 can also use **RT**. |
-| Open your pack or inspect an item | **D-pad Up**, then **Start** for details. **B** goes back. |
+| Open your pack or inspect an item | **D-pad Up**, then **Start** for details. **B** goes back. P2 can also tap **Y** to open the pack. |
+| Eat one quick meal | Tap **D-pad Down** alone when hurt or hungry. Only the player who eats recovers. |
+| Browse Team Skills | Tap **D-pad Left**. Each player gets a cursor on the shared tree. **B** returns to play. |
 | Build or buy land | **D-pad Right** to build. Press **X** there for the map. |
-| Use a station | **LT + A** near a supported station. |
+| Use a station | **A** on a supported station. Use **LT + A** if something else is in the way. |
 | Regroup | P2 holds **LT + B** to return to P1. |
 | Revive a partner | P2 holds **A** beside a fallen P1. To revive P2, P1 stays close. |
 | Leave or rejoin | P2 holds **View / Back** and presses **Start** to leave. Release both, then tap **Start** to rejoin. |
-| Save and exit | P1 presses **D-pad Up → Y**, then **RB** three times from Items. Choose **Save and exit to menu**. |
+| Get controller help | On P2, tap **View**, then tap **Y**. In either backpack, click the right stick. |
+| Open a full menu | In your pack, Build list, land map or crafting panel, release the buttons and **hold Y alone for 0.45 seconds**. This may pause both players. |
+| Save and exit | P1 presses **D-pad Up**, releases it and **holds Y**. From Items, press **RB** three times and choose **Save and exit to menu**. |
 
 [All controls](START.md) · [Boss keys and rewards](START.md#boss-keys-and-dungeon-rewards) · [Summon a boss](START.md#summon-a-boss-from-your-backpack) · [What changed in 1.2.0](https://github.com/Knaapman/forager-couch/releases/tag/v1.2.0)
 

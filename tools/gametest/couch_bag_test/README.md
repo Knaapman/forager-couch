@@ -32,6 +32,8 @@ The suite also checks returning to the correct selection after a shared menu, co
 
 The controller tests cover two players eating the same food on one frame. Separate servings can both succeed. Two held triggers on the last shared berry remove just one berry and leave the next row untouched. A change to your own share still cancels the action.
 
+The shortcut tests cover both controllers tapping D-pad Down together, holding it, mixing it with a trigger and trying to eat while navigating menus. They also check pending conversations, separate shares, a last shared berry and a healing potion that must stay untouched. D-pad Left opens independent views of the same Team Skills tree. The fixture checks that holding the opening press leaves both cursors still, that B returns to gameplay after a shortcut and that the same behavior survives a shared menu. Opening skills through Tools still returns to Tools.
+
 ## Dungeon progression
 
 The fixture models the normal boss key interaction in Ancient Tomb, Crystal Cave and Fire Temple. P2 can claim a loose key for the party by tapping A, reading the offer and tapping A again. A frozen key or chest shows a thaw hint. The game attaches the key to P1 and its own gate logic handles unlocking. Neither the mod nor this fixture spends a regular inventory key for this action.

@@ -4,6 +4,22 @@
 
 [Controls](START.md) · [Install, remove and rebuild](COUCH.md) · [Offline checks](TESTS.md) · [Measure a session](MEASURE.md)
 
+## Keep playing while your partner browses
+
+Load a Classic world and press **Start** on the second controller. Either player can use these controls while walking.
+
+| Control | Action |
+| --- | --- |
+| D-pad Up | Open your personal pack |
+| D-pad Left | Browse the shared skill tree |
+| D-pad Right | Browse buildings. Press X here for land |
+| D-pad Down | Eat one available serving from your share |
+| A | Use the selected object. Supported stations open a personal panel |
+| LT + A | Look for a station when something else is in the way |
+| B | Go back or close your panel |
+
+The world keeps running while you browse. Enemies can still hit you. For the original full screen, release the buttons and **hold Y for 0.45 seconds** inside a personal panel. Full menus, story scenes and rewards can pause both players.
+
 ## Play together at your own pace
 
 After P2 joins with **Start**, tap **View / Back** on controller 2. Use **LB / RB** to reach **3 / 3**. From the first page, one press of **LB** gets you there. Use the D-pad to select a row and change its value. Press **A** or **B** to save. The world stays live.

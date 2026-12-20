@@ -10,6 +10,8 @@ namespace coop::balance {
 struct Sample {
     int steps=0,hits=0,meals=0,revives=0,falls=0,p1Hits=0,pickups=0;
     double xpBase=0,xpAward=0,damage=0,p1Damage=0;
+    int rodAwards=0;
+    double rodXp=0;
     int scaled[2]{},bossHits[2]{};
     double bossDamage[2]{};
 };
@@ -27,10 +29,12 @@ struct Meter {
                 rules.normal,rules.boss,rules.together,rules.rescue);
             Log("couch: stats mode=%s pace=%d preset=%s steps=%d xpBase=%.4f xpAward=%.4f "
                 "hits=%d damage=%.4f meals=%d revives=%d falls=%d p1Hits=%d p1Damage=%.4f pickups=%d "
-                "p1Scaled=%d p2Scaled=%d p1BossHits=%d p2BossHits=%d p1BossDamage=%.4f p2BossDamage=%.4f",
+                "p1Scaled=%d p2Scaled=%d p1BossHits=%d p2BossHits=%d p1BossDamage=%.4f p2BossDamage=%.4f "
+                "rodAwards=%d rodXp=%.4f",
                 joined?"coop":"solo",pace,preset==4?label:names[preset],s.steps,s.xpBase,
                 s.xpAward,s.hits,s.damage,s.meals,s.revives,s.falls,s.p1Hits,s.p1Damage,s.pickups,
-                s.scaled[0],s.scaled[1],s.bossHits[0],s.bossHits[1],s.bossDamage[0],s.bossDamage[1]);
+                s.scaled[0],s.scaled[1],s.bossHits[0],s.bossHits[1],s.bossDamage[0],s.bossDamage[1],
+                s.rodAwards,s.rodXp);
         }
         sample={};
         running=false;
@@ -43,10 +47,14 @@ struct Meter {
         running=true;joined=coop;pace=rate;rules=next;
         ++sample.steps;
     }
-    void XP(double base,double award) {
+    void XP(double base,double award,bool mined=false) {
         if(!running || !(base>0) || award<0 || !std::isfinite(base) || !std::isfinite(award)) return;
         sample.xpBase+=base;
         sample.xpAward+=award;
+        if(mined && base==award) {
+            ++sample.rodAwards;
+            sample.rodXp+=award;
+        }
     }
     void Hit(int seat,int object,double before,double after,bool scaled) {
         if(!running || !std::isfinite(before) || !std::isfinite(after) || !(before>0 && before>after)) return;
@@ -66,7 +74,7 @@ inline int hostId=0;
 inline uint64_t generation=1;
 inline bool ready=false;
 inline void End() {
-    if(mining::tags.pace) mining::tags.Clear();
+    if(mining::tags.enabled) mining::tags.Clear();
     if(hostId) ++generation;
     if(meter.running) meter.Flush();
     if(fight.enabled) fight.Clear();

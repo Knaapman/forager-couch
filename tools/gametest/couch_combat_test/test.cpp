@@ -140,6 +140,7 @@ void Log(const char* fmt,...) {
     ++sim::s.records;
 }
 bool couch::Active(){return sim::s.active;}
+bool couch_items::HostStation(yyc::CInstance* station){return station==&sim::s.box;}
 bool couch::P1Down(){return sim::s.down;}
 bool couch::NativeDeathActive(){return sim::s.death;}
 bool puppet::IsActing(){return sim::s.acting;}
@@ -320,6 +321,26 @@ void Mining() {
     s.leaf.name="gml_Object_parObject_Destroy_0";Frame(&s.host);
     for(auto& tree:trees)CHECK(tags.Consume(&tree,2) && !tags.Consume(&tree,2));
     puts("PASS 64 concurrent rod kills stay separate and each award is consumed once");
+
+    for(bool joined:{false,true}) {
+        Setup();s.active=joined;s.config.xpPace=0;Frame(&s.host);
+        CHECK(tags.enabled && !tags.pace && meter.running && meter.joined==joined);
+        s.hp=0;s.enemy.kind=85;s.box.kind=119;strike();Frame(&s.host);
+        s.leaf.name="gml_Object_parHerb_Destroy_0";
+        CHECK(tags.Consume(&s.enemy,0) && !tags.Consume(&s.enemy,0));
+        strike();s.active=!joined;Frame(&s.host);
+        s.leaf.name="gml_Object_parObject_Destroy_0";
+        CHECK(!tags.Consume(&s.enemy,0));
+        strike();s.config.measure=0;Frame(&s.host);
+        CHECK(!tags.enabled && !tags.last);
+        strike();CHECK(!tags.last);
+        s.config.measure=1;s.room=14;Frame(&s.host);
+        CHECK(meter.running && !tags.enabled);
+    }
+    Setup();s.hp=0;s.enemy.kind=85;s.box.kind=119;strike();
+    s.config.measure=0;Frame(&s.host);
+    CHECK(match() && !meter.running);
+    puts("PASS normal and solo attribution is opt-in on islands and toggling the meter preserves gameplay tags");
 }
 void Combat() {
     Setup();
@@ -442,12 +463,19 @@ void Growth() {
 }
 void Measurement() {
     Setup();
+    meter.XP(9.25,9.25,true);
+    meter.XP(9,5);
+    meter.XP(1,0);
     for(int i=1;i<3600;++i) Frame(&s.host);
     CHECK(!s.records && meter.sample.steps==3600);
     Frame(&s.host);
     CHECK(s.records==1 && std::strstr(s.last,"steps=3600 ") && meter.sample.steps==1);
+    CHECK(std::strstr(s.last,"xpBase=19.2500 xpAward=14.2500 ") &&
+          std::strstr(s.last,"rodAwards=1 rodXp=9.2500"));
+    CHECK(!meter.sample.rodAwards && !meter.sample.rodXp);
     s.config.combat=presets[2];Frame(&s.host);
     CHECK(s.records==2 && std::strstr(s.last,"preset=custom-25-50-0-12 steps=1 "));
+    CHECK(std::strstr(s.last,"rodAwards=0 rodXp=0.0000"));
     s.config.xpPace=0;Frame(&s.host);
     CHECK(s.records==3 && std::strstr(s.last,"preset=balanced steps=1 "));
     End();End();CHECK(s.records==4 && std::strstr(s.last,"pace=0 preset=balanced steps=1 "));
@@ -470,6 +498,15 @@ int main() {
     s.config.measure=1;Frame(&s.host);CHECK(!meter.running && !hostId);
     reject=false;CHECK(Install() && event);
     puts("PASS failed installation keeps measurement inactive and a fake hook captures production event_user");
+    Setup();
+    s.leaf.name="gml_Object_parObject_Step_0";
+    event(&s.box,&s.box,1);CHECK(s.calls==0);
+    event(&s.enemy,&s.enemy,1);CHECK(s.calls==1);
+    s.acting=true;event(&s.box,&s.box,1);CHECK(s.calls==2);
+    s.acting=false;s.active=false;event(&s.box,&s.box,1);CHECK(s.calls==3);
+    s.active=true;s.leaf.name="gml_Object_luiManager_Other_10";
+    event(&s.box,&s.box,1);CHECK(s.calls==4);
+    puts("PASS native P1 station routing excludes scripted, guest, solo and unsupported events");
     Guards();Rooms();Mining();Combat();Team();Measurement();Growth();
     return 0;
 }

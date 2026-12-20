@@ -101,14 +101,58 @@ void Markers(double w,double h) {
         }
     }
 }
+// WorldControl draws even when objPlayer.Step is suspended. Sample the
+// live screen here, separately from the controller handoff in couch::Tick.
+// Neither a private bag nor one of our two building cursors pauses play.
+enum class Cover { Clear, Context, Screen };
+int CoverObject(CInstance* world,const char* name) {
+    // Asset indices are per type. Require an exact object name match
+    // before ever treating a dynamically resolved index as an object.
+    RValue arg=String(name),result{};
+    const bool found=CallBuiltin("asset_get_index",world,1,&arg,&result);
+    const double id=found && IsNumber(result)?ToReal(result):-1;
+    Free(&result);Free(&arg);
+    if(!(id>=0 && id<512 && std::floor(id)==id)) return -1;
+    RValue index=Real(id),actual{};
+    const bool same=CallBuiltin("object_get_name",world,1,&index,&actual) &&
+                    (actual.kind&kKindMask)==kString && ToString(actual)==name;
+    Free(&actual);
+    return same?int(id):-1;
+}
+Cover NativeCover(CInstance* world) {
+    // Room 9 still needs home::Draw to transfer skill control even in a
+    // fade. The native death animation, item card, orb choice and travel
+    // screens own the whole display in playable rooms.
+    if(!IsPartyRoom(int(GetBuiltinReal(world,va::YYVar_room)))) return Cover::Clear;
+    if(NativeDeathActive()) return Cover::Screen;
+    constexpr int itemGet=289,transition=287,zoneLoader=324,orbAllocation=265;
+    for(int id:{itemGet,transition,zoneLoader,orbAllocation})
+        if(CallReal(world,"instance_exists",{double(id)})!=0) return Cover::Screen;
+    // Both discovery cards have their own Step events that wait for an
+    // interaction. They can appear independently of objItemGet.
+    static const int cards[]={CoverObject(world,"objNewBuff"),CoverObject(world,"objNewSeed")};
+    for(int id:cards)
+        if(id>=0 && CallReal(world,"instance_exists",{double(id)})!=0) return Cover::Screen;
+    if(!Active()) return Cover::Clear;
+    // Native menus (including NPC handoff) keep their owner badge and
+    // companion panel. Dialogue bubbles should only hide interaction cues.
+    if(couch_input::SharedMenu() || (host>0 && couch_items::FullScreenMenu(FindInstance(host))))
+        return Cover::Context;
+    static const int speech=CoverObject(world,"objText");
+    if(speech>=0 && CallReal(world,"instance_exists",{double(speech)})!=0) return Cover::Context;
+    return Cover::Clear;
+}
 void __cdecl WorldGui(CInstance* self,CInstance* other) {
     originalGui(self,other);
+    const auto cover=NativeCover(self);
+    if(cover==Cover::Screen) return;
+    const gui::ContextHints hints(cover==Cover::Clear);
     gui::Begin(self);
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
     const int ink=gui::Rgb(22,28,44);
     if(layout.mode==2) gui::Fill({w/2-2,36,w/2+2,h-76},ink,layout.blend);
     if(layout.mode==3) gui::Fill({0,h/2-2,w,h/2+2},ink,layout.blend);
-    Markers(w,h);
+    if(gui::ContextHintsAllowed()) Markers(w,h);
     home::Draw(self,layout.mode);
     gui::End();
 }

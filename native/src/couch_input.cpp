@@ -263,7 +263,8 @@ void HostControls(XINPUT_GAMEPAD& pad) {
     const Pack mode = pack.load();
     // Both sticks have a co-op meaning while walking. Never send the
     // gesture to native gameplay, or mask any ordinary solo/menu button.
-    if(mode==Pack::Available) pad.wButtons &= ~WORD(kStickClick);
+    if(mode==Pack::Available)
+        pad.wButtons &= ~WORD(kStickClick | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_DOWN);
     const bool opener = mode != Pack::Off &&
         ((pad.wButtons & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_RIGHT)) ||
          ((pad.wButtons & XINPUT_GAMEPAD_A) && pad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD));
@@ -276,6 +277,59 @@ void HostControls(XINPUT_GAMEPAD& pad) {
         // movement, aim or button without requiring a fully neutral pad.
         Gate(hostRelease,pad);
     }
+}
+
+// The Input Method screen can run before either Title or Poll. Some PCs
+// have an idle virtual pad in the first slot. Let one deliberate edge pick
+// a physical device while keeping the runner's logical XInput slot intact.
+std::atomic<bool> picking{true};
+std::atomic_flag scanning=ATOMIC_FLAG_INIT;
+struct InitialPads {
+    ULONGLONG nextScan=0;
+    unsigned neutral=0,epoch=0;
+} initial;
+DWORD PickInitial(DWORD owner,XINPUT_STATE& result) {
+    if(scanning.test_and_set()) return owner;
+    struct Unlock { ~Unlock(){scanning.clear();} } unlock;
+    const unsigned epoch=focusEpoch.load();
+    if(initial.epoch!=epoch) initial={0,0,epoch};
+    if(!picking.load() || !inFront.load() || (waitNeutral.load() & (1u<<owner)) ||
+       focusSticks[owner].load() || baseDevice.load()!=int(owner)) return owner;
+    if(!Neutral(result.Gamepad)) {
+        picking=false;
+        return owner;
+    }
+    const auto now=GetTickCount64();
+    const bool discover=now>=initial.nextScan;
+    if(discover) initial.nextScan=now+500;
+    const unsigned known=knownDevices.load();
+    unsigned neutral=0,active=0;
+    int choice=-1;
+    XINPUT_STATE selected{};
+    for(DWORD i=0;i<XUSER_MAX_COUNT;++i) {
+        const unsigned bit=1u<<i;
+        if(i==owner || (!discover && !(known & bit))) continue;
+        XINPUT_STATE state{};
+        if(ReadState(i,&state)!=ERROR_SUCCESS || (waitNeutral.load() & bit) || focusSticks[i].load()) continue;
+        if(Neutral(state.Gamepad)) { neutral|=bit; continue; }
+        ++active;
+        const unsigned controls=Gestures(state.Gamepad);
+        if((initial.neutral & bit) &&
+           (controls==XINPUT_GAMEPAD_DPAD_RIGHT || controls==XINPUT_GAMEPAD_START)) {
+            choice=int(i);
+            selected=state;
+        }
+    }
+    // Chords, simultaneous requests and newly connected held buttons
+    // all need a neutral sample before that controller can try again.
+    initial.neutral=neutral;
+    if(choice<0 || active!=1 || !inFront.load() || focusEpoch.load()!=epoch ||
+       !picking.exchange(false)) return owner;
+    baseDevice=choice;
+    generation+=0x100000u;
+    result=selected; // deliver this exact edge even for a one-poll tap
+    coop::Log("couch: input method selected physical slot %lu -> %d",owner,choice);
+    return DWORD(choice);
 }
 
 DWORD WINAPI GetState(DWORD index, XINPUT_STATE* out) {
@@ -326,6 +380,7 @@ DWORD WINAPI GetState(DWORD index, XINPUT_STATE* out) {
     if (result == ERROR_SUCCESS) {
         Reserve(index);
         if (static_cast<int>(index) != primary.load()) return ERROR_DEVICE_NOT_CONNECTED;
+        if(picking.load() && guest<0 && replacement<0 && out) device=PickInitial(device,*out);
         if (guest >= 0) {
             out->Gamepad.wButtons &= ~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_BACK);
             Gate(heldOnBorrow,out->Gamepad);
@@ -581,6 +636,7 @@ void Inspect(bool active) {
 }
 
 void Title() {
+    if(picking.load()) picking=false;
     Reward(0);
     Personal(false,false);
     standby=-1;
@@ -661,6 +717,7 @@ void Title() {
 }
 
 Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
+    if(picking.load()) picking=false;
     atTitle=false;
     if(rewardPulse.exchange(false)) ++generation;
     const bool active = Foreground();
@@ -877,6 +934,40 @@ void Personal(bool available, bool open) {
     ++generation;
 }
 
+// Inspect press edges only after Poll has tracked the physical reports.
+// A Y held from opening P2's own pack must never initiate a shared menu.
+struct MenuHold {
+    ULONGLONG start=0;
+    int slot=-1;
+    unsigned epoch=0;
+    void Step(Pad& p,bool open,unsigned focus,ULONGLONG time) {
+        if(!open || !p.connected) { *this={};return; }
+        constexpr unsigned key=XINPUT_GAMEPAD_Y;
+        const bool begin=p.pressed==key;
+        const bool alone=p.down==key;
+        if((p.down|p.pressed|p.released)&key) {
+            // A concurrent confirm must never leak to a purchase underneath Y.
+            constexpr unsigned keep=XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_START;
+            p.pressed &= keep;
+            p.down &= keep|key;
+        }
+        if(!alone) { *this={};return; }
+        if(begin) {start=time;slot=p.slot;epoch=focus;return;}
+        if(slot<0 || p.slot!=slot || epoch!=focus) {*this={};return;}
+        if(time-start>=450) {
+            p.pressed|=key;
+            *this={};
+        }
+    }
+};
+void PanelButtons(Pad& guest,bool left,bool right) {
+    static MenuHold holds[2];
+    const auto now=GetTickCount64();
+    const auto focus=FocusEpoch();
+    holds[0].Step(first,left,focus,now);
+    holds[1].Step(guest,right,focus,now);
+}
+
 void FullMenu() {
     if (pack.load() == Pack::Off || SharedMenu() || inspecting.load() || !Foreground() || !first.connected) return;
     hostRelease |= Gestures(first);
@@ -950,8 +1041,10 @@ home::Settings& home::Config() { static home::Settings c; return c; }
 namespace {
 XINPUT_GAMEPAD reports[4]{};
 bool plugged[4] = {true,true,false,false};
+unsigned reads[4]{};
 XINPUT_VIBRATION motors[4]{};
 DWORD WINAPI FakeRead(DWORD device, XINPUT_STATE* out) {
+    if(device<4) ++reads[device];
     if (device >= 4 || !plugged[device]) return ERROR_DEVICE_NOT_CONNECTED;
     *out = {1, reports[device]};
     return ERROR_SUCCESS;
@@ -976,8 +1069,70 @@ int main() {
     capabilities = FakeCaps;
     writePad = FakeWrite;
     Reserve(0);
+    {
+        constexpr WORD right=XINPUT_GAMEPAD_DPAD_RIGHT,start=XINPUT_GAMEPAD_START;
+        const auto read=[]() {
+            XINPUT_STATE state{};
+            assert(GetState(0,&state)==ERROR_SUCCESS);
+            return state;
+        };
+        auto idle=[&]() {assert(Neutral(read().Gamepad) && baseDevice==0);};
+        auto restart=[]() {
+            for(auto& report:reports) report={};
+            initial={};picking=true;baseDevice=0;knownDevices=0;
+        };
+        plugged[2]=plugged[3]=true;
+        reports[2].wButtons=right;idle();idle(); // already held on first scan
+        reports[2]={};idle();
+        reports[2].wButtons=XINPUT_GAMEPAD_A;idle();
+        reports[2].wButtons=right|start;idle();
+        reports[2].wButtons=start;idle(); // releasing one button isn't a fresh request
+        reports[2]={};idle();
+        reports[2].sThumbRX=26000;idle();
+        reports[2].wButtons=right;idle();
+        reports[2]={};idle();
+        reports[2].wButtons=start;reports[2].bLeftTrigger=200;idle();
+        reports[2]={};idle();
+        reports[2].wButtons=right;reports[3].wButtons=start;idle();
+        reports[3]={};idle();reports[2]={};idle();
+        const auto packet=read().dwPacketNumber;
+        reports[2].wButtons=right;
+        const auto picked=read();
+        assert(picked.Gamepad.wButtons==right && picked.dwPacketNumber!=packet);
+        assert(!picking && baseDevice==2 && primary==0);
+        XINPUT_STATE hidden{};
+        assert(GetState(2,&hidden)==ERROR_DEVICE_NOT_CONNECTED);
+        reports[2]={};reports[0].wButtons=start;
+        assert(Neutral(read().Gamepad) && baseDevice==2);
+        reports[2].wButtons=XINPUT_GAMEPAD_A;
+        assert(read().Gamepad.wButtons==XINPUT_GAMEPAD_A);
+        puts("PASS input picker accepts one fresh Right from slot 2 on logical 0, ignoring held, mixed and competing input");
+
+        restart();plugged[3]=false;idle();
+        const unsigned scans=reads[3];
+        initial.nextScan=~0ull;
+        idle();idle();assert(reads[3]==scans);
+        plugged[3]=true;reports[3].wButtons=start;initial.nextScan=0;idle();
+        reports[3]={};idle();
+        testForeground=false;reports[3].wButtons=start;idle();
+        testForeground=true;idle();
+        reports[3]={};idle();
+        reports[3].wButtons=start;
+        assert(read().Gamepad.wButtons==start && baseDevice==3 && primary==0 && !picking);
+        puts("PASS empty ports are throttled, replug and focus require release, then Start reaches the input picker");
+
+        restart();idle();
+        reports[0].wButtons=XINPUT_GAMEPAD_A;reports[2].wButtons=right;
+        assert(read().Gamepad.wButtons==XINPUT_GAMEPAD_A && !picking);
+        reports[0]=reports[2]={};idle();reports[2].wButtons=right;idle();
+        restart();idle();Title();assert(!picking);
+        reports[2].wButtons=right;idle();
+        restart();resetEdges=false;plugged[2]=plugged[3]=false;
+        puts("PASS primary input and Title each permanently close the initial picker");
+    }
     reports[1].wButtons = XINPUT_GAMEPAD_START;
     assert(Poll().pressed == XINPUT_GAMEPAD_START);
+    assert(!picking && baseDevice==0);
     assert(Poll().pressed == 0);
     XINPUT_STATE out{};
     assert(GetState(1,&out) == ERROR_DEVICE_NOT_CONNECTED);
@@ -1020,11 +1175,53 @@ int main() {
         reports[0]={};prize(0,0);
         puts("PASS native reward confirmation accepts one fresh A and gates focus, hold, exit and chords");
     }
+    {
+        MenuHold gate;
+        Pad p{};p.slot=0;p.connected=true;
+        const unsigned key=XINPUT_GAMEPAD_Y;
+        p.down=p.pressed=key;
+        gate.Step(p,false,0,1);assert(p.pressed==key);
+        p.pressed=0;gate.Step(p,true,0,700);assert(!p.pressed);
+        p.pressed=key;gate.Step(p,true,0,800);assert(!p.pressed);
+        gate.Step(p,true,0,1249);assert(!p.pressed);
+        gate.Step(p,true,0,1250);assert(p.pressed==key);
+        p.pressed=0;gate.Step(p,true,0,1700);assert(!p.pressed);
+        for(int cancel=0;cancel<5;++cancel) {
+            p.pressed=p.down=key;p.slot=0;p.connected=true;
+            gate.Step(p,true,1,2000);
+            if(cancel==0) p.down|=XINPUT_GAMEPAD_A;
+            if(cancel==1) p.slot=2;
+            if(cancel==2) p.connected=false;
+            gate.Step(p,cancel!=3,cancel==4?2:1,2100);
+            p.down=key;p.slot=0;p.connected=true;
+            gate.Step(p,true,1,2700);assert(!p.pressed);
+        }
+        p.down=p.pressed=key|XINPUT_GAMEPAD_A;
+        gate.Step(p,true,1,3000);assert(!p.pressed && p.down==key);
+        p.released=key;p.down=p.pressed=XINPUT_GAMEPAD_A;
+        gate.Step(p,true,1,3010);assert(!p.pressed && !p.down);
+        puts("PASS shared menu needs one fresh Y hold scoped to a connected pad, focus and panel");
+    }
     // Solo B and ordinary co-op attacks pass through. Both openers and the
     // quick-furnace chord must disappear before native Step consumes them.
     reports[0].wButtons = XINPUT_GAMEPAD_B;
     assert(native().wButtons == XINPUT_GAMEPAD_B);
     Personal(true,false);
+    for(WORD shortcut:{WORD(XINPUT_GAMEPAD_DPAD_LEFT), WORD(XINPUT_GAMEPAD_DPAD_DOWN)}) {
+        reports[0]={};
+        Poll();
+        reports[0].wButtons=shortcut;
+        reports[0].sThumbLX=28000;
+        auto walking=native();
+        assert(!walking.wButtons && walking.sThumbLX==28000);
+        Poll();
+        assert(Primary().pressed==shortcut && Primary().x>.5f);
+        Poll();
+        assert(!Primary().pressed);
+        Personal(false,false);
+        assert(native().wButtons==shortcut);
+        Personal(true,false);
+    }
     for (WORD opener : {WORD(XINPUT_GAMEPAD_B), WORD(XINPUT_GAMEPAD_DPAD_UP)}) {
         reports[0] = {};
         Poll();

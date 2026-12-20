@@ -15,9 +15,11 @@ BOSSES = {
     36: "Thunder Elemental", 41: "Ice Wizard", 42: "Dark Beet", 45: "Toxic Guardian",
 }
 COUNTERS = ("steps", "xpBase", "xpAward", "hits", "damage", "meals", "revives", "falls")
+RODS = ("rodAwards", "rodXp")
+REMAINDER = ("otherBase", "otherAward")
 OPTIONAL = ("p1Hits", "p1Damage", "pickups", "p1Scaled", "p2Scaled",
-            "p1BossHits", "p2BossHits", "p1BossDamage", "p2BossDamage")
-FRACTIONAL = {"xpBase", "xpAward", "damage", "p1Damage", "p1BossDamage", "p2BossDamage"}
+            "p1BossHits", "p2BossHits", "p1BossDamage", "p2BossDamage") + RODS
+FRACTIONAL = {"xpBase", "xpAward", "damage", "p1Damage", "p1BossDamage", "p2BossDamage", "rodXp"}
 STAMP = re.compile(r"^\[t=\d+(?:\.\d+)?s\]\s+")
 HIT = re.compile(
     r"P2 hit id=(\d{1,10}) tool=-?\d+ hp=(\d{1,12}(?:\.\d+)?) -> "
@@ -57,6 +59,16 @@ def parse_window(message):
         if not re.fullmatch(pattern, data.get(key, "")):
             raise ValueError("bad counter")
         row[key] = float(data[key]) if key in FRACTIONAL else int(data[key])
+    if any(key in row for key in RODS):
+        if not all(key in row for key in RODS):
+            raise ValueError("incomplete mining counters")
+        # A matched rod passes the same amount at every pace. An unmatched
+        # callback can be a missed rod, so the remainder isn't manual XP.
+        rods = row["rodXp"]
+        if rods > min(row["xpBase"], row["xpAward"]) or (rods and not row["rodAwards"]):
+            raise ValueError("invalid mining subtotal")
+        row["otherBase"] = round(row["xpBase"] - rods, 10)
+        row["otherAward"] = round(row["xpAward"] - rods, 10)
     return row
 
 
@@ -66,7 +78,7 @@ def summarize(windows):
     groups = {}
     for sample in windows:
         label = {k: sample[k] for k in ("mode", "pace", "preset") if k in sample}
-        keys = tuple(k for k in COUNTERS + OPTIONAL if k in sample)
+        keys = tuple(k for k in COUNTERS + OPTIONAL + REMAINDER if k in sample)
         group = groups.setdefault((tuple(label.items()), keys),
                                   {**label, "windows": 0, "total": Counter()})
         group["windows"] += 1
@@ -74,6 +86,9 @@ def summarize(windows):
     for group in groups.values():
         amounts = group["total"]
         steps = amounts["steps"]
+        if "rodXp" in amounts:
+            paid = amounts["xpAward"]
+            group["rodSharePercent"] = round(100 * amounts["rodXp"] / paid, 2) if paid else None
         group["perActiveMinute"] = {
             k: round(v * STEPS_PER_MINUTE / steps, 3)
             for k, v in amounts.items() if k != "steps"
@@ -185,7 +200,15 @@ def display(index, report, raw):
     if report["invalidWindowLines"]:
         print("  Invalid stats rows skipped at lines", *report["invalidWindowLines"])
     for group in report["groups"]:
-        print(" ", table({k: v for k, v in group.items() if k not in ("total", "perActiveMinute")}))
+        print(" ", table({k: v for k, v in group.items()
+                          if k not in ("total", "perActiveMinute", "rodSharePercent")}))
+        if "rodSharePercent" in group:
+            share = group["rodSharePercent"]
+            if share is None:
+                print("    No XP awarded in this interval.")
+            else:
+                print(f"    Matched mining rods supplied {share:g}% of awarded XP.")
+            print("    Other XP includes unmatched rods and all other sources.")
         print("    totals     ", table(group["total"]))
         rates = group["perActiveMinute"]
         print("    per minute ", table(rates) if rates else "unavailable (zero active steps)")

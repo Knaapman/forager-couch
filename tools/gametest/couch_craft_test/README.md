@@ -1,5 +1,7 @@
 # Offline quick crafting tests
 
+The furnace tests also exercise RT + X previews, stock changes, confirmation after release, immediate and deferred orders, both controller seats and the 100-run ceiling. Rendering checks use simulated panel geometry. Verify real text and controller input separately in Forager.
+
 Install the Visual Studio C++ x86 tools and Windows SDK. Run the following in PowerShell from the package root.
 
 ```powershell

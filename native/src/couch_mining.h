@@ -9,7 +9,7 @@ inline int World(yyc::CInstance* actor) {
     auto* v=yyc::GlobalVar(yyc::slot::saveFile);
     if(!v || !yyc::IsNumber(*v)) return -1;
     const auto n=yyc::ToReal(*v);
-    return n>=0 && n<=3 && int(n)==n?int(n):-1;
+    return n>=0 && n<=99 && int(n)==n?int(n):-1;
 }
 // In 4.1.9 a rod reports lethal damage before the resource Step dispatches
 // Destroy. Retain identity for that gap only. Cached pointers are never read.
@@ -18,22 +18,28 @@ struct Tags {
     Tag marks[64]{};
     uint64_t step=0,last=0;
     int pace=0;
+    bool enabled=false;
     unsigned next=0;
     void Clear() { *this={}; }
-    void Begin(int rate) {
-        if(pace!=rate) Clear();
+    void Begin(int rate,bool measure=false) {
+        // Only a reduced pace needs tags for gameplay. At normal pace the
+        // meter may observe the same events, including during solo play.
+        const bool track=rate!=0 || measure;
+        if(pace!=rate || (enabled && !track)) Clear();
+        if(!track) return;
+        enabled=true;
         pace=rate;
         ++step;
     }
     void Mark(yyc::CInstance* target,int id,int kind) {
-        if(!pace || id<=0 || !target || kind<=0) return;
+        if(!enabled || id<=0 || !target || kind<=0) return;
         const int world=World(target);
         if(world<0) return;
         marks[next++%64]={target,id,kind,world,step};
         last=step;
     }
     bool Consume(yyc::CInstance* self,int rate) {
-        if(!self || !last || step-last>1 || !pace || rate!=pace) return false;
+        if(!self || !last || step-last>1 || !enabled || rate!=pace) return false;
         const auto* top=yyc::TopFrame();
         if(!top || !top->name ||
            (std::strcmp(top->name,"gml_Object_parObject_Destroy_0") &&

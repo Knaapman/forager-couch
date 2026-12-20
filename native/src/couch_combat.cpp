@@ -43,9 +43,17 @@ double Hp(int id) {
 // Keep both seats on the same effective damage rule. Only the single hit
 // sees a scaled player damage value. Never change a target's HP or max HP.
 void __cdecl Strike(CInstance* target,CInstance* other,int n) {
-    // Check this even when both optional combat scaling and measurement
-    // are off. Dust particles can have the same owner but a different caller.
-    if(n==0 && !inside && target && other && mining::tags.pace) {
+    // At reduced pace this also runs with measurement off. Dust particles
+    // can have the same owner but a different caller.
+    // parObject's interaction has already resolved the selected object.
+    // Other_11 dispatched directly by the full-menu shortcut bypasses this
+    // path. The Step event's "other" can be the station itself.
+    if(n==1 && !inside && target && couch::Active() && !puppet::IsActing()) {
+        const auto* caller=TopFrame();
+        if(caller && caller->name && !std::strcmp(caller->name,"gml_Object_parObject_Step_0") &&
+           couch_items::HostStation(target)) return;
+    }
+    if(n==0 && !inside && target && other && mining::tags.enabled) {
         const auto* caller=TopFrame();
         if(caller && caller->name && !std::strcmp(caller->name,"gml_Script_HandleMiningRods") &&
            GetBuiltinReal(other,va::YYVar_object_index)==119 && !IsDeactivated(target)) {
@@ -119,7 +127,7 @@ void Frame(yyc::CInstance* first) {
     const int id=int(yyc::GetBuiltinReal(first,yyc::va::YYVar_id));
     if(hostId && (hostId!=id || fight.room!=room || (coop!=meter.joined && meter.running))) End();
     hostId=id;
-    mining::tags.Begin(room==kRoomGame?rate:0);
+    mining::tags.Begin(room==kRoomGame?rate:0,room==kRoomGame && c.measure!=0);
     const bool up=coop && !couch::P1Down() && home::Data().hp>0 &&
                   puppet::Instance(couch::kPeer);
     fight.Begin(c.combat,room,up);

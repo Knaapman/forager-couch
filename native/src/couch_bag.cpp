@@ -645,6 +645,10 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
         return false;
     }
     auto& tools=panels[owner-1];
+    if(tools.skills.open && tools.skills.shortcut && (pressed & XINPUT_GAMEPAD_B)) {
+        CloseBag(owner);
+        return true;
+    }
     if(detail.item>=0 && (pressed & (XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_START))) {
         detail={};bagAxis=bagHold=0;repeat={};
         return true;
@@ -674,6 +678,12 @@ bool BagStep(CInstance* first, const couch_input::Pad& pad, unsigned frames,int 
     if(showTools) {
         tips=false;
         auto input=pad;
+        // Opening with Left must not also move the cursor, start repeating
+        // that direction or prime a purchase while the opener is held.
+        if(tools.skills.open && tools.skills.waitLeft) {
+            if(!(pad.down & XINPUT_GAMEPAD_DPAD_LEFT)) tools.skills.waitLeft=false;
+            else input={};
+        }
         // The supply and request submenus use digital edges. Offer the
         // same left-stick movement as the rest of the private inventory.
         if(tools.supplies.open || tools.quests.open) {
@@ -795,7 +805,10 @@ PackMark BookmarkBag(int owner) {
     mark.tools=ui.open;
     mark.requests=ui.quests.open;
     mark.supplies=ui.supplies.open;
-    if(ui.skills.open) mark.skill=ui.skills.skill;
+    if(ui.skills.open) {
+        mark.skill=ui.skills.skill;
+        mark.quickSkills=ui.skills.shortcut;
+    }
     if(mark.supplies && !ui.supplies.rows.empty()) mark.supply=ui.supplies.rows[ui.supplies.pos].item;
     if(pack.selected>=0 && pack.selected<int(pack.totals.size()))
         mark.item=std::next(pack.totals.begin(),pack.selected)->first;
@@ -825,8 +838,10 @@ bool ResumeBag(CInstance* first,int owner,const PackMark& mark) {
     auto item=pack.totals.find(mark.item);
     if(item!=pack.totals.end()) pack.selected=int(std::distance(pack.totals.begin(),item));
     for(int i=0;i<int(ui.rows.size());++i) if(ui.rows[i].item==mark.tool) ui.pos=i;
-    if(mark.tools && !mark.requests && !mark.supplies && mark.skill>=0 && mark.skill<64)
+    if(mark.tools && !mark.requests && !mark.supplies && mark.skill>=0 && mark.skill<64) {
         couch_skills::Open(ui.skills,first,mark.skill);
+        ui.skills.shortcut=ui.skills.waitLeft=mark.quickSkills;
+    }
     if(mark.requests || mark.supplies) {
         ui.quests.open=mark.requests;
         ui.supplies.open=mark.supplies;
@@ -966,7 +981,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const auto name=Label(world,d.item);
         text(106,85,name,(std::min)(1.,18./(std::max)(size_t(1),name.size())),white);
         text(106,117,"total "+std::to_string(d.total),.77,gold);
-        if(d.lines.empty()) text(18,174,"y for full items menu",.74,white);
+        if(d.lines.empty()) text(18,174,"hold y for full items menu",.74,white);
         for(size_t i=0;i<d.lines.size();++i)
             text(18,158+25*i,d.lines[i],.74,white);
         bar(255,2,slate);
@@ -991,7 +1006,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const bool mine=!d.split || (owner==1?d.total>d.second:d.second>0);
         text(18,352,d.flash?d.message:BossSigil(d.item)?
             (mine?(d.summon?"calling boss "+std::to_string(d.summon*100/kSummonSteps)+"%":
-             "hold a to summon"):"in partner pack"):!d.food?"y items   pauses both":d.effect.mineral?
+             "hold a to summon"):"in partner pack"):!d.food?"hold y   pauses both":d.effect.mineral?
             "use supplies for minerals":d.effect.rare?"use supplies for rare food":
             mine?(d.item==88?"lt drink one":"lt eat one"):"in partner pack",.74,aqua);
         text(18,388,"lb rb   browse",.76,gold);
@@ -1001,15 +1016,15 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     text(18,27,tips?(owner==1?"p1 help":"p2 help"):(owner==1?"p1 backpack":"p2 backpack"),.95,aqua);
     text(408,27,tips?"r3 pack    b close":"r3 help    b close",.66,white,gui::kAlignRight);
     if(tips) {
-        const char* quick1[]={"b or up   personal pack","x   use held tool","right build   a interact","lt+a   quick crafting","stay by p2 to revive","y in pack   full menu","rb to flag   save and exit"};
-        const char* quick2[]={"y or up   personal pack","x or rt   use tool","a   use or revive p1","lt+x dodge   lt+b regroup","down eat   right build","a twice   talk or chest","view   co-op settings"};
+        const char* quick1[]={"b or up   personal pack","x tool   a interact","down eat   right build","left skills   lt+a craft","stay by p2 to revive","hold y in pack   full menu","rb to flag   save and exit"};
+        const char* quick2[]={"y or up   personal pack","x or rt tool   left skills","a   use or revive p1","lt+x dodge   lt+b regroup","down eat   right build","a twice   talk or chest","view   co-op settings"};
         const char* packHelp[]={"l3   tools   a equip","rt in tools   skills","right in tools   requests","left in tools   supplies",
             bags?"lt   filter stacks":"one shared bag",bags?"rt   split evenly":"x in tools   eat",
-            bags?"x give all   a take all":"y   full menu pauses both"};
+            bags?"x give all   a take all":"hold y   pauses both"};
         const char* buildHelp[]={"right   open build","lb rb   change category","a   aim   a to place","x in build   land map",
             "r3   pin for both players","a   review current price","a again   buy land"};
         const char* craftHelp[]={"lt+a   quick crafting","lb rb   recipes","left right   quantity","x   max or one   a craft",
-            "for a new recipe use y","craft two from your bag","try lt+a when finished"};
+            "new recipe   hold y","craft two from your bag","try lt+a when finished"};
         const char** rows=tips==4?craftHelp:tips==3?buildHelp:tips==2?packHelp:owner==1?quick1:quick2;
         bar(49,2,gui::Rgb(46,66,92));
         for(int i=0;i<7;++i) {
@@ -1079,6 +1094,6 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         text(408,328,std::to_string(current)+" / "+std::to_string(total),.75,white,gui::kAlignRight);
     }
     text(18,359,bags?"dpad l/r  x give  a take  rt split":"one bag for both players",.64,aqua);
-    text(18,388,"l3 tools  y menu pauses both",.68,gold);
+    text(18,388,"l3 tools  hold y pauses both",.68,gold);
 }
 }  // namespace coop::couch_items

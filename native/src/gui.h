@@ -23,6 +23,20 @@ struct Rect {
 // Every call needs an instance to run in; set it at the start of each event.
 void Begin(yyc::CInstance* self);
 
+// Only the current Draw GUI pass may suppress contextual world prompts.
+// In particular, do not mark a confirmation as seen behind native dialogue.
+class ContextHints {
+    inline static bool allowed=true;
+    bool previous;
+public:
+    explicit ContextHints(bool show):previous(allowed) { allowed=previous && show; }
+    ContextHints(const ContextHints&)=delete;
+    ContextHints& operator=(const ContextHints&)=delete;
+    ~ContextHints() { allowed=previous; }
+    static bool Allowed() { return allowed; }
+};
+inline bool ContextHintsAllowed() { return ContextHints::Allowed(); }
+
 double Call(const char* builtin, std::initializer_list<double> args);
 double GuiWidth();
 double GuiHeight();

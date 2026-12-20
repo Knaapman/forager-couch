@@ -253,7 +253,7 @@ void Pose(CInstance* p1, float py) {
     s.tool = data.hp > 0 ? SelectedTool() : yyc::kNoOne;
     const float recoil = g.recoil / 8.f;
     const float bounce = std::sin(g.stride) * 0.07f;
-    s.swing = {-120.f * recoil, 1 + bounce + 0.15f*recoil, 1 - bounce - 0.12f*recoil, g.facing, 0};
+    s.swing = {actor::ToolSwing(g.facing,recoil), 1 + bounce + 0.15f*recoil, 1 - bounce - 0.12f*recoil, g.facing, 0};
     s.blend = g.invulnerable > 0 && g.invulnerable % 10 < 5 ? gui::Rgb(255,130,130) : home::Color(home::Config().color2);
     if(g.dodge.frames>0) {
         s.swing.squashX=1.18f;
@@ -337,7 +337,8 @@ void Spend(float energy) {
 
 void Survive(CInstance* p1, const couch_input::Pad& pad) {
     auto& p = home::Data();
-    if (pad.pressed & XINPUT_GAMEPAD_DPAD_DOWN) {
+    if (P1Down() && pad.pressed==XINPUT_GAMEPAD_DPAD_DOWN && pad.down==pad.pressed &&
+        !couch_items::NativeUI(p1) && !couch_input::SharedMenu()) {
         home::Notify(couch_items::Meal(p1));
     }
     // objPlayer normally schedules its fairy alarm every 150 game
@@ -619,9 +620,16 @@ void Tick(CInstance* p1) {
         const double id=CallReal(p1,"instance_find",{289.,0.});
         if(id>0 && id<2147483647 && id==std::floor(id)) reward=int(id);
     }
-    const bool native=g.joined && !arriving && (reward || couch_items::NativeUI(p1));
+    const bool covered=g.joined && !arriving && IsPartyRoom(room) && !P1Down() &&
+        (CallReal(p1,"instance_exists",{287.}) || CallReal(p1,"instance_exists",{324.}) ||
+         CallReal(p1,"instance_exists",{265.}));
+    const bool native=g.joined && !arriving && (reward || covered || couch_items::NativeUI(p1));
     auto pad=couch_input::Poll(couch_items::BagOpen(2) || home::SettingsOpen() || native,
                                g.joined || returning.pad>=0,native);
+    const bool livePanels=g.joined && !arriving && !native && !couch_input::SharedMenu() &&
+        !home::Testing() && !P1Down();
+    couch_input::PanelButtons(pad,livePanels && couch_items::BagOpen(1),
+        livePanels && !home::SettingsOpen() && couch_items::BagOpen(2));
     // Both sticks must be held intentionally in open play. This exchanges
     // who drives the two actors, leaving health, inventory and saves alone.
     const bool safe=g.joined && !arriving && g.room==room && world==g.world &&
@@ -701,7 +709,7 @@ void Tick(CInstance* p1) {
     g.room=room;
     g.player=player;
     if (world>=0) g.world=world;
-    if(reward) {
+    if(reward || covered) {
         // Do not process the same A as loot, an interaction or a rescue.
         // Poll sees a panel until the display ends and gates held P2 input.
         if(couch_input::SharedMenu()) couch_input::SetSharedMenu(false);
@@ -886,8 +894,8 @@ void Tick(CInstance* p1) {
         if(const auto cost=actor::AttackEnergy();cost>0) Spend(cost);
     }
     Pose(p1,py);
-    actor::Aim(p2,g.x,g.y,g.aimX,g.aimY,p.hp>0 && !dodging && !g.rescue.progress && home::Config().hud &&
-               std::hypot(pad.rx,pad.ry)>.22f);
+    actor::Aim(p2,g.x,g.y,g.aimX,g.aimY,p.hp>0 && !dodging && !g.rescue.progress && home::Config().hud,
+               std::hypot(pad.rx,pad.ry)>.22f || action);
     if (attack) actor::Strike(p1,p2,g.x,g.y,g.aimX,g.aimY);
 #ifdef COUCH_INPUT_TEST
     if (g.frames % 120 == 1)

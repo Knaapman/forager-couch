@@ -2,7 +2,20 @@
 
 Steam Forager 4.1.9 on Windows, build 6160665. Two sets of tests ran in one game process at a time. We used Windows virtual controllers on the installed build and simulated input on a separate instrumented build. Physical controllers and the full campaign remain untested. See the [settings](BALANCE.md) and [build instructions](COUCH.md#rebuild).
 
-## Installed build with two virtual Xbox 360 controllers
+## Personal menus and controller update
+
+The installed DLL has SHA-256 `4FB4A333904BE0C4CD72D18536ED690A3F1C3B67C13589B6AADC8D3C55146CD1`. The checks below used one disposable Classic island. This release has no simulated input files or test commands.
+
+| Where | What happened |
+| --- | --- |
+| Installed DLL, two Windows virtual Xbox controllers | Launched through Steam and reached the menu with controllers alone. Reopened the island, restored P2's inventory and joined with Start. P1 walked and used a tool with P2's land picker open. Both players viewed the same furnace independently. P1 could view Team Skills while P2 browsed recipes. Pressing Down on both controllers produced two separate meal notices. Saved and exited cleanly. |
+| Controller order | An earlier build with four XInput devices needed a mouse click at the opening picker. In the revised build each virtual controller could start a separate launch without a mouse. The log confirmed a manual P1 switch at the title screen. The exact initial slot reassignment was observed only in simulation. |
+| Earlier candidate, virtual controllers | P2 landed a hit with P1's pack open. Split six berries evenly. Both pressed Down, leaving four. Removed the virtual P2 device and joined again after reconnecting it. |
+| Instrumented version, simulated reports | Held Down separately for each player. Each eligible press consumed one berry and restored five energy only to its owner. Pressing together used two berries. The party reloaded in its previous positions with the expected energy and food. |
+| Independent panels | Both players browsed different skills. P2 moved with P1's pack open. P1 used A on a furnace without paying for the highlighted recipe. P2 moved and collected an item while P1 previewed 24 coal from 48 wood. Confirming once spent the 48 wood. A short Y press stayed local. A fresh hold opened the full menu, and P2's land panel resumed after closing it. No land or skill purchase was tested on this island. |
+| Rewards and tools | Captured P2 targeting and swinging in opposite directions. A test chest by a running furnace showed the Shield card with its text clear. Down and Left did nothing underneath it. P2 dismissed it with A. A new buff card also hid the overlay. Other dialogue, seed messages and every possible travel screen have not all been checked live. |
+
+### Earlier installed build with two virtual Xbox 360 controllers
 
 The packaged DLL had SHA-256 `561D3EC25E393A5E030EA02D9AC0AC4A00D6E9259BB7B4E37762E6167A49BD24`. We launched through Steam, chose Controller and created a disposable Classic island with cheats off.
 
@@ -11,7 +24,7 @@ The packaged DLL had SHA-256 `561D3EC25E393A5E030EA02D9AC0AC4A00D6E9259BB7B4E377
 - Two Normal harvest intervals passed 9/9 and 10/10 XP. Two +80% intervals passed 4/8 and 5/9. A solo rock passed 5/5. These intervals were short and involved different starting resources.
 - The world reloaded with P1 holding three wood and P2 holding seven. With 12 stone, the two players confirmed furnaces on different tiles in the same step. One was built and two stone remained. P2 spent ten wood on five coal. We saved with all five in progress. After reload, P2 monitored the furnace while P1 chopped a tree. P2 collected four coal and then the fifth. The final save contained one idle furnace and five coal.
 
-## Instrumented build with simulated input
+## Earlier instrumented build with simulated input
 
 | Check | Result and limits |
 | --- | --- |
@@ -26,7 +39,7 @@ A separate disposable copy of a level-65 island from 4.1.6 produced a missing-co
 
 ## Offline checks for this build
 
-The 16 offline suites passed **391 simulated groups**. Input 12, backpack and menus 124, actor 59, camera 16, crafting 35, placement 11, saving 23, backup 4, skills 10, XP 15, digging 10, meals 14, combat 23, timed potions 15, spawn scheduler 8 and installer 12. The partner recovery self-test and 13 report reader tests passed separately.
+The 16 offline suites passed **414 simulated groups**. Input 16, backpack and menus 127, actor 63, camera 18, crafting 42, placement 11, saving 23, backup 4, skills 10, XP 16, digging 10, meals 14, combat 25, timed potions 15, spawn scheduler 8 and installer 12. The partner recovery self-test and 16 report reader tests passed separately.
 
 The combat tests exercise the production event handler with a mock game, including a simulated exception, a replaced target and an immune phase. One group varies attack speeds, attack powers and the modifier across 1,296 combinations. This checks the arithmetic with direct damage and no game bonuses. The potion and spawn fixtures use invented data. The installer uses temporary files and fixture hashes.
 

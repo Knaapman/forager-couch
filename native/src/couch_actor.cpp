@@ -214,7 +214,7 @@ struct Preview {
     float x=0, y=0, ax=0, ay=0;
     double cx=0, cy=0;
     ULONGLONG updated=0;
-    bool danger=false;
+    bool danger=false,explicitAim=false;
 };
 Preview preview;
 int host=0;
@@ -451,10 +451,40 @@ bool ShowAim() {
            !home::SettingsOpen() && !couch_items::BagOpen() && !couch_input::SharedMenu();
 }
 
+// Match the native controller's open, outlined corners in room pixels.
+// Both camera passes use the same world location without a HUD transform.
+void PickMarker(double x,double y,int color) {
+    static const char* rect=BuiltinAddress("draw_rectangle_color")?"draw_rectangle_color":
+                            BuiltinAddress("draw_rectangle_colour")?"draw_rectangle_colour":nullptr;
+    auto block=[&](double l,double t,double r,double b,double shade) {
+        if(rect) gui::Call(rect,{l,t,r,b,shade,shade,shade,shade,0});
+        else gui::Fill({l,t,r,b},int(shade));
+    };
+    for(int outline:{1,0}) {
+        const int tint=outline?0:color;
+        for(double sx:{-1.,1.}) for(double sy:{-1.,1.}) {
+            const double u=x+sx*7., v=y+sy*7.;
+            const double hx=u-2.*sx, vy=v-3.*sy;
+            block(hx-3.-outline,v-1.-outline,hx+3.+outline,v+1.+outline,tint);
+            block(u-1.-outline,vy-2.-outline,u+1.+outline,vy+2.+outline,tint);
+        }
+    }
+}
+
 void DrawAim() {
-    if (!preview.updated || GetTickCount64()-preview.updated>90 || !ShowAim()) return;
-    if (preview.target>0 && !FindInstance(preview.target)) return;
+    if (!preview.updated || GetTickCount64()-preview.updated>300 || preview.tool!=current.id || !ShowAim()) return;
+    if(preview.target>0) {
+        auto* target=FindInstance(preview.target);
+        if(!target || IsDeactivated(target) || (current.kind==Pick && Health(preview.target)<=0)) return;
+    }
     const double x=std::round(preview.cx), y=std::round(preview.cy);
+    if(current.kind==Pick) {
+        if(preview.target || preview.danger) {
+            PickMarker(x,y,preview.danger?gui::Rgb(255,131,129):home::Color(home::Config().color2));
+            return;
+        }
+        if(!preview.explicitAim) return;
+    }
     const int navy=gui::Rgb(15,26,44);
     const int color=preview.danger ? gui::Rgb(255,131,129) : preview.target>0 ? gui::Rgb(255,230,117) : home::Color(home::Config().color2);
     // Open centre keeps the sprite visible. Draw with explicit colours
@@ -587,12 +617,14 @@ void Step() {
     if (warning > 0) --warning;
     if (retryAmmo>0) --retryAmmo;
 }
-void Aim(CInstance* p2,float x,float y,float ax,float ay,bool aiming) {
-    if (!aiming || !p2 || !ShowAim()) {preview={}; return;}
+void Aim(CInstance* p2,float x,float y,float ax,float ay,bool enabled,bool explicitAim) {
+    // The left stick and last heading are valid pickaxe directions too.
+    // Keep ranged previews off until the player aims or attacks.
+    if (!enabled || !p2 || !ShowAim() || (!explicitAim && current.kind!=Pick)) {preview={}; return;}
     const auto now=GetTickCount64();
     const bool refresh=!preview.updated || now-preview.updated>90 || preview.tool!=current.id ||
-        preview.delay<=0 || std::abs(ax-preview.ax)+std::abs(ay-preview.ay)>.5f ||
-        std::abs(x-preview.x)+std::abs(y-preview.y)>6;
+        preview.delay<=0 || std::abs(ax-preview.ax)+std::abs(ay-preview.ay)>.22f ||
+        std::abs(x-preview.x)+std::abs(y-preview.y)>3 || (explicitAim && !preview.explicitAim);
     if(current.kind==Shovel) {
         // Native controller digging targets the tile beneath the player.
         // Outline that tile as a location aid, not a legality prediction.
@@ -652,6 +684,7 @@ void Aim(CInstance* p2,float x,float y,float ax,float ay,bool aiming) {
             preview.cx=(GetBuiltinReal(target,va::YYVar_bbox_left)+GetBuiltinReal(target,va::YYVar_bbox_right))*.5;
             preview.cy=(GetBuiltinReal(target,va::YYVar_bbox_top)+GetBuiltinReal(target,va::YYVar_bbox_bottom))*.5;
         } else if(!preview.danger) {
+            if(preview.target) preview.delay=0;
             preview.target=0;
             preview.cx=x+16.*ax;
             preview.cy=y+16.*ay;
@@ -659,6 +692,7 @@ void Aim(CInstance* p2,float x,float y,float ax,float ay,bool aiming) {
     }
     preview.updated=now;
     preview.tool=current.id;
+    preview.explicitAim=explicitAim;
 }
 
 void DrawShot() {
@@ -702,6 +736,12 @@ int Period() {
     // the extra recharge time but keeps P2's normal swing cadence.
     if(Rod(current.kind) && !scepter) return (std::max)(period,current.kind==Thunder?24:36);
     return current.kind==Shovel?(std::max)(20,period):period;
+}
+// The native controller step chooses a different arc on each side.
+// The mirrored hand already changes the sprite transform, so the two
+// rotations do not have the same magnitude.
+float ToolSwing(float facing,float recoil) {
+    return (facing>0 ? -120.f : 140.f)*std::clamp(recoil,0.f,1.f);
 }
 float AttackEnergy() {
     if(Rod(current.kind)) return current.kind==Thunder?.5f:.75f;

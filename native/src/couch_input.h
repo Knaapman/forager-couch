@@ -34,6 +34,7 @@ unsigned FocusEpoch();
 void Reward(int instance);
 void GuardGuestExit();
 void Personal(bool available, bool open); // joined gameplay only; false,false on menus/leave
+void PanelButtons(Pad& guest,bool left,bool right); // require a fresh hold for the shared screen
 void FullMenu(); // P1 Y in personal pack: request vanilla Items while available
 void SetSharedMenu(bool active, bool openBag = false);
 bool SharedMenu();

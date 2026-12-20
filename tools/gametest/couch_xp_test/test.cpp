@@ -92,7 +92,7 @@ double ToReal(const RValue& v) {
 }
 void Free(RValue* v) {*v={};}
 CInstance* FindInstance(int id) {return id==101?&sim::owner:id==202?&sim::guest:nullptr;}
-RValue* GlobalVar(int key) {static RValue world=Real(1);CHECK(key==slot::saveFile);return &world;}
+RValue* GlobalVar(int key) {static RValue world=Real(4);CHECK(key==slot::saveFile);return &world;}
 double CallReal(CInstance*,const char*,std::initializer_list<double>) {CHECK(false);return 0;}
 bool CallBuiltin(const char* name,CInstance* who,int n,RValue* values,RValue* out) {
     CHECK(std::strcmp(name,"object_is_ancestor")==0 && n==2);
@@ -204,6 +204,13 @@ void Combat() {
     g_imageDelta=reinterpret_cast<uintptr_t>(&top)-va::StackTraceTop;
     frame.name="gml_Object_parObject_Destroy_0";
     auto& tags=coop::mining::tags;tags.Begin(2);
+    auto& save=*GlobalVar(slot::saveFile);
+    for(double invalid:{-1.,4.5,100.}) {
+        save=Real(invalid);
+        CHECK(coop::mining::World(&owner)==-1);
+    }
+    save=Real(4);
+    CHECK(coop::mining::World(&owner)==4);
     Fire(Real(1),1);const double carry=coop::couch_xp::team.carry;
     tags.Mark(&owner,owner.id,85);tags.Begin(2);
     Fire(Real(9),9,false,true);
@@ -213,6 +220,26 @@ void Combat() {
     Fire(Real(9),5);
     tags.Clear();Reset(2);
     puts("PASS rod XP is paid in full without spending manual fractions or exempting an unrelated caller");
+    auto& meter=coop::balance::meter;
+    for(int mode:{-1,0,1,2}) {
+        const int pace=mode<0?0:mode;
+        Reset(pace);
+        active=mode>=0;
+        meter.Step(true,active,pace,{});
+        tags.Begin(pace,true);
+        tags.Mark(&owner,owner.id,85);tags.Begin(pace,true);
+        frame.name="gml_Object_parObject_Destroy_0";
+        Fire(Real(9),9,false,true);
+        const int other=pace==2?5:pace==1?6:9;
+        Fire(Real(9),other,false,!pace); // same resource cannot match twice
+        tags.Mark(&owner,owner.id,85);tags.Begin(pace,true);tags.Begin(pace,true);
+        Fire(Real(9),other,false,!pace); // expired mark remains unclassified
+        CHECK(meter.sample.xpBase==27 && meter.sample.xpAward==9+2*other);
+        CHECK(meter.sample.rodAwards==1 && meter.sample.rodXp==9);
+        meter.Flush();tags.Clear();
+    }
+    Reset(2);
+    puts("PASS solo and all team paces distinguish only a confirmed rod award, leaving repeat and late XP unclassified");
     puppet::Puppet puppet2{};
     puppet2.player=coop::couch::kPeer;puppet2.id=guest.id;puppet2.instance=&guest;
     puppet::g_puppets.push_back(puppet2);

@@ -6,6 +6,7 @@
 #include "log.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <vector>
 
@@ -17,6 +18,7 @@ constexpr int kCrafting=0x146;
 constexpr int kOriginal=0x149, kDuration=0x14C, kUiCrafting=215; // stations.cpp
 constexpr int kTimer=0x14D, kTimerTarget=0x14E;
 constexpr int kMaxBatch=10;
+constexpr int kFurnaceMax=100;
 constexpr int kRows=4;
 constexpr uint32_t kMaxCraft=0x008406F0; // GetItemMaxCraftAmount(item)
 constexpr uint32_t kItemGet=0x006C5F10;
@@ -49,6 +51,8 @@ struct Panel {
     Phase phase=Phase::Browse;
     int row=0;
     int quantity=1;
+    int previewed=0;
+    bool batchChord=false;
     int tick=0;
     int axis=0;
     int warning=0;
@@ -120,6 +124,17 @@ std::string Kind(CInstance* station) {
 
 int Integer(double n) { return n>=0 && n<=1000000000 && n==std::floor(n) ? int(n) : -1; }
 
+int TotalCost(int per,int quantity) {
+    if(per<=0 || quantity<=0 || per>(std::numeric_limits<int>::max)()/quantity) return -1;
+    return per*quantity;
+}
+
+bool BasicFurnace(int item,const Cost& cost) {
+    if(item==4) return cost.size()==1 && cost[0]==std::make_pair(0,2);
+    return item>=23 && item<=25 && cost.size()==2 &&
+           cost[0]==std::make_pair(item-22,2) && cost[1]==std::make_pair(4,1);
+}
+
 int Read(CInstance* first,uint32_t scriptId,int item,int field=-1) {
     RValue arg=Real(item), key=Real(field), out{};
     RValue* args[]={&arg,&key};
@@ -173,8 +188,7 @@ Cost Ingredients(CInstance* first,int item,bool extended=false,bool requireField
     Free(&items);
     // Other recipes need either a matching catalog entry or a verified batch.
     if(extended) return cost;
-    if (item==4 && cost==Cost{{0,2}}) return cost;
-    if (item>=23 && item<=25 && cost==Cost{{item-22,2},{4,1}}) return cost;
+    if(BasicFurnace(item,cost)) return cost;
     return {};
 }
 
@@ -379,8 +393,9 @@ bool Paid(const Counts& before,const Counts& after,const Cost& cost,int runs) {
     Counts expected=before;
     for(auto [id,qty]:cost) {
         auto it=expected.find(id);
-        if(it==expected.end() || it->second<qty*runs) return false;
-        it->second-=qty*runs;
+        const int needed=TotalCost(qty,runs);
+        if(it==expected.end() || needed<0 || it->second<needed) return false;
+        it->second-=needed;
         if(!it->second) expected.erase(it);
     }
     return expected==after;
@@ -446,7 +461,7 @@ int Available(CInstance* first,const Recipe& recipe,std::vector<int>* stock=null
     for (const auto& entry:recipe.cost) {
         const int have=Read(first,kItemCount,entry.first);
         if(stock) stock->push_back(have);
-        n=(std::min)(n,have/entry.second);
+        n=entry.second>0?(std::min)(n,have/entry.second):0;
     }
     return std::clamp(n,0,recipe.batchLimit);
 }
@@ -470,19 +485,25 @@ void Refresh(CInstance* first,Panel& ui) {
         }
     }
     const int limit=(std::max)(1,ui.recipes[ui.row].available);
-    ui.quantity=std::clamp(ui.quantity,1,limit);
+    // Keep an oversized request intact until the owner deliberately edits
+    // it. A partner spending materials must not silently reduce an order.
+    if(ui.quantity>kMaxBatch) {
+        if(ui.quantity>limit) ui.previewed=0;
+    } else ui.quantity=std::clamp(ui.quantity,1,limit);
 }
 
 void ListRecipes(CInstance* first,Panel& ui) {
     ui.recipes.clear();
     ui.row=0;
     ui.quantity=1;
+    ui.previewed=0;
+    ui.batchChord=false;
     if(ui.target.object==kFurnace) for (const int item : {4,23,24,25}) {
         auto cost=Ingredients(first,item);
         if (cost.empty() || Read(first,kItemGet,item,12)!=1) continue;
         for (auto ingredient:cost)
             Log("couch: recipe=%d needs %d of item %d",item,ingredient.second,ingredient.first);
-        ui.recipes.push_back({item,couch_items::Label(first,item),0,cost,0,{}});
+        ui.recipes.push_back({item,couch_items::Label(first,item),0,cost,0,{},false,kFurnaceMax});
     }
     AddSupplies(first,ui);
     auto it=learned.find(ui.target.object);
@@ -494,8 +515,13 @@ void ListRecipes(CInstance* first,Panel& ui) {
     Refresh(first,ui);
 }
 
-bool Affordable(CInstance* first,const Recipe& recipe,int quantity) {
-    return quantity>=1 && quantity<=kMaxBatch && Valid(first,recipe) && Available(first,recipe)>=quantity;
+bool LargeAllowed(const Candidate& target,const Recipe& recipe) {
+    return target.object==kFurnace && recipe.batchLimit==kFurnaceMax &&
+           !recipe.recognized && !recipe.expectedDuration && BasicFurnace(recipe.item,recipe.cost);
+}
+bool Affordable(CInstance* first,const Candidate& target,const Recipe& recipe,int quantity) {
+    return quantity>=1 && quantity<=kFurnaceMax && (quantity<=kMaxBatch || LargeAllowed(target,recipe)) &&
+           Valid(first,recipe) && Available(first,recipe)>=quantity;
 }
 
 void Change(CInstance* first,uint32_t fn,int item,int n) {
@@ -511,6 +537,7 @@ bool Start(CInstance* first,CInstance* actor,const Candidate& target,const Recip
     constexpr int original=kOriginal, duration=kDuration;
     constexpr uint32_t gain=0x006AC690;
     const int station=target.id;
+    if(!Affordable(first,target,recipe,quantity)) return false;
     RValue time=Real(Read(first,kItemGet,recipe.item,7));
     if (time.real<=0 || time.real>3600 || !InReach(first,actor,target) || !Idle(first,station) ||
         (recipe.expectedDuration && time.real!=recipe.expectedDuration)) return false;
@@ -533,7 +560,8 @@ bool Start(CInstance* first,CInstance* actor,const Candidate& target,const Recip
     Counts baseline;
     for (auto [id,per]:recipe.cost) {
         const int before=Read(first,kItemCount,id);
-        if(before<per*quantity) return false;
+        const int needed=TotalCost(per,quantity);
+        if(needed<0 || before<needed) return false;
         baseline.emplace(id,before);
     }
     Cost paid;
@@ -557,7 +585,8 @@ bool Start(CInstance* first,CInstance* actor,const Candidate& target,const Recip
         return false;
     };
     for (auto entry:recipe.cost) {
-        entry.second*=quantity;
+        entry.second=TotalCost(entry.second,quantity);
+        if(entry.second<0) return rollback();
         const int before=Read(first,kItemCount,entry.first);
         if (before!=baseline.at(entry.first) || !InReach(first,actor,target) ||
             !Idle(first,station)) return rollback();
@@ -781,7 +810,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
             if(waiting) {
                 // A cancelled multi-run job or an unreadable price must not
                 // trigger a replacement purchase. Never resize a queued job.
-                if(ui.job.runs==1 && !taken && Affordable(first,ui.recipes[ui.row],ui.quantity))
+                if(ui.job.runs==1 && !taken && Affordable(first,ui.target,ui.recipes[ui.row],ui.quantity))
                     Commit(first,actor,owner);
                 else {
                     Close(owner);
@@ -792,6 +821,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
                 // screen cannot start anything once this becomes an idle menu.
                 ui.job={};
                 ui.phase=Phase::Browse;
+                ui.previewed=0;
                 const int shown=ui.quantity;
                 Refresh(first,ui);
                 ui.batchChanged|=shown!=ui.quantity;
@@ -857,7 +887,13 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         return true;
     }
     if(ui.recipes.empty()) return false;
-    const bool confirm=alone(XINPUT_GAMEPAD_A);
+    constexpr unsigned chord=couch_input::kRT|XINPUT_GAMEPAD_X;
+    // Track both halves until the last release, even if stock was too
+    // low for a large preview. A fresh A must be a separate gesture.
+    const bool releasingChord=ui.batchChord && (pad.released&chord);
+    if((pad.down&chord)==chord) ui.batchChord=true;
+    else if(!(pad.down&chord)) ui.batchChord=false;
+    const bool confirm=alone(XINPUT_GAMEPAD_A) && !releasingChord;
     // Confirm only a quantity the player has already seen. A simultaneous
     // inventory change must not turn a requested batch into a smaller purchase.
     if (++ui.tick%12==0 && !confirm) {
@@ -878,6 +914,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         ui.warning=0;
         ui.batchChanged=false;
         ui.quantity=1;
+        ui.previewed=0;
         if(page) {
             const int pages=(n+kRows-1)/kRows;
             ui.row=(std::min)(n-1,((ui.row/kRows+pages+page)%pages)*kRows+ui.row%kRows);
@@ -887,12 +924,33 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     const int adjust=int(bool(pad.pressed & XINPUT_GAMEPAD_DPAD_RIGHT))-
                      int(bool(pad.pressed & XINPUT_GAMEPAD_DPAD_LEFT));
     const bool changeBatch=(pad.pressed & XINPUT_GAMEPAD_X)!=0;
+    if(changeBatch && (pad.down&couch_input::kRT)) {
+        // RT on the job page still means repeat. Here, X must be a fresh
+        // press. Allow LT to remain held from the station shortcut.
+        if(delta || page || (pad.down&chord)!=chord || (pad.down&~(chord|couch_input::kLT)) ||
+           (pad.pressed&~(chord|couch_input::kLT))) return false;
+        const int shown=ui.quantity;
+        Refresh(first,ui);
+        ui.batchChanged|=shown!=ui.quantity;
+        const auto& r=ui.recipes[ui.row];
+        if(LargeAllowed(ui.target,r) && r.available>kMaxBatch) {
+            ui.quantity=r.available;
+            ui.previewed=0;
+            ui.warning=0;
+            ui.batchChanged=false;
+        }
+        return false;
+    }
     if (adjust || changeBatch) {
         ui.batchChanged=false;
+        ui.previewed=0;
         Refresh(first,ui);
         const int cap=ui.recipes[ui.row].available;
-        if(changeBatch) ui.quantity=ui.quantity==1?(std::max)(1,cap):1;
-        else ui.quantity=std::clamp(ui.quantity+adjust,1,(std::max)(1,cap));
+        const int normal=std::clamp(cap,1,kMaxBatch);
+        if(changeBatch) ui.quantity=ui.quantity==1?normal:1;
+        else if(ui.quantity>kMaxBatch) {
+            if(adjust<0 || ui.quantity<cap) ui.quantity+=adjust;
+        } else ui.quantity=std::clamp(ui.quantity+adjust,1,normal);
         ui.warning=cap?0:75;
     }
     if (confirm && !delta && !adjust && !page && !changeBatch) {
@@ -904,7 +962,11 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
             ui.warning=0;
             return false;
         }
-        if (!Affordable(first,chosen,quantity)) {
+        if(quantity>kMaxBatch && (ui.previewed!=quantity || (pad.released&chord))) {
+            Refresh(first,ui);
+            return false;
+        }
+        if (!Affordable(first,ui.target,chosen,quantity)) {
             Refresh(first,ui);
             ui.warning=75;
             return false;
@@ -922,7 +984,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
 
 void Draw(CInstance* world,bool bottom,int owner) {
     if (!Active(owner)) return;
-    const auto& ui=ForOwner(owner);
+    auto& ui=ForOwner(owner);
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
     const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
     const double x=owner==1 ? (bottom && w>1.55*h ? .109*w : 24*s) :  w-456*s;
@@ -977,17 +1039,17 @@ void Draw(CInstance* world,bool bottom,int owner) {
         text(18,309,taken?"partner queued a batch":"a next batch",.8,gold);
         if(!taken) text(412,309,"rt repeat",.78,gold,gui::kAlignRight);
         text(18,344,Tracking(ui,owner)?"x stop reminder":"x alert when free",.8,accent);
-        if(!taken) text(18,378,"y native action   may pause",.72,white);
+        if(!taken) text(18,378,"hold y   may pause job",.72,white);
         return;
     }
     if(ui.recipes.empty()) {
         text(18,89,"repeat a recipe",.94,gold);
-        text(18,136,"y opens the full menu",.8,white);
+        text(18,136,"hold y for full menu",.8,white);
         text(18,173,"craft 2 at once from your bag",.73,white);
         text(18,210,"then use lt+a here again",.8,white);
         text(18,270,"only matching recipes",.8,white);
         text(18,300,"appear for this session",.8,white);
-        text(18,380,"y full menu   pauses both",.77,gold);
+        text(18,380,"hold y   full menu pauses both",.77,gold);
         return;
     }
     const int start=ui.row/kRows*kRows;
@@ -1004,27 +1066,36 @@ void Draw(CInstance* world,bool bottom,int owner) {
     }
     band(224,2,gui::Rgb(46,66,92));
     const bool dutch=home::Config().dutch!=0;
-    text(18,246,"have / need",.77,white);
+    const auto& recipe=ui.recipes[ui.row];
+    const bool large=ui.quantity>kMaxBatch;
+    const bool shortfall=large && recipe.available<ui.quantity;
+    text(18,246,dutch?"heb / nodig":"have / need",.77,white);
     if(ui.batchChanged) text(412,246,"qty changed",.77,gold,gui::kAlignRight);
+    else if(shortfall) text(412,246,dutch?"tekort  x 1":"short  x 1",.75,gui::Rgb(255,154,151),gui::kAlignRight);
+    else if(LargeAllowed(ui.target,recipe) && recipe.available>kMaxBatch)
+        text(412,246,std::string(ui.quantity==1?"x 10  rt+x ":"x 1  rt+x ")+
+            std::to_string(recipe.available),.72,accent,gui::kAlignRight);
     else if(ui.warning) text(412,246,"check recipe",.77,gui::Rgb(255,154,151),gui::kAlignRight);
     else if(ui.recipes[ui.row].batchLimit==1) text(412,246,"one at a time",.72,accent,gui::kAlignRight);
     else text(412,246,ui.quantity==1?"x max":"x one",.77,accent,gui::kAlignRight);
-    const auto& recipe=ui.recipes[ui.row];
     const size_t columns=recipe.cost.size()>4?3:2;
     for (size_t i=0;i<recipe.cost.size();++i) {
         const auto ingredient=recipe.cost[i];
         const double left=24+418.*(i%columns)/columns,dy=275+32.*(i/columns);
-        const int have=recipe.stock[i], need=ingredient.second*ui.quantity;
+        const int have=recipe.stock[i], need=TotalCost(ingredient.second,ui.quantity);
         couch_items::DrawIcon(world,ingredient.first,x+left*s,y+dy*s,23*s);
         auto label=(have<0?std::string("?"):std::to_string(have))+" / "+std::to_string(need);
         text(left+18,dy,label,(std::min)(.79,(columns==2?8.:5.)/label.size()),have<need?gui::Rgb(250,148,148):white);
     }
     band(330,2,gui::Rgb(46,66,92));
     const bool next=ui.phase==Phase::Next;
-    text(18,352,std::string(ui.batchChanged?"a review x":next?"a queue x":dutch?"a maak x":"a craft x")+std::to_string(ui.quantity),.8,accent);
-    text(412,352,dutch?"links/rechts aantal":"left/right qty",.72,gold,gui::kAlignRight);
+    const char* action=shortfall?(dutch?"nodig x":"need x"):ui.batchChanged?"a review x":
+                       next?(dutch?"a plan x":"a queue x"):dutch?"a maak x":"a craft x";
+    text(18,352,std::string(action)+std::to_string(ui.quantity),.8,accent);
+    text(412,352,dutch?"l/r aantal":"left/right qty",.72,gold,gui::kAlignRight);
     if(taken) text(18,389,"partner queued a batch",.75,gold);
     else if(next) text(18,389,"starts when free   "+std::to_string(ui.job.runs)+" left",.73,gold);
-    else text(18,389,"y full menu   pauses both",.75,gold);
+    else text(18,389,"hold y   full menu pauses both",.75,gold);
+    if(large && !shortfall && !taken) ui.previewed=ui.quantity;
 }
 } // namespace coop::couch_craft

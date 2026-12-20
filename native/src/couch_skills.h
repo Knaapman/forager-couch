@@ -54,6 +54,7 @@ struct Page {
     Tree tree;
     int skill=0,charge=0,axis=0,repeat=0,refresh=0,notice=0;
     bool open=false,release=false,fallback=false;
+    bool shortcut=false,waitLeft=false;
 };
 inline void Open(Page& page,yyc::CInstance* first,int skill=0) {
     page={};
@@ -201,7 +202,7 @@ void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar
         gui::Fill({x+(cx-r)*s,y+(cy-r)*s,x+(cx+r)*s,y+(cy+r)*s},color);
     };
     text(18,27,owner==1?"team skills  p1":"team skills  p2",.86,tint);
-    text(408,27,"b tools",.76,white,gui::kAlignRight);
+    text(408,27,page.shortcut?"b close":"b tools",.76,white,gui::kAlignRight);
     bar(48,2,muted);
     for(int i=0;i<64;++i) {
         const int cx=30+20*Column(i)+(i&16?4:0),cy=72+20*Row(i)+(i&32?4:0);
@@ -237,7 +238,7 @@ void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar
     if(entry.lines.empty()) text(18,291,"see gear > skills",.74,white);
     bar(343,2,muted);
     if(page.fallback || !tree.valid) {
-        text(18,362,"y for full tree",.77,tint);
+        text(18,362,"hold y for full tree",.77,tint);
         text(18,389,"use gear > skills",.7,white);
     } else if(page.charge) {
         text(18,364,"learn for both",.78,tint);
@@ -249,7 +250,7 @@ void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar
             page.release && state==1 && tree.points?"release a first":state==1?
             (tree.points?"hold a   learn for both":"need 1 shared point"):"move with stick or d-pad";
         text(18,363,hint,.72,tint);
-        text(18,389,"y   full menu     gear > skills",.64,white);
+        text(18,389,"hold y   gear > skills",.64,white);
     }
 }
 } // namespace coop::couch_skills

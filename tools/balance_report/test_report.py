@@ -53,6 +53,53 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(group["perActiveMinute"]["xpAward"], 55)
         self.assertEqual([x["steps"] for x in data["samples"]], [5400, 1800])
 
+    def test_matched_rods_and_other_xp_use_weighted_totals(self):
+        data = report.analyze([
+            sample(steps=3600, xpBase=90, xpAward=50, rodAwards=0, rodXp=0),
+            sample(steps=900, xpBase=20.25, xpAward=20.25, rodAwards=3, rodXp=20.25),
+            sample(),
+        ])
+        split, old = data["groups"]
+        self.assertEqual(split["total"]["rodAwards"], 3)
+        self.assertEqual(split["total"]["rodXp"], 20.25)
+        self.assertEqual(split["total"]["otherBase"], 90)
+        self.assertEqual(split["total"]["otherAward"], 50)
+        self.assertEqual(split["perActiveMinute"]["otherAward"], 40)
+        self.assertEqual(split["perActiveMinute"]["rodXp"], 16.2)
+        self.assertEqual(split["rodSharePercent"], round(100 * 20.25 / 70.25, 2))
+        self.assertEqual(data["samples"][1]["otherAward"], 0)
+        self.assertNotIn("rodSharePercent", old)
+        self.assertNotIn("rodXp", old["total"])
+        self.assertNotIn("otherAward", old["perActiveMinute"])
+
+    def test_solo_normal_and_zero_awards(self):
+        data = report.analyze([
+            sample(mode=mode, pace=0, xpBase=20, xpAward=20, rodAwards=1, rodXp=5)
+            for mode in ("solo", "coop")
+        ] + [sample(pace=2, xpBase=1, xpAward=0, rodAwards=0, rodXp=0)])
+        solo, normal, empty = data["groups"]
+        for group in (solo, normal):
+            self.assertEqual(group["total"]["otherAward"], 15)
+            self.assertEqual(group["rodSharePercent"], 25)
+        self.assertIsNone(empty["rodSharePercent"])
+        self.assertEqual(empty["total"]["otherBase"], 1)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            report.display(1, data, False)
+        self.assertIn("25% of awarded XP", output.getvalue())
+        self.assertIn("unmatched rods", output.getvalue())
+        self.assertIn("No XP awarded", output.getvalue())
+
+    def test_incomplete_or_impossible_rod_subtotals_are_not_estimates(self):
+        data = report.analyze([
+            sample(rodAwards=1), sample(rodXp=0), sample(rodAwards=0, rodXp=2),
+            sample(rodAwards=1, rodXp=51), sample(rodAwards=1, rodXp=10, xpBase=9),
+            sample(rodAwards=1, rodXp=-1), sample(rodAwards=1.5, rodXp=1),
+            sample(rodAwards=1, rodXp=3, otherAward=999),
+        ])
+        self.assertEqual(data["invalidWindowLines"], list(range(1, 8)))
+        self.assertEqual(data["samples"][0]["otherAward"], 47)
+
     def test_no_blending_modes_settings_or_partial_coverage(self):
         data = report.analyze([
             sample(mode="solo"), sample(), sample(pace=2), sample(pace=2, preset="classic"),

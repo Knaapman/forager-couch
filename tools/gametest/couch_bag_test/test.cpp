@@ -1643,6 +1643,17 @@ int main() {
     }
     std::puts("PASS placement coexists with the partner pack, closes for either full menu and clears on disconnect");
 
+    begin();
+    CHECK(HostStation(&yyc::furnace) && craft::Active(1) && !fake::debits);
+    CHECK(!frame(confirm,0) && !fake::debits && !fake::menu);
+    CHECK(!frame(confirm,0) && !fake::debits && craft::Active(1));
+    CHECK(!frame(0,0) && !fake::debits);
+    CHECK(!frame(cancel,0) && !craft::Active(1));
+    CHECK(frame(0,up) && BagOpen(2));
+    CHECK(HostStation(&yyc::furnace) && !HostStation(&yyc::furnace));
+    CHECK(frame(0,0) && BagOpen(2) && craft::Active(1) && !fake::debits);
+    CHECK(frame(cancel,0) && BagOpen(2) && !craft::Active(1));
+    std::puts("PASS P1 native interaction opens personal station, preserves P2 pack, requires fresh confirmation");
     constexpr unsigned quick=couch_input::kLT | confirm;
     begin();fake::blocker=123;
     CHECK(frame(quick,quick) && !craft::Active(1) && !craft::Active(2) && !fake::menu && !fake::debits);
@@ -1712,6 +1723,10 @@ int main() {
         turn(up,up);turn(0,down);pause();
         CHECK(BagOpen(3-owner) && BookmarkBag(3-owner).item==1);
         begin();
+        turn(up,left);turn(0,0);turn(0,right);pause();
+        CHECK(BookmarkBag(3-owner).quickSkills && BookmarkBag(3-owner).skill==16);
+        turn(0,cancel);CHECK(!BagOpen(3-owner));
+        begin();
         turn(up,up);turn(0,XINPUT_GAMEPAD_LEFT_THUMB);turn(0,right);pause();
         CHECK(BookmarkBag(3-owner).requests);
         begin();
@@ -1780,9 +1795,15 @@ int main() {
     std::puts("PASS P2 talk, changed item requirement re-confirmation and one native dialogue handoff");
     std::puts("PASS no invisible, unfocused or unsupported NPC request confirmation");
     begin();fake::stationX=130;fake::reqLength=0;fake::delayed=true;
+    grid[3]={54,2};share[54]=1;
+    fake::hostEnergy=20;coop::home::Data().energy=10;
+    frame(0,confirm);CHECK(Confirmation()=="a again to talk");
+    frame(0,down);CHECK(!fake::debits && Confirmation().empty());
     frame(0,confirm);CHECK(Confirmation()=="a again to talk");frame(0,confirm);
     CHECK(!fake::menu && !fake::shared && fake::conversations==2);
-    frame(0,0);fake::menu=true;frame(0,0);CHECK(fake::shared);
+    frame(down,down);frame(left,left);
+    CHECK(!fake::debits && !BagOpen(1) && !BagOpen(2));
+    fake::menu=true;frame(0,0);CHECK(fake::shared);
     fake::requestCount=0;fake::delayed=false;fake::reqLength=2;
     std::puts("PASS delayed native dialogue is assigned to P2 with no automatic input");
     for(int object : {150,151,152}) {

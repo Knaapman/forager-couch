@@ -32,6 +32,9 @@ int mainId=100,portraits=0,hearts=0,partials=0,frames=0;
 double spriteWidth=32;
 double width=1280,height=720;
 bool browsing[2]{},missing=false,shared=false,settings=false,aim=false,firstAim=false;
+bool menu=false,death=false,hints=true;
+int covering=-1,originalPasses=0,hudPasses=0,beginPasses=0,endPasses=0,assetQueries=0;
+std::string scriptText;
 std::vector<std::string> labels;
 std::map<int,yyc::RValue> edges;
 int writes=0;
@@ -53,6 +56,14 @@ namespace yyc {
 using sim::islands;
 uintptr_t g_imageDelta=0;
 RValue Real(double x){RValue v{};v.real=x;return v;}
+RValue String(const char* text) {
+    sim::scriptText=text;
+    RValue value{};value.kind=kString;return value;
+}
+std::string ToString(const RValue& value) {
+    CHECK(value.kind==kString);
+    return sim::scriptText;
+}
 double ToReal(const RValue& x){return x.real;}
 bool IsNumber(const RValue& x){return x.kind==kReal;}
 void Free(RValue*){}
@@ -105,6 +116,19 @@ template<> EventFn At<EventFn>(uint32_t addr) {
     return MakeOffers;
 }
 bool CallBuiltin(const char* name,CInstance* p,int n,RValue* args,RValue* out) {
+    if(std::string(name)=="asset_get_index") {
+        CHECK(n==1 && args->kind==kString);++sim::assetQueries;
+        const auto text=ToString(*args);
+        *out=Real(text=="objText"?410:text=="objNewBuff"?412:text=="objNewSeed"?413:
+                  text=="assetCollision"?411:text=="fractional"?410.1:-1);
+        return true;
+    }
+    if(std::string(name)=="object_get_name") {
+        CHECK(n==1 && (args->real==410 || args->real==411 || args->real==412 || args->real==413));
+        *out=String(args->real==410?"objText":args->real==412?"objNewBuff":
+                    args->real==413?"objNewSeed":"objUnrelated");
+        return true;
+    }
     CHECK(std::string(name)=="array_length_1d" && p==&sim::one && n==1 && args[0].kind==kArray);
     *out=Real(islands.shortTable?77:80);
     return true;
@@ -164,6 +188,11 @@ template<> ScriptFn At<ScriptFn>(uint32_t addr) {
 }
 double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     const std::string name(fn); auto a=args.begin();
+    if(name=="instance_exists") {
+        CHECK(args.size()==1 && (a[0]==289 || a[0]==265 || a[0]==287 || a[0]==324 ||
+              a[0]==410 || a[0]==412 || a[0]==413));
+        return sim::covering==a[0];
+    }
     if(name=="display_get_gui_width") return sim::width;
     if(name=="display_get_gui_height") return sim::height;
     if(name=="instance_number") return a[0]==229 ? double(islands.signs.size()) : a[0]==228 && islands.native;
@@ -222,14 +251,17 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
 extern "C" MH_STATUS WINAPI MH_CreateHook(LPVOID,LPVOID,LPVOID*){CHECK(false);return MH_UNKNOWN;}
 namespace coop {void Log(const char*,...){}}
 namespace coop::puppet {yyc::CInstance* Instance(net::PeerId){return &sim::two;}}
-namespace coop::couch {bool Active(){return true;} bool P1Down(){return false;} bool NativeDeathActive(){return false;}}
+namespace coop::couch {bool Active(){return true;} bool P1Down(){return false;} bool NativeDeathActive(){return sim::death;}}
 namespace coop::couch_place {
 yyc::CInstance* Focus(int i){
     if(i==1 && sim::firstAim) return &sim::firstPreview;
     return i==2 && sim::aim?&sim::preview:nullptr;
 }
 }
-namespace coop::couch_items {bool BagOpen(int n){return sim::browsing[n-1];}}
+namespace coop::couch_items {
+bool BagOpen(int n){return sim::browsing[n-1];}
+bool FullScreenMenu(yyc::CInstance* first) {return first && sim::menu;}
+}
 namespace couch_input {
 bool SharedMenu(){return sim::shared;}
 unsigned FocusEpoch(){return sim::epoch;}
@@ -241,11 +273,14 @@ bool SettingsOpen(){return sim::settings;}
 void Notify(const std::string&,int){}
 void SaveSettings(){}
 int Color(int n){return n;}
-void Draw(yyc::CInstance*,int m){sim::mode=m;}
+void Draw(yyc::CInstance*,int m){
+    sim::mode=m;++sim::hudPasses;
+    sim::hints=gui::ContextHintsAllowed();
+}
 }
 namespace coop::gui {
-void Begin(yyc::CInstance*){}
-void End(){}
+void Begin(yyc::CInstance*){++sim::beginPasses;}
+void End(){++sim::endPasses;}
 double GuiWidth(){return sim::width;}
 double GuiHeight(){return sim::height;}
 void Text(double x,double y,const std::string& str,double scale,int,int) {
@@ -291,7 +326,8 @@ int main() {
     }
     puts("PASS horizontal split arrows stay by the divider, clear both actors and leave room for XP");
     cameras[0].visible=true;
-    original=originalGui=[](yyc::CInstance*,yyc::CInstance*){};
+    original=[](yyc::CInstance*,yyc::CInstance*){};
+    originalGui=[](yyc::CInstance*,yyc::CInstance*){++originalPasses;};
     auto frame=[](){
         labels.clear();edges.clear();
         SetViews(&one,&two,false);
@@ -336,6 +372,38 @@ int main() {
     puts("PASS 10800 moving frames, 6 resolutions, split and merge, preview focus, cull bounds and restoration");
     home::Config().view=2;two.x=1120;frame();
     CHECK(labels.size()==2 && labels[0]=="p2" && labels[1]=="p1");
+    {
+        const int before=originalPasses,draws=hudPasses,paint=frames;
+        // Feed only Draw GUI, just as when a native item card suspends
+        // player steps. A second reward must not briefly expose the HUD.
+        labels.clear();
+        for(int id:{289,289,412,413,265,287,324}) {
+            covering=id;
+            WorldGui(&one,&one);
+            CHECK(labels.empty() && frames==paint && hudPasses==draws);
+        }
+        covering=-1;death=true;WorldGui(&one,&one);
+        CHECK(originalPasses==before+8 && hudPasses==draws && frames==paint);
+        death=false;WorldGui(&one,&one);
+        CHECK(originalPasses==before+9 && hudPasses==draws+1 && hints && labels.size()==2);
+        CHECK(beginPasses==hudPasses && endPasses==hudPasses);
+    }
+    puts("PASS item, buff, seed, spirit orb, fade, loading and death screens preserve original GUI and suppress couch HUD until clear");
+    {
+        const int draws=hudPasses;
+        covering=410;browsing[0]=true;frame();
+        CHECK(!hints && labels.empty() && hudPasses==draws+1 && browsing[0] && gui::ContextHintsAllowed());
+        covering=411;frame();CHECK(hints && labels.size()==1 && browsing[0]);
+        covering=-1;menu=true;frame();CHECK(!hints && labels.empty());
+        menu=false;shared=true;frame();CHECK(!hints && labels.empty());
+        shared=false;browsing[0]=false;
+        covering=287;room=9;WorldGui(&one,&one);
+        CHECK(hudPasses==draws+5 && hints && beginPasses==endPasses && assetQueries==3);
+        for(const auto invalid:{"assetCollision","fractional","missing"})
+            CHECK(CoverObject(&one,invalid)==-1);
+        room=yyc::kRoomGame;covering=-1;frame();CHECK(hints && labels.size()==2);
+    }
+    puts("PASS dialogue and native menus mute contextual cues only, private panels stay drawn, unrelated assets and skill handoff remain untouched");
     browsing[0]=true;frame();CHECK(labels.size()==1 && labels[0]=="p1");
     browsing[0]=false;shared=true;frame();CHECK(labels.empty());
     shared=false;settings=true;frame();CHECK(labels.empty());
@@ -444,7 +512,7 @@ int main() {
             if(variant==5) islands.region=-1;
             if(variant==6) islands.amount=std::numeric_limits<double>::quiet_NaN();
             tap(2);tap(2);
-            CHECK(!islands.debits && !islands.saves && !islands.spawns && shows(2,"use y to buy"));
+            CHECK(!islands.debits && !islands.saves && !islands.spawns && shows(2,"hold y to buy"));
         }
         fresh();islands.failedDebit=true;tap(2);tap(2);
         CHECK(!islands.spawns && !islands.saves && islands.wallet==100);

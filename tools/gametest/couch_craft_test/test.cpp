@@ -31,6 +31,9 @@ bool missingSlot=false,menu=false,locked=false,failedWrite=false,brokenBag=false
 int fresh=0;
 int debits=0,gains=0,reads=0,time=90,limit=10,failItem=-1,jobSize=2,rowSize=7,fault=0,recipient=0;
 std::set<std::string> text;
+double screenW=1280,screenH=720;
+bool measure=false;
+double originX=0,originY=0,panelScale=1,previousEnd=0;
 }
 
 namespace yyc {
@@ -213,14 +216,26 @@ std::string Label(yyc::CInstance*,int id){
 void DrawIcon(yyc::CInstance*,int,double,double,double){}
 }
 namespace gui {
-double GuiWidth(){return 1280;}
-double GuiHeight(){return 720;}
-void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
-void Fill(const Rect& r,int,double){
-    CHECK(r.x1>=0 && r.y1>=0 && r.x2<=1280 && r.y2<=720 && (r.y1>=360 || r.y2<=360));
+double GuiWidth(){return sim::screenW;}
+double GuiHeight(){return sim::screenH;}
+void Box9(int,int,const Rect& r,double,double,int){
+    sim::originX=r.x1;sim::originY=r.y1;sim::panelScale=(r.x2-r.x1)/432.;
+    Fill(r,0,1.);
 }
-void Text(double x,double y,const std::string& s,double,int,int){
-    CHECK(x>=0 && x<=1280 && y>=0 && y<=720);sim::text.insert(s);
+void Fill(const Rect& r,int,double){
+    CHECK(r.x1>=0 && r.y1>=0 && r.x2<=GuiWidth() && r.y2<=GuiHeight() &&
+          (r.y1>=GuiHeight()/2 || r.y2<=GuiHeight()/2));
+}
+void Text(double x,double y,const std::string& s,double scale,int,int align){
+    CHECK(x>=0 && x<=GuiWidth() && y>=0 && y<=GuiHeight());sim::text.insert(s);
+    if(sim::measure) {
+        const auto row=int(.5+(y-sim::originY)/sim::panelScale);
+        if(row!=246 && row!=352) return;
+        // Approximate advance, not a pixel measurement of the game's font.
+        const double width=18.*scale*s.size();
+        if(align==kAlignLeft) sim::previousEnd=x+width;
+        else CHECK(align==kAlignRight && sim::previousEnd+4*sim::panelScale<=x-width);
+    }
 }
 }
 }
@@ -289,12 +304,166 @@ void FullCraft(CInstance& target,int owner,int runs=1) {
     CHECK(menu && !Active(owner));
     StartWatch();Buy(target,40,runs);EndWatch();Finish(target);
 }
+
+void FurnaceBatches() {
+    constexpr unsigned X=XINPUT_GAMEPAD_X, A=XINPUT_GAMEPAD_A, RT=couch_input::kRT;
+    constexpr unsigned big=RT|X;
+    auto prepare=[](int item=4,int material=240,int cap=1000) {
+        Reset();Ready();
+        station.kind=other.kind=kFurnace;
+        cost=item==4?std::vector<double>{0,2}:std::vector<double>{double(item-22),2,4,1};
+        bag={{item==4?0:item-22,material},{4,120}};
+        limit=cap;
+    };
+    for(int owner:{1,2}) for(int item:{4,23,24,25}) {
+        prepare(item); p2.x=0;
+        CHECK(Open(&p1,&station,owner));
+        CHECK(ForOwner(owner).quantity==1);
+        Press(owner,X);
+        CHECK(ForOwner(owner).quantity==10);
+        Press(owner,XINPUT_GAMEPAD_DPAD_RIGHT);
+        CHECK(ForOwner(owner).quantity==10);
+        Press(owner,X);Press(owner,big|A);CHECK(ForOwner(owner).quantity==1);
+        couch_input::Pad pad{};
+        pad.connected=true;pad.down=big|couch_input::kLT;pad.pressed=X;
+        Step(&p1,&p2,pad,owner);
+        CHECK(ForOwner(owner).quantity==100 && !debits);
+        Press(owner,A);CHECK(!debits); // no draw since selecting 100
+        Draw(&p1,true,owner);
+        CHECK(text.count("240 / 200") && text.count("a craft x100"));
+        CHECK(item==4 || text.count("120 / 100"));
+        pad.pressed=A;pad.down=RT|A;
+        Step(&p1,&p2,pad,owner);
+        pad.down=A;pad.released=RT;
+        Step(&p1,&p2,pad,owner);
+        pad.pressed=0;pad.down=0;pad.released=A;
+        Step(&p1,&p2,pad,owner);
+        CHECK(!debits);
+        Press(owner,A);
+        CHECK(station.item==item && station.runs==100 && station.duration==90);
+        CHECK(debits==(item==4?1:2) && !gains);
+        const int base=item==4?0:item-22;
+        CHECK(bag.at(base)==40 && bag.at(4)==(item==4?120:20));
+        CHECK(owner==1?spent.empty():spent.at(base)==200);
+    }
+    std::puts("PASS both owners, all four basic recipes, exact x100 costs, ordinary X cap, mandatory preview and safe chord release");
+
+    for(unsigned remain:{X,RT,big}) {
+        prepare(4,20); CHECK(Open(&p1,&station,1));
+        Press(1,big);Draw(&p1,true,1);
+        CHECK(hostPanel.quantity==1);
+        couch_input::Pad pad{};pad.connected=true;
+        pad.down=remain;pad.released=big&~remain;
+        Step(&p1,&p2,pad,1);
+        pad.pressed=pad.down=A;pad.released=remain;
+        Step(&p1,&p2,pad,1);CHECK(!debits);
+        Press(1,0);Press(1,A);CHECK(debits==1 && station.runs==1);
+    }
+
+    prepare(4,240,67); CHECK(Open(&p1,&station,1));
+    Press(1,big);Draw(&p1,true,1);CHECK(hostPanel.quantity==67);
+    Press(1,X);CHECK(hostPanel.quantity==1);
+    Press(1,big);Draw(&p1,true,1);Press(1,XINPUT_GAMEPAD_DPAD_LEFT);
+    CHECK(hostPanel.quantity==66);
+    Press(1,A);CHECK(!debits);Draw(&p1,true,1);Press(1,A);
+    CHECK(bag.at(0)==108 && station.runs==66);
+    prepare(4,23);CHECK(Open(&p1,&station,1));
+    Press(1,big);CHECK(hostPanel.quantity==11);
+    Press(1,XINPUT_GAMEPAD_DPAD_LEFT);Press(1,XINPUT_GAMEPAD_DPAD_RIGHT);
+    CHECK(hostPanel.quantity==10);
+    std::puts("PASS the lower of native cap and stock governs the preview, manual changes require review and ordinary arrows stop at ten");
+
+    for(int who:{1,2}) for(bool same:{false,true}) {
+        prepare(4,300);if(same) p2.x=0;
+        CHECK(Open(&p1,&station,1) && Open(&p1,same?&station:&other,2));
+        for(int i:{1,2}) { Press(i,big);Draw(&p1,true,i); }
+        Press(who,A); Press(3-who,A);
+        CHECK(debits==1 && bag.at(0)==100 && station.runs+other.runs==100);
+        if(!same) {
+            for(int i=0;i<30;++i) Press(3-who,0);
+            Draw(&p1,true,3-who);
+            CHECK(ForOwner(3-who).quantity==100 && text.count("need x100"));
+            Press(3-who,A);Press(3-who,A);CHECK(debits==1);
+            bag[0]=200;
+            Press(3-who,A);CHECK(debits==1);
+            Draw(&p1,true,3-who);Press(3-who,A);
+            CHECK(debits==2 && !bag.count(0) && station.runs==100 && other.runs==100);
+        }
+    }
+    std::puts("PASS shared stock and same-station races for either winner, no smaller payment or blind purchase after replenishment");
+
+    for(int scenario=0;scenario<5;++scenario) {
+        prepare(24);CHECK(Open(&p1,&station,1));
+        const auto initial=bag;
+        Press(1,big);Draw(&p1,true,1);
+        if(scenario==0) limit=99;
+        if(scenario==1) locked=true;
+        if(scenario==2) cost[1]=3;
+        if(scenario==3) failItem=4;
+        if(scenario==4) failedWrite=true;
+        Press(1,A);
+        CHECK(station.runs==0 && bag==initial && spent.empty());
+        CHECK(scenario<3?!debits:(debits==2 && gains==scenario-2));
+    }
+    std::puts("PASS stale native limits, recipe and unlock changes block payment, x100 failed charges and station writes refund exact debits");
+
+    for(bool enough:{false,true}) {
+        prepare(4,200); Busy(station,1); Press(1,A);
+        Press(1,big);Draw(&p1,true,1);CHECK(text.count("a queue x100"));
+        Press(1,A); CHECK(hostPanel.phase==Phase::Waiting && !debits);
+        station.runs=1;Press(1,0);Finish(station);
+        if(!enough) bag[0]=199;
+        Press(1,0);
+        CHECK(!Active(1));
+        CHECK(enough?(station.runs==100 && debits==1 && !bag.count(0)):
+                     (!station.runs && !debits && bag.at(0)==199 && note=="next batch cancelled"));
+    }
+    prepare();Busy(station,1);Press(1,A);Press(1,big);Draw(&p1,true,1);
+    Finish(station);Press(1,A);Press(1,A);CHECK(!debits);
+    Draw(&p1,true,1);Press(1,A);CHECK(debits==1 && station.runs==100);
+    std::puts("PASS exact x100 queue starts or cancels after stock changes and a newly idle station requires a fresh preview");
+
+    Teach();limit=1000;for(auto& it:bag) it.second=1000;
+    CHECK(Open(&p1,&station,1));Press(1,big);CHECK(hostPanel.quantity==1);
+    Press(1,X);CHECK(hostPanel.quantity==10);
+    prepare();rowSize=13;cost={22,2,4,1};bag={{22,500},{4,200}};labels[30]="glass";
+    CHECK(Open(&p1,&station,1) && !hostPanel.recipes.empty());
+    Press(1,big);CHECK(hostPanel.quantity==1);
+    Press(1,X);CHECK(hostPanel.quantity==10);
+    prepare(4,1000000000,1000000000);CHECK(Open(&p1,&station,1));
+    Press(1,big);CHECK(hostPanel.quantity==100);
+    auto r=hostPanel.recipes.front();
+    bool uncertain=false;
+    for(int count:{-1,0,101,(std::numeric_limits<int>::max)()})
+        CHECK(!Start(&p1,&p1,hostPanel.target,r,count,uncertain,1) && !debits);
+    r.recognized=true;
+    CHECK(!Start(&p1,&p1,hostPanel.target,r,100,uncertain,1) && !debits);
+    CHECK(TotalCost((std::numeric_limits<int>::max)(),100)<0 && TotalCost(21474836,100)==2147483600);
+    CHECK(TotalCost(21474837,100)<0 && TotalCost(1,0)<0 && TotalCost(-1,5)<0);
+    std::puts("PASS learned and secondary furnace recipes retain normal limits, oversized inputs and product overflow are rejected");
+
+    for(int dutch:{0,1}) for(int width:{640,1280,1920}) for(int owner:{1,2}) {
+        prepare();p2.x=0;
+        measure=true;screenW=width;screenH=width==640?480:width*9/16;
+        coop::home::Config().dutch=dutch;
+        CHECK(Open(&p1,&station,owner));Draw(&p1,true,owner);
+        CHECK(text.count("x 10  rt+x 100") && text.count(dutch?"heb / nodig":"have / need"));
+        Press(owner,big);Draw(&p1,true,owner);
+        CHECK(text.count(dutch?"a maak x100":"a craft x100") && text.count("x 1  rt+x 100"));
+        bag[0]=77;Press(owner,A);Draw(&p1,true,owner);
+        CHECK(text.count(dutch?"tekort  x 1":"short  x 1") && !debits);
+    }
+    measure=false;screenW=1280;screenH=720;coop::home::Config().dutch=0;
+    Reset();Ready();
+    std::puts("PASS English and Dutch bulk hints, costs and shortages at three simulated panel sizes for both owners");
+}
 }
 int main() {
     using namespace sim;
     using namespace coop::couch_craft;
     constexpr unsigned Y=XINPUT_GAMEPAD_Y,A=XINPUT_GAMEPAD_A,B=XINPUT_GAMEPAD_B,
         Right=XINPUT_GAMEPAD_DPAD_RIGHT,RB=XINPUT_GAMEPAD_RIGHT_SHOULDER;
+    FurnaceBatches();
     Ready();
     for(int k=0;k<200;++k) Observe(&p1,&p2,false);
     CHECK(reads==0);

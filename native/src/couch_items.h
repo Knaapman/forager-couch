@@ -11,6 +11,7 @@ void Draw(yyc::CInstance* p2);
 void Reset();
 void ClosePersonal();
 void HostStep(yyc::CInstance* first);
+bool HostStation(yyc::CInstance* station); // native P1 interaction, never the explicit full menu
 yyc::CInstance* SharedCollector(yyc::CInstance* other);
 void Pickup(yyc::CInstance* drop, yyc::CInstance* owner, yyc::EventFn collect);
 void Harvest(double x, double y);
@@ -22,6 +23,7 @@ struct PackMark {
     bool tools=false,requests=false,supplies=false;
     int supply=-1;
     int skill=-1;
+    bool quickSkills=false;
 };
 PackMark BookmarkBag(int owner);
 bool ResumeBag(yyc::CInstance* first,int owner,const PackMark& mark);
