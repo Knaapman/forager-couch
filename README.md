@@ -17,6 +17,12 @@
 
 > I made this for fun so my wife and I could play Forager together on the couch. I built on [melogo5’s open-source multiplayer mod](https://github.com/melogo5/forager-coop) and **100% vibe coded the couch co-op additions with AI**.
 
+## In development
+
+[1.3.4-dev source and screenshots](https://github.com/Knaapman/forager-couch/tree/dev/balance-1.3#controller-changes-in-134-dev) · [Steam test results](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/TESTS.md) · [Follow-up audit](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/docs/AUDIT-1.3.4.md)
+
+The preview lets one player check furnace ingredients while the other picks a recipe. It also adds ground markers and animal prompts for P2. The Windows download above stays at **1.2.0** while we work through controller, spending and save issues in the preview.
+
 ## Quick start
 
 **You’ll need** Windows, [Forager on Steam](https://store.steampowered.com/app/751780/Forager/) **4.1.9** (build **6160665**) and **two XInput controllers**. One copy runs both players. No second account, server or keyboard is needed to play.
