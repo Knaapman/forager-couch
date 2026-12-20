@@ -364,10 +364,10 @@ void Busy(CInstance& target,int owner) {
 void Queue(CInstance& target,int owner) {
     Busy(target,owner);
     Press(owner,XINPUT_GAMEPAD_A);
-    CHECK(ForOwner(owner).phase==Phase::Next);
+    CHECK(ForOwner(owner).phase==Phase::Next && BlocksFullMenu(owner));
     Press(owner,XINPUT_GAMEPAD_DPAD_RIGHT);
     Press(owner,XINPUT_GAMEPAD_A);
-    CHECK(ForOwner(owner).phase==Phase::Waiting && ForOwner(owner).quantity==2);
+    CHECK(ForOwner(owner).phase==Phase::Waiting && ForOwner(owner).quantity==2 && BlocksFullMenu(owner));
     CHECK(target.item==54 && target.runs==2 && !debits && !gains && !menu);
     for(int i=0;i<25;++i) {
         Observe(&p1,&p2,false);
@@ -522,15 +522,16 @@ void RecipeBooks() {
         for(Phase phase:{Phase::Status,Phase::Next}) {
             if(phase==Phase::Next) Press(owner,a);
             CHECK(ui.phase==phase);
-            Press(owner,start);Frame(owner);CHECK(Shows("wood"));
+            Press(owner,start);Frame(owner);CHECK(Shows("wood") && BlocksFullMenu(owner));
             Press(owner,right);Press(owner,a);Press(owner,x);Press(owner,y);
             Frame(owner);CHECK(Shows("wood") && Shows("x2") && !Tracking(ui,owner));
             Press(owner,phase==Phase::Status?start:b);
             CHECK(Active(owner) && ui.phase==phase && !menu && !debits && !gains);
+            CHECK(BlocksFullMenu(owner)==(phase==Phase::Next));
             CHECK(target.item==54 && target.runs==2 && ui.quantity==1);
         }
         target.runs=1;Press(owner,0);Finish(target);Press(owner,0);
-        CHECK(ui.phase==Phase::Browse && !debits && !target.runs);
+        CHECK(ui.phase==Phase::Browse && !debits && !target.runs && !BlocksFullMenu(owner));
     }
     std::puts("PASS inspection from status and follow-up panels leaves the current job untouched and never queues a purchase");
 
@@ -1478,6 +1479,7 @@ int main() {
         CHECK(Inspect(&p1,&station,partner));
         Press(partner,Y);Press(partner,A);
         CHECK(ForOwner(partner).phase==Phase::Status && !menu && station.item==54);
+        CHECK(BlocksFullMenu(partner));
         station.runs=1;Press(winner,0);
         Finish(station);Press(partner,A);Press(winner,0);
         CHECK(!Active(1) && !Active(2) && station.item==40 && station.runs==1 && debits==4);

@@ -1,8 +1,8 @@
-# Forager Couch · 2.0.0-alpha.5-dev
+# Forager Couch · 2.0.0-alpha.6-dev
 
 **Windows · Steam Forager 4.1.9 · Build 6160665 · Two to four XInput controllers**
 
-**Alpha 5 is experimental.** Start on a fresh Classic island. The camera and controls have been checked in simulation. A four-controller playthrough is still pending.
+**Alpha 6 is experimental.** Start on a fresh Classic island. A 4K session in Forager on Windows verified that each of four players could buy land using simulated controller input. Testing with four physical controllers is still pending.
 
 ## Start a party
 
@@ -18,19 +18,28 @@ The party keeps the same numbers when someone leaves. Hold **View** and tap **St
 | Control | In the world |
 | --- | --- |
 | Left stick | Move |
-| X | Use the selected tool or attack |
+| LB / RB | Cycle your own tool belt |
+| X | Attack, use your tool or take one serving of the selected food or Healing Potion |
 | A | Interact or hold beside a fallen teammate to revive |
 | D-pad Up | Open your personal view of the shared backpack |
 | D-pad Down | Eat one available quick meal if you need it |
 | D-pad Left | Team skills |
-| D-pad Right | Build in the overworld |
+| D-pad Right | Open Build in the overworld. Press X there for land |
 | LT + A | Quick crafting at a supported station |
 | LT + B | Regroup with P1 as a guest |
 | View on P2 | Co-op settings and controller checks |
 
 **One inventory, separate characters.** Every player sees the same quantities. There is no transfer step. One berry leaves the stack once and affects the eater. Health, energy and tool choice belong to each player. Skills, unlocks, the map and coins belong to the party.
 
+**Find your player number.** Each corner card shows one player's hearts, stamina and belt. Cards follow the split views when space allows. Match the color to your character and the number to your panel. A small arrow above a nearby character helps you tell who's who. When friends leave your view, the arrows beside you point toward them in their own colors. Team XP and gold appear along the top. On bright displays try Cream and Sky if two colors look alike. P2 can change them under **View**.
+
+**Choose a tool or a quick item.** P1 uses Forager's regular toolbar order. Guests can cycle through their best available tools plus certain foods and Healing Potions already on P1's toolbar. Timed potions and rare meals stay off guest belts.
+
+Release the bumper, then tap **X** once to use the selected item on yourself. Release X before using another serving. If a teammate takes the last one, check your selection again. If a stack reads **99+**, open the backpack for the exact count.
+
 **In the backpack**, navigate with the stick or D-pad. Use LB/RB for pages, Start for details, L3 for tools, R3 for help and B to go back. Some rare foods require the Supplies panel. Timed potions that depend on the native character still require P1.
+
+**Need the full menu?** Outside combat, P1 or P2 can open their backpack, release the buttons and hold **Y alone for five seconds**. Release early to cancel. This screen can pause everyone. P1 handles shared dialogue initiated by P3 or P4. Market purchases and vault transfers use the native interface.
 
 ## Help a teammate
 
@@ -56,11 +65,17 @@ Highlight a **Healing Potion** or regular food in the shared backpack and press 
 
 **Placing a building** uses the left stick or D-pad. Stop moving the cursor and press **A** to place, or **B** to cancel. In a separate view, the camera follows a distant cursor. An edge arrow points back to your character.
 
-Personal panels leave the world running. Enemies and hunger stay active. For the native full menu, P1 or P2 can open their pack, release the buttons and hold **Y alone** for about half a second. Native screens can pause everyone. P1 handles shared dialogue initiated by P3 or P4. Market purchases and vault transfers use the native interface.
+**Buying land** works from any controller. Each player can browse a different tile while the others play.
+
+1. In the overworld press **D-pad Right**, then **X** in Build.
+2. Move to a tile next to owned land with the left stick or D-pad. Tap **A** to review its price. **R3** marks the tile for later.
+3. Center both sticks and hold **A alone for one second** to spend the shared gold. Everyone sees the warning. Release early to cancel or press **B** to back out. If the price or map changes, review the offer again.
 
 ## Split and reunite
 
 **Automatic view** keeps nearby players together. Head north to split off at the top. Brief detours near the edge usually keep the shared view. A split starts with a crop of your current view and eases into place over about **0.3 seconds**. If three players stay together and one heads off, the trio gets **60%** of the screen when space allows.
+
+**Personal panels leave the world running.** When everyone in your view has a panel open, the panels can expand into the extra space. The other views stay playable. Enemies and hunger stay active while you read.
 
 If someone follows the explorer, a temporary third view can open while they catch up. The team at home can keep browsing, building or gathering. Crossing paths or browsing your backpack keeps you on your side. Stay close for a moment to merge. With just two players, P2 can click **R3** in the overworld outside boss fights to cycle through dynamic, shared, vertical and horizontal views.
 
@@ -82,7 +97,7 @@ During a recognized boss fight, personal menus close. You can dismiss existing d
 
 ## Save or go back
 
-After combat, P1 can open the pack with Up, release it and hold Y for the native menu. Use the bumpers to reach the flag, then choose **Save and exit to menu**. Wait for the title screen before quitting.
+After combat, P1 can open the pack with **D-pad Up**, release it and hold **Y alone for five seconds**. Use the bumpers to reach the flag, then choose **Save and exit to menu**. Wait for the title screen before quitting.
 
 When an extra guest first saves progress, the mod writes a combined party profile. Earlier two-player builds cannot read later changes in that file. Keep the world and corresponding profile backups together. [Profile recovery](tools/gametest/couch_save_test/README.md)
 

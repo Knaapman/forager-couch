@@ -96,6 +96,9 @@ bool Food(yyc::CInstance* first,int item,MealEffect* effect=nullptr);
 bool TryFairy(yyc::CInstance* first);
 const char* SupplyAction(yyc::CInstance* first,int owner,int item,int total,int second,unsigned action);
 #ifdef COUCH_FOUR
+// Guest use rechecks the selected item, the live toolbar and the shared stock.
+bool BeltAvailable(yyc::CInstance* first,int item);
+const char* BeltMeal(yyc::CInstance* first,int item);
 // Confirmed boss assist. Sender and target are actual seats, never panel lanes.
 bool GivePotion(yyc::CInstance* first,int sender,int target);
 #endif

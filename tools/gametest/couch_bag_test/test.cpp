@@ -653,8 +653,11 @@ int Bookmark(int) {return -1;}
 bool Resume(yyc::CInstance*,yyc::CInstance*,int,int) {CHECK(false);return false;}
 bool Supports(yyc::CInstance*) {return false;}
 bool Inspect(yyc::CInstance*,yyc::CInstance*,int) {CHECK(false);return false;}
-bool Active(int) {return false;}
-void Close(int) {}
+// Set only by the four-seat dispatch test. Step below deliberately
+// fails if an extra player can pass raw Y to the native trade event.
+bool guestPreview=false;
+bool Active(int owner) {return owner==2 && guestPreview;}
+void Close(int owner) {if(owner==2) guestPreview=false;}
 bool Step(yyc::CInstance*,yyc::CInstance*,const couch_input::Pad&,int) {CHECK(false);return false;}
 void Draw(yyc::CInstance*,bool,int) { CHECK(false); }
 }
@@ -716,8 +719,9 @@ bool Step(yyc::CInstance* first,const couch_input::Pad& pad,int owner) {
         Close(owner);
         return false;
     }
-    // The test tile is adjacent. The real map computes reachability itself.
-    return (pad.pressed & (XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_Y))!=0;
+    // A stays on the private map. Only a filtered Y edge requests
+    // the native map, exactly as in the actual land panel.
+    return (pad.pressed & XINPUT_GAMEPAD_Y)!=0;
 }
 void Draw(int,bool) {}
 void Observe(yyc::CInstance* first) { CHECK(first); ++fake::observations; }
@@ -1767,11 +1771,10 @@ int main() {
             fake::landAvailable=choice!=0;
             CHECK(frame(right,right));
             frame(owner==1?give:0,owner==2?give:0);
-            if (choice) {
-                CHECK(land::Active(owner) && build::Active(owner) && build::Active(3-owner));
-                CHECK(!fake::shared && !fake::hostRequests && !fake::guestRequests);
-                frame(owner==1?choice:0,owner==2?choice:0);
-            }
+            CHECK(land::Active(owner)==bool(choice) && build::Active(owner) && build::Active(3-owner));
+            if(choice==confirm) frame(owner==1?confirm:0,owner==2?confirm:0);
+            CHECK(!fake::shared && !fake::hostRequests && !fake::guestRequests);
+            frame(owner==1?full:0,owner==2?full:0);
             CHECK(!land::Active(owner) && !BagOpen(1) && !BagOpen(2) && fake::shared==(owner==2));
             CHECK(fake::hostRequests==(owner==1) && fake::guestRequests==(owner==2));
             fake::menu=true;
@@ -1786,7 +1789,7 @@ int main() {
         begin();
         frame(owner==1?right:0,owner==2?right:0);
         frame(owner==1?give:0,owner==2?give:0);
-        frame(owner==1?confirm:0,owner==2?confirm:0);
+        frame(owner==1?full:0,owner==2?full:0);
         fake::menu=true;
         for (int i=0;i<42;++i) frame(0,0);
         CHECK(fake::buildTabs==2 && !fake::focusCalls);

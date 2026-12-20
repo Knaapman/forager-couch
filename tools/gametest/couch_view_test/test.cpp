@@ -51,7 +51,9 @@ bool menu=false,death=false,hints=true;
 int covering=-1,originalPasses=0,hudPasses=0,beginPasses=0,endPasses=0,assetQueries=0;
 std::string scriptText;
 std::vector<std::string> labels;
-double playerX[2]{},playerY[2]{},pinX[2]{};
+struct Arrow {double x,y;int color;};
+std::vector<Arrow> arrows;
+double pinX[2]{};
 std::map<int,yyc::RValue> edges;
 int writes=0;
 unsigned epoch=0;
@@ -210,7 +212,7 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     const std::string name(fn); auto a=args.begin();
     if(name=="instance_exists") {
         CHECK(args.size()==1 && (a[0]==289 || a[0]==265 || a[0]==287 || a[0]==324 ||
-              a[0]==410 || a[0]==412 || a[0]==413));
+              a[0]==212 || a[0]==261 || a[0]==267 || a[0]==410 || a[0]==412 || a[0]==413));
         return sim::covering==a[0];
     }
     if(name=="display_get_gui_width") return sim::width;
@@ -322,7 +324,7 @@ bool SettingsOpen(){return sim::settings;}
 void Notify(const std::string&,int){}
 void SaveSettings(){}
 int Color(int n){return n;}
-void Draw(yyc::CInstance*,int m){
+void Draw(yyc::CInstance*,int m,int){
     sim::mode=m;++sim::hudPasses;
     sim::hints=gui::ContextHintsAllowed();
 }
@@ -335,15 +337,33 @@ double GuiHeight(){return sim::height;}
 void Text(double x,double y,const std::string& str,double scale,int,int) {
     CHECK(x>=0 && x<=sim::width && y>=0 && y<=sim::height && scale>0);
     sim::labels.push_back(str);
-    if(str=="p1" || str=="p2") sim::playerX[str=="p1"?0:1]=x;
-    if(str=="p1" || str=="p2") sim::playerY[str=="p1"?0:1]=y;
     if(str=="1" || str=="2") sim::pinX[str=="1"?0:1]=x;
 }
 void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
-void Fill(const Rect& r,int,double) {
+void Fill(const Rect& r,int tint,double alpha) {
     ++sim::frames;
     CHECK(r.x1>=0 && r.y1>=0 && r.x1<=r.x2 && r.y1<=r.y2 &&
           r.x2<=sim::width && r.y2<=sim::height);
+#ifndef COUCH_FOUR
+    // A compact arrow is five outlined strips, then five coloured
+    // insets. Sample the whole silhouette, independent of direction.
+    static int step=0;
+    static Rect bounds{};
+    if(alpha!=.97) {step=0;return;}
+    if((tint==Rgb(14,26,44))!=(step<5)) step=0;
+    if(step==0 && tint!=Rgb(14,26,44)) return;
+    if(!step) bounds=r;
+    bounds.x1=(std::min)(bounds.x1,r.x1);bounds.x2=(std::max)(bounds.x2,r.x2);
+    bounds.y1=(std::min)(bounds.y1,r.y1);bounds.y2=(std::max)(bounds.y2,r.y2);
+    if(++step==10) {
+        const double unit=(std::min)({sim::width/1120.,sim::height/650.,1.45});
+        if(std::abs(bounds.x2-bounds.x1-12*unit)<.001 && std::abs(bounds.y2-bounds.y1-12*unit)<.001)
+            sim::arrows.push_back({(bounds.x1+bounds.x2)*.5,(bounds.y1+bounds.y2)*.5,tint});
+        step=0;
+    }
+#else
+    (void)tint;(void)alpha;
+#endif
 }
 void SpritePart(int sprite,int frame,double,double,double w,double h,double x,double y,double sx,double sy,int tint) {
     if(sprite==1269) {
@@ -382,7 +402,7 @@ int main() {
     puts("PASS horizontal split arrows stay by the divider, clear both actors and leave room for XP");
     cameras[0].visible=true;
     original=[](yyc::CInstance*,yyc::CInstance*){};
-    originalGui=[](yyc::CInstance*,yyc::CInstance*){++originalPasses;};
+    originalGui=[](yyc::CInstance*,yyc::CInstance*){++originalPasses;arrows.clear();};
     auto frame=[](){
         labels.clear();edges.clear();
         SetViews(&one,&two,false);
@@ -426,47 +446,48 @@ int main() {
     }
     puts("PASS 10800 moving frames, 6 resolutions, split and merge, preview focus, cull bounds and restoration");
     home::Config().view=2;two.x=1120;frame();
-    CHECK(labels.size()==2 && labels[0]=="p2" && labels[1]=="p1");
+    CHECK(labels.empty() && arrows.size()==2 && arrows[0].color==home::Config().color2 && arrows[1].color==home::Config().color1);
     {
         const int before=originalPasses,draws=hudPasses,paint=frames;
         // Feed only Draw GUI, just as when a native item card suspends
         // player steps. A second reward must not briefly expose the HUD.
         labels.clear();
-        for(int id:{289,289,412,413,265,287,324}) {
+        const int covers[]={289,289,412,413,265,287,324,212,261,267};
+        for(int id:covers) {
             covering=id;
             WorldGui(&one,&one);
-            CHECK(labels.empty() && frames==paint && hudPasses==draws && home::nativeOverlayHidden);
+            CHECK(labels.empty() && arrows.empty() && frames==paint && hudPasses==draws && home::nativeOverlayHidden);
         }
         covering=-1;death=true;WorldGui(&one,&one);
-        CHECK(originalPasses==before+8 && hudPasses==draws && frames==paint);
+        CHECK(originalPasses==before+int(std::size(covers))+1 && hudPasses==draws && frames==paint);
         death=false;WorldGui(&one,&one);
-        CHECK(originalPasses==before+9 && hudPasses==draws+1 && hints && labels.size()==2);
+        CHECK(originalPasses==before+int(std::size(covers))+2 && hudPasses==draws+1 && hints && arrows.size()==2);
         CHECK(beginPasses==hudPasses && endPasses==hudPasses);
     }
-    puts("PASS item, buff, seed, spirit orb, fade, loading and death screens preserve original GUI and suppress couch HUD until clear");
+    puts("PASS rewards, popups, trivia, leaderboards, travel and death screens preserve original GUI and suppress couch HUD until clear");
     {
         const int draws=hudPasses;
         covering=410;browsing[0]=true;frame();
-        CHECK(!hints && labels.empty() && hudPasses==draws+1 && browsing[0] && gui::ContextHintsAllowed());
+        CHECK(!hints && labels.empty() && arrows.empty() && hudPasses==draws+1 && browsing[0] && gui::ContextHintsAllowed());
         const int painted=frames;
         menu=true;frame();menu=false;
         shared=true;frame();shared=false;
-        CHECK(labels.empty() && hudPasses==draws+1 && frames==painted && browsing[0] && home::nativeOverlayHidden);
-        covering=411;frame();CHECK(hints && labels.size()==1 && browsing[0] && !home::nativeOverlayHidden);
-        covering=-1;menu=true;frame();CHECK(!hints && labels.empty());
-        menu=false;shared=true;frame();CHECK(!hints && labels.empty());
+        CHECK(labels.empty() && arrows.empty() && hudPasses==draws+1 && frames==painted && browsing[0] && home::nativeOverlayHidden);
+        covering=411;frame();CHECK(hints && arrows.size()==1 && browsing[0] && !home::nativeOverlayHidden);
+        covering=-1;menu=true;frame();CHECK(!hints && labels.empty() && arrows.empty());
+        menu=false;shared=true;frame();CHECK(!hints && labels.empty() && arrows.empty());
         shared=false;browsing[0]=false;
         covering=287;room=9;WorldGui(&one,&one);
         CHECK(hudPasses==draws+5 && hints && beginPasses==endPasses && assetQueries==3);
         for(const auto invalid:{"assetCollision","fractional","missing"})
             CHECK(CoverObject(&one,invalid)==-1);
-        room=yyc::kRoomGame;covering=-1;frame();CHECK(hints && labels.size()==2);
+        room=yyc::kRoomGame;covering=-1;frame();CHECK(hints && arrows.size()==2);
     }
     puts("PASS native dialogue hides HUD for both owners, ambient text preserves private panels, skill handoff still works");
-    browsing[0]=true;frame();CHECK(coop::couch::HostCueHidden());CHECK(labels.size()==1 && labels[0]=="p1");
-    browsing[0]=false;shared=true;frame();CHECK(labels.empty());
-    shared=false;settings=true;frame();CHECK(labels.empty());
-    settings=false;missing=true;frame();CHECK(cameras[0].visible && labels.empty());
+    browsing[0]=true;frame();CHECK(coop::couch::HostCueHidden());CHECK(arrows.size()==1 && arrows[0].color==home::Config().color1);
+    browsing[0]=false;shared=true;frame();CHECK(labels.empty() && arrows.empty());
+    shared=false;settings=true;frame();CHECK(labels.empty() && arrows.empty());
+    settings=false;missing=true;frame();CHECK(cameras[0].visible && labels.empty() && arrows.empty());
     missing=false;frame();room=14;frame();CHECK(cameras[0].visible && !cameras[1].visible);
     room=yyc::kRoomGame;frame();StopViews(&one);
     cameras[1].visible=true;frame();CHECK(cameras[0].visible && cameras[1].visible);
@@ -476,24 +497,24 @@ int main() {
         const auto color=home::Config().color2;
         home::Config().color2=home::Config().color1;
         two.x=one.x;two.y=one.y;home::Config().view=0;frame();
-        CHECK(labels.size()==2 && labels[0]=="p1" && labels[1]=="p2");
-        CHECK(std::abs(playerX[1]-playerX[0])>width*.02);
-        const double normal=playerY[1];
-        const double gx=cameras[1].x+cameras[1].w*playerX[1]/width;
+        CHECK(labels.empty() && arrows.size()==2 && arrows[0].color==arrows[1].color);
+        CHECK(std::abs(arrows[1].x-arrows[0].x)>width*.02);
+        const double normal=arrows[1].y;
+        const double gx=cameras[1].x+cameras[1].w*arrows[1].x/width;
         const double gy=cameras[1].y+cameras[1].h*normal/height;
         home::RememberGlyph(gx,gy);
         frame();
-        CHECK(labels.size()==2 && playerY[0]==playerY[1] && playerY[1]<normal-20);
+        CHECK(arrows.size()==2 && arrows[0].y==arrows[1].y && arrows[1].y<normal-20);
         CHECK(!home::actionGlyph.visible);
-        frame();CHECK(labels.size()==2 && playerY[1]==normal);
+        frame();CHECK(arrows.size()==2 && arrows[1].y==normal);
         puts("PASS close player badges clear an action glyph for its visible frame only");
-        browsing[0]=true;frame();CHECK(labels.empty());
-        browsing[0]=false;menu=true;frame();CHECK(labels.empty());
-        menu=false;two.x=one.x+42;frame();CHECK(labels.empty());
+        browsing[0]=true;frame();CHECK(labels.empty() && arrows.empty());
+        browsing[0]=false;menu=true;frame();CHECK(labels.empty() && arrows.empty());
+        menu=false;two.x=one.x+42;frame();CHECK(labels.empty() && arrows.empty());
         home::Config().color2=color;
         StopViews(&one);
     }
-    puts("PASS overlapping players have separated IDs, even with matching colors, hidden during menus");
+    puts("PASS overlapping players have separated pointers, even with matching colors, hidden during menus");
     using namespace couch_land;
     two.x=686;home::Config().view=0;
     CHECK(Open(&one,1) && Open(&one,2));
@@ -660,7 +681,7 @@ int main() {
         labels.clear();edges.clear();
         SetViews(nullptr,nullptr,false);EndWorld(&one,&one);WorldGui(&one,&one);
         CHECK(cameras[0].visible && !cameras[1].visible && !cameras[2].visible);
-        CHECK(mode==1 && labels.empty());
+        CHECK(mode==1 && labels.empty() && arrows.empty());
     };
     two.x=1250;two.y=390;
     frame();verify(cameras[2],two);
@@ -743,7 +764,7 @@ int main() {
             }
             firstPreview.x=120;firstPreview.y=1220;preview.x=1230;preview.y=150;
             frame();verify(cameras[1],firstPreview);verify(cameras[2],preview);
-            CHECK(labels.size()==2 && labels[0]=="p1" && labels[1]=="p2");
+            CHECK(arrows.size()==2 && arrows[0].color==home::Config().color1 && arrows[1].color==home::Config().color2);
             CHECK(edges[yyc::slot::cameraTop].real<one.y && edges[yyc::slot::cameraBottom].real>two.y);
             firstAim=aim=browsing[0]=browsing[1]=false;
             frame();

@@ -152,6 +152,12 @@ void Text(double x, double y, const std::string& mixedCase, double scale, int co
     Call("draw_set_valign", {1});  // fa_middle
     Call("draw_set_colour", {static_cast<double>(color)});
     // fa_middle centres the font's full cell; the glyphs sit in its upper part.
+#ifdef COUCH_FOUR
+    // At 3x output the English pixel font's ink starts 27 physical
+    // pixels left of the requested anchor at scale 1. Correct its bearing
+    // after transforming, using the same final size as the glyph.
+    x += 9 * scale;
+#endif
     const double glyphY = y + kFontCellOffset * scale;
     std::vector<yyc::RValue> args{yyc::Real(x), yyc::Real(glyphY), yyc::String(text.c_str()), yyc::Real(scale),
                                   yyc::Real(scale), yyc::Real(0)};

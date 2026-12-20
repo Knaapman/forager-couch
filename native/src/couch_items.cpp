@@ -104,6 +104,13 @@ bool stationOpening=false;
 bool hostReady=false, hadGuestPanel=false, menuPending=false;
 int hostMenuWait=0, focusDelay=0;
 bool landRequest=false;
+// X opens only the private map. If it is unavailable, the next full
+// menu request may go to Land until this player navigates or exits.
+struct MapFallback {
+    bool active=false;
+    unsigned epoch=0,roster=0;
+};
+MapFallback fallback[party::capacity];
 // Keep only selections while the engine owns the screen. No inventory
 // contents, placement cursor, charge, held gesture or borrowed GML handle.
 struct ReturnPanel {
@@ -1092,23 +1099,37 @@ bool Cursor(CInstance* first,CInstance* actor,int owner,int index) {
 }
 void BuildStep(CInstance* first,CInstance* actor,const couch_input::Pad& pad,int owner) {
     using couch_build::Action;
+    auto& map=fallback[party::Owner(owner)-1];
+    if(map.epoch!=couch_input::FocusEpoch() || map.roster!=party::revision ||
+       (pad.pressed & ~unsigned(XINPUT_GAMEPAD_Y)) || std::hypot(pad.x,pad.y)>.45 ||
+       std::hypot(pad.rx,pad.ry)>.45) map={};
     Action action;
     if(couch_land::Active(owner)) {
         if(!couch_land::Step(first,pad,owner)) return;
         action=Action::Land;
     } else {
         action=couch_build::Step(first,pad,owner);
-        if(action==Action::Land && couch_land::Open(first,owner)) return;
+        if(action==Action::Land){
+            if(!couch_land::Open(first,owner)){
+                const bool canOpen=party::Owner(owner)<=2;
+                map={canOpen,couch_input::FocusEpoch(),party::revision};
+                home::Notify(canOpen?"hold y 5s for full map":"p1/p2 full map",owner);
+            }
+            return;
+        }
+        if(action==Action::Full && map.active) action=Action::Land;
     }
     if(action==Action::None) return;
     if(action==Action::Place) {
         if(!Cursor(first,actor,owner,couch_build::Selected(owner))) {
-            home::Notify(party::Owner(owner)>2?"p1 opens full build":"hold y for full build",owner);
+            home::Notify(party::Owner(owner)>2?"p1/p2 full build":"hold y for full build",owner);
             return;
         }
         couch_build::Close(owner);
         return;
     }
+    map={};
+    if(party::Owner(owner)>2){home::Notify("p1/p2 full menu",owner);return;}
     if(owner==2) HandOff(true,true,true);
     else {
         Remember(2,first);
@@ -1205,6 +1226,7 @@ std::string Confirmation() {
 // its pause flags. Only an explicit request for the full menu transfers
 // control. Drop both panels before a native screen or room change.
 void ClosePersonal() {
+    for(auto& map:fallback) map={};
     deferred={};
     trip={};
     pendingUse={};
@@ -1302,6 +1324,7 @@ bool HostStation(CInstance* station) {
 }
 
 void HostStep(CInstance* first) {
+    if(!couch_build::Active(1)) fallback[0]={};
     awaitingHost=false;
     CheckRoster();
     if(InEncounter()) {
@@ -1430,6 +1453,7 @@ static bool GuestWorld(CInstance* first,CInstance* second,const couch_input::Pad
 bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     if (!first || !second || !pad.connected) { Reset(); return true; }
     hostId = Id(first);
+    if(!couch_build::Active(2)) fallback[party::Seat()-1]={};
 #ifdef COUCH_FOUR
     if(rosterSeen!=party::revision) {
         // A reconnect may reuse the same XInput slot and puppet id.
@@ -1496,6 +1520,13 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     if(frames%15==0 && Menu(first)) couch_land::Observe(first);
     if(hostMenuWait) return true;
     if (BagOpen() && NativeUI(first)) CloseBag();
+    // Extra pads never complete PanelButtons' five-second Y gate.
+    // Defend the dispatch boundary as well as PartyGuest's input filter.
+    // A trade preview invokes the native event before HandOff can refuse.
+    if(party::Seat()>2 && BagOpen() && (pad.pressed & XINPUT_GAMEPAD_Y)){
+        home::Notify("p1/p2 full menu",2);
+        return true;
+    }
     if(couch_place::Active(2)) {
         couch_place::Step(pad,2);
         return true;

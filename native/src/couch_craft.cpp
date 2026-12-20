@@ -1091,7 +1091,7 @@ bool Start(CInstance* first,int host,CInstance* actor,const Candidate& target,co
         Log("couch: could not verify idle station %d after aborted start; skipped duplicate refund",station);
         return false;
     }
-    Log("couch: P%d quick craft %d x%d at %d duration %.0f",owner,recipe.item,quantity,station,time.real);
+    Log("couch: P%d quick craft %d x%d at %d duration %.0f",party::Owner(owner),recipe.item,quantity,station,time.real);
     return true;
 }
 
@@ -1252,13 +1252,19 @@ static bool Show(CInstance* first,CInstance* station,int owner,bool inspect) {
         home::Notify("no recipes available",owner);
         return false;
     }
-    Log("couch: P%d %s %d preview, %zu recipes",owner,ui.name.c_str(),id,ui.recipes.size());
+    Log("couch: P%d %s %d preview, %zu recipes",party::Owner(owner),ui.name.c_str(),id,ui.recipes.size());
     return true;
 }
 
 bool Open(CInstance* first,CInstance* station,int owner) { return Show(first,station,owner,false); }
 bool Inspect(CInstance* first,CInstance* station,int owner) { return Show(first,station,owner,true); }
 bool Active(int owner) { return (owner==1 || owner==2) && ForOwner(owner).target.id!=kNoOne; }
+bool BlocksFullMenu(int owner) {
+    if(!Active(owner)) return false;
+    const auto& ui=ForOwner(owner);
+    return ui.book.open || ui.phase==Phase::Next || ui.phase==Phase::Waiting ||
+           PartnerQueued(owner,ui.target.id);
+}
 int Bookmark(int owner) {
     if(!Active(owner)) return -1;
     const auto& ui=ForOwner(owner);
@@ -1329,7 +1335,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         return false;
     }
     if(party::Owner(owner)>2 && alone(XINPUT_GAMEPAD_Y)) {
-        home::Notify("p1 opens full menu",owner);
+        home::Notify("p1/p2 full menu",owner);
         return false;
     }
     const bool taken=PartnerQueued(owner,id);
@@ -1522,7 +1528,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
             if(taken) home::Notify("partner queued a batch",owner);
             else {
                 ui.phase=Phase::Waiting;
-                Log("couch: P%d queued item %d x%d after %d at %d",owner,chosen.item,quantity,ui.job.item,id);
+                Log("couch: P%d queued item %d x%d after %d at %d",party::Owner(owner),chosen.item,quantity,ui.job.item,id);
             }
         } else Commit(first,actor,owner);
     }
@@ -1565,7 +1571,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
     const bool waiting=ui.phase==Phase::Waiting;
     const bool taken=PartnerQueued(owner,ui.target.id);
     const bool extra=party::Owner(owner)>2;
-    const char* full=extra?"p1 opens full menu":party::Extended()?"hold y   full menu pauses all":"hold y   full menu pauses both";
+    const char* full=extra?"p1/p2 full menu":party::Extended()?"hold y   full menu pauses all":"hold y   full menu pauses both";
     if(ui.book.open) {
         const auto& book=ui.book;
         const int red=gui::Rgb(255,154,151);
@@ -1701,12 +1707,12 @@ void Draw(CInstance* world,bool bottom,int owner) {
         if(!taken) text(412,309,"rt repeat",.78,gold,gui::kAlignRight);
         text(18,344,Tracking(ui,owner)?"x stop reminder":"x alert when free",.8,accent);
         text(18,378,"start book",.73,accent);
-        if(!taken) text(412,378,extra?"p1 full menu":"hold y may pause",.70,white,gui::kAlignRight);
+        if(!taken) text(412,378,extra?"p1/p2 menu":"hold y may pause",.70,white,gui::kAlignRight);
         return;
     }
     if(ui.recipes.empty()) {
         text(18,89,"repeat a recipe",.94,gold);
-        text(18,136,extra?"p1 opens full menu":"hold y for full menu",.8,white);
+        text(18,136,extra?"p1/p2 full menu":"hold y for full menu",.8,white);
         text(18,173,"craft 2 at once from your bag",.73,white);
         text(18,210,"then use lt+a here again",.8,white);
         text(18,270,"only matching recipes",.8,white);

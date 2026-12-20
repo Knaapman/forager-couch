@@ -16,7 +16,7 @@ Static inspection of the Steam 6160665 game logic identified the following field
 
 The panel checks each dimension before indexing. A missing or malformed table clears old stock. Amounts or prices that cannot be represented safely are omitted. The backpack comparison uses the combined backpack, excluding stored items. The snapshot refreshes every 15 game steps and on navigation or A. B closes only this panel.
 
-Holding Y opens Forager's full menu, which can pause both players. Buying, selling, depositing and withdrawing remain in that menu. The native handlers update multiple fields and invoke item scripts, so this preview never tries to duplicate a transfer with partial writes.
+P1 or P2 can hold **Y alone for five seconds** to open Forager’s full menu, which can pause everyone. P3 and P4 can browse privately. Buying, selling, depositing and withdrawing remain in that menu. The native handlers update multiple fields and invoke item scripts, so this preview never tries to duplicate a transfer with partial writes.
 
 ## Live checks still needed
 

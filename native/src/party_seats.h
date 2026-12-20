@@ -89,10 +89,11 @@ inline int CueView(int seat){
 inline bool Contains(int view,int seat){
     return Joined(seat) && (view==0 || !roster[seat].pane.view || roster[seat].pane.view==view);
 }
-inline int ColorIndex(int seat,int first,int second) {
-    if(seat<=2) return seat==1?first:second;
-    int skip=seat-3;
-    for(int c:{3,4,5,0,1,2}) if(c!=first && c!=second && !skip--) return c;
-    return 0;
+// The first six swatches are saved P1/P2 preferences. Extra players
+// keep their own accent even if another player leaves or changes colour.
+inline constexpr int ColorIndex(int seat,int first,int second) {
+    if(seat==1) return first;
+    if(seat==2) return second;
+    return seat==3?6:seat==4?7:0;
 }
 }

@@ -1,5 +1,7 @@
 # Camera and HUD simulation
 
+Alpha 6 checks the small direction arrows against other players, prompts, notices, rescue markers and pane edges. The HUD cases include all 24 four-corner assignments, larger menus for players with a view to themselves and a panel reset during a rescue.
+
 Run these commands from the source tree on Windows with the Visual Studio x86 C++ build tools installed.
 
 ```cmd
@@ -10,7 +12,7 @@ tools\gametest\couch_view_test\motion.cmd
 
 The first command exercises the original two-player camera and the party camera against synthetic actors, room cameras and controls. It checks separation and reunion, screen direction, crossing paths, viewport coverage, culling, sparse rosters, placement previews, island pins and restoration when a camera becomes unavailable.
 
-The second command sends the production HUD through a simulated GameMaker draw API. It checks independent menu coordinates and labels, fractional hearts, shared warnings, skill progression and rescues. The final executable uses the existing couch_bag_test doubles to exercise actual travel and station holds in several rosters, including P1 with only P3 or P4 present.
+The second command sends the production HUD through a simulated GameMaker draw API. It checks independent menu coordinates and labels, fractional hearts, shared warnings, skill progression and rescues. The final executable uses the existing couch_bag_test doubles to exercise actual travel and station holds in several rosters, including P1 with only P3 or P4 present. It also sends raw Y presses to the P3 and P4 panel dispatcher. Backpacks, skills, build, land and trade previews must stay private even if a test skips the normal controller filter.
 
 The third command checks the layout solver in isolation. It covers sparse rosters, diagonal departures, paired groups, changes of partner, short detours, crossings at 30 to 144 Hz, available screen space and returning from a full-screen menu.
 

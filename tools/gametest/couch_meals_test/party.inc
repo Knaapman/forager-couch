@@ -19,6 +19,120 @@ nativeConsumes=false;
 fallen=false;
 coop::couch_items::Tick(host,guest,pad);
 menu=false;
+{
+    using coop::belt::Select;
+    const auto oldBar=toolbar;
+    const int oldIndex=selected;
+    toolbar={114,-4,0,118};selected=2;
+    auto gear=coop::couch_tools::Read(host,true);
+    auto row=Select(gear,1,118);
+    CHECK(row.total==3 && row.count==3 && row.current==1);
+    CHECK(row.item[0]==114 && row.item[1]==0 && row.item[2]==118);
+    CHECK(row.item[3]==-1 && row.item[4]==-1);
+    for(int s=2;s<=4;++s) {
+        row=Select(gear,s,118);
+        CHECK(row.total==1 && row.count==1 && row.current==0 && row.item[0]==118);
+        CHECK(Select(gear,s,114).current==-1);
+    }
+    CHECK(toolbar[2]==0 && selected==2);
+    toolbar=oldBar;selected=oldIndex;
+    gear.bar={121,0,-1,121,126,118};gear.selected=3;
+    row=Select(gear,1,0);
+    CHECK(row.count==5 && row.current==2 && row.item[0]==121 && row.item[2]==121 && row.item[4]==118);
+    for(int index:{-1,2,6}) {
+        gear.selected=index;
+        CHECK(Select(gear,1,121).current==-1);
+    }
+    for(int size:{6,7,13,64}) {
+        gear.bar.clear();
+        for(int i=0;i<size;++i) gear.bar.push_back(i);
+        for(int i=0;i<size;++i) {
+            gear.selected=i;
+            row=Select(gear,1,-1);
+            CHECK(row.count==5 && row.total==size && row.current==2);
+            for(int j=0;j<5;++j) CHECK(row.item[j]==(i+size+j-2)%size);
+        }
+    }
+    // Guest weapon tiers stay in tool order. Exercise pinned consumables separately.
+    gear.bar.clear();
+    for(const auto& t:coop::couch_tools::tools) if(t.tier>gear.best[t.kind].tier) gear.best[t.kind]=t;
+    constexpr int best[]={303,304,305,190,196,197,195};
+    for(int s=2;s<=4;++s) for(int i=0;i<7;++i) {
+        row=Select(gear,s,best[i]);
+        CHECK(row.count==5 && row.total==7 && row.current==2);
+        for(int j=0;j<5;++j) CHECK(row.item[j]==best[(i+7+j-2)%7]);
+    }
+    CHECK(Select(gear,2,0).current==-1 && Select(gear,3,118).current==-1);
+    CHECK(Select(gear,0,303).count==0 && Select(gear,5,303).count==0);
+    for(int s=1;s<=4;++s) {
+        row=Select({},s,0);
+        CHECK(!row.total && !row.count && row.current==-1);
+        for(int id:row.item) CHECK(id==-1);
+    }
+    gear.bar={54,-4,88,54,88,89,63,80,1,84,237,0};
+    for(int seat:{2,3,4}){
+        auto next=[&](int direction){
+            return coop::belt::Next(gear,seat,303,direction,[](int){return true;});
+        };
+        CHECK(next(-1)==88 && next(1)==304);
+        coop::belt::Choose(seat,88);
+        auto beltRow=Select(gear,seat,303);
+        CHECK(beltRow.total==9 && beltRow.item[beltRow.current]==88);
+        CHECK(next(-1)==54 && next(1)==303);
+        coop::belt::Clear(seat);
+    }
+    puts("PASS native toolbar indexing, wood, holes, duplicates, 64-slot wrapping and independent best-tier guest belts");
+}
+{
+    // The D-pad and stick must follow the same four-column grid, even
+    // with an incomplete bottom row. Use actual BagStep reports.
+    constexpr unsigned up=XINPUT_GAMEPAD_DPAD_UP,down=XINPUT_GAMEPAD_DPAD_DOWN;
+    for(int players:{2,4}) {
+        if(players==2) {party::Leave(3);party::Leave(4);}
+        else {party::Bind(3,2);party::Bind(4,3);}
+        for(int seat=1;seat<=players;++seat) {
+            party::Scope scope(seat);
+            const int lane=party::Lane(seat);
+            const auto report=[&](unsigned held=0,unsigned edge=0,float y=0.f) {
+                couch_input::Pad input{};input.connected=true;
+                input.down=held;input.pressed=edge;input.y=y;
+                CHECK(ci::BagStep(host,input,1,lane));
+                const auto& pack=ci::PackFor(lane);
+                CHECK(pack.open && pack.view.item==100+pack.selected);
+                return pack.selected;
+            };
+            const auto tap=[&](unsigned key) {report(key,key);return report();};
+            for(int count:{7,1,4,5,8,9,13}) {
+                grid={};
+                for(int i=0;i<count;++i) grid[i]={100+i,1};
+                for(int start=0;start<count;++start) for(int sign:{1,-1}) {
+                    const unsigned button=sign>0?down:up;
+                    const auto from=[&]() {
+                        ci::CloseBag(lane);
+                        CHECK(tap(up)==0);
+                        for(int j=1;j<=start;++j) CHECK(tap(XINPUT_GAMEPAD_DPAD_RIGHT)==j);
+                    };
+                    const int rows=(count+3)/4;
+                    const int expected=count<=4?(start+count+sign)%count:
+                        (std::min)(count-1,4*((start/4+rows+sign)%rows)+start%4);
+                    from();CHECK(tap(button)==expected);
+                    from();CHECK(report(0,button)==expected);
+                    from();CHECK(report(0,0,float(sign))==expected);
+                }
+                for(int i=0;i<count;++i) CHECK(grid[i].amount==1);
+            }
+            ci::CloseBag(lane);
+            CHECK(report(up,up)==0);
+            for(int i=2;i<=20;++i) CHECK(report(up)==0);
+            CHECK(report(up)==12);
+            for(int i=22;i<=26;++i) CHECK(report(up)==12);
+            CHECK(report(up)==8);
+            ci::CloseBag(lane);
+        }
+    }
+    grid={};grid[0]={54,12};
+    puts("PASS shared bag D-pad and stick agree across rows, clipped columns, pages, opener and repeat for duo and four seats");
+}
 auto step=[&](int seat,unsigned press=0,float rx=0.f) {
     party::Scope scope(seat);
     couch_input::Pad report{};
@@ -251,6 +365,58 @@ std::puts("PASS a cancelled or expired vote requires a new A hold before another
         home::nativeOverlayHidden=false;area=yyc::kRoomGame;changing=0;
         home::requireDecisionDraw=true;noticesFor=0;
     };
+    const auto originalPins=toolbar;
+    const auto originalSlot=selected;
+    toolbar={114,54,88,121};selected=3;
+    for(int seat:{2,3,4}) for(int meal:{54,88}){
+        prepareAid(meal,1);
+        party::Scope scope(seat);
+        coop::belt::Choose(seat,meal);
+        CHECK(ci::BeltAvailable(host,meal));
+        CHECK(std::string(ci::BeltMeal(host,meal))==(meal==88?"used healing potion":"ate food"));
+        CHECK(!ci::BeltAvailable(host,meal) && !grid[0].amount && debits==1);
+        CHECK(hostHp==1 && hostEnergy==20);
+        for(int s=2;s<=4;++s){
+            CHECK(home::Data(s).hp==(seat==s?3:1));
+            CHECK(home::Data(s).energy==(seat==s?100:20));
+        }
+        CHECK(std::string(ci::BeltMeal(host,meal))=="item unavailable" && debits==1);
+        coop::belt::Clear(seat);
+    }
+    for(int item:{1,53,61,63,78,79,80,81,84,89,96,114,237}){
+        prepareAid(item,1);
+        CHECK(!ci::BeltAvailable(host,item));
+        CHECK(std::string(ci::BeltMeal(host,item))=="item unavailable" && !debits && grid[0].amount==1);
+    }
+    for(int fault=0;fault<9;++fault){
+        prepareAid(88,1);
+        party::Scope scope(3);
+        coop::belt::Choose(3,88);
+        if(fault==0) toolbar[2]=-4;
+        if(fault==1) party::game.vote.caller=1;
+        if(fault==2) party::game.falls[4].left=300;
+        if(fault==3) party::game.online&=~party::Bit(3);
+        if(fault==4) menu=true;
+        if(fault==5) shared=true;
+        if(fault==6) home::Data(3).hp=3;
+        if(fault==7){party::Leave(3);party::Bind(3,2);}
+        if(fault==8) absentSeat=3;
+        CHECK(std::string(ci::BeltMeal(host,88))!="used healing potion" && !debits && grid[0].amount==1);
+        CHECK(hostHp==1 && home::Data(3).energy==20 && selected==3);
+        toolbar[2]=88;
+    }
+    prepareAid(88,1);
+    party::combat.engaged=true;
+    for(int seat:{4,2,3}){
+        party::Scope scope(seat);
+        coop::belt::Choose(seat,88);
+        CHECK((std::string(ci::BeltMeal(host,88))=="used healing potion")==(seat==4));
+        coop::belt::Clear(seat);
+    }
+    CHECK(debits==1 && !grid[0].amount && selected==3 && toolbar[2]==88);
+    CHECK(home::Data(4).hp==3 && home::Data(3).hp==1 && home::Data(2).hp==1 && hostHp==1);
+    toolbar=originalPins;selected=originalSlot;
+    puts("PASS pinned guest meals spend one shared serving for that seat only and refuse protected or timed supplies");
     auto button=[&](int s,unsigned edge=0,bool draw=true,int slot=-1,float y=0.f) {
         party::Scope scope(s);
         auto lane=party::Lane(s);

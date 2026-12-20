@@ -13,7 +13,11 @@
 #include "log.h"
 #include "couch_home.h"
 #ifdef COUCH_FOUR
-#include "party_seats.h"
+#include "party_rules.h"
+#endif
+#if !defined(COUCH_INPUT_SELFTEST) || defined(COUCH_MENU_INTEGRATION)
+#include "couch_craft.h"
+#include "couch_place.h"
 #endif
 #ifndef COUCH_INPUT_SELFTEST
 #include "couch.h"
@@ -51,6 +55,7 @@ struct RewardInput {
     bool ready=false;
 } reward;
 Pad previous, first, secondPhysical;
+unsigned menuFrame=0; // A skipped panel tick invalidates a hold, even through a short fade.
 int guestPhysical = -1;
 #ifdef COUCH_FOUR
 // Only the runner-facing masks are shared across threads. The roster,
@@ -977,6 +982,7 @@ void Title() {
 }
 
 Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
+    ++menuFrame;
     if(picking.load()) picking=false;
     atTitle=false;
     if(rewardPulse.exchange(false)) ++generation;
@@ -1308,11 +1314,16 @@ void Personal(bool available, bool open) {
 
 // Inspect press edges only after Poll has tracked the physical reports.
 // A Y held from opening P2's own pack must never initiate a shared menu.
+namespace {
+constexpr ULONGLONG menuDuration=5000;
 struct MenuHold {
     ULONGLONG start=0,sample=0;
     int slot=-1;
     unsigned epoch=0;
-    void Step(Pad& p,bool open,unsigned focus,ULONGLONG time) {
+    int Progress() const {
+        return slot<0?0:(std::max)(1,int((sample-start)*100/menuDuration));
+    }
+    void Step(Pad& p,bool open,unsigned focus,ULONGLONG time,bool allowed=true) {
         if(!open || !p.connected) { *this={};return; }
         constexpr unsigned key=XINPUT_GAMEPAD_Y;
         const bool begin=p.pressed==key;
@@ -1323,27 +1334,77 @@ struct MenuHold {
             p.pressed &= keep;
             p.down &= keep|key;
         }
-        if(!alone) { *this={};return; }
+        if(!alone || !allowed) { *this={};return; }
         if(begin) {start=sample=time;slot=p.slot;epoch=focus;return;}
         // A stall cannot stand in for observed input. After interruption,
         // require release and another fresh Y press on this controller.
         if(slot<0 || p.slot!=slot || epoch!=focus || time-sample>250) {*this={};return;}
         sample=time;
-        if(time-start>=450) {
+        if(time-start>=menuDuration) {
             p.pressed|=key;
             *this={};
         }
     }
 };
-void PanelButtons(Pad& guest,bool left,bool right) {
-    static MenuHold holds[2];
+MenuHold menuHolds[2];
+unsigned menuSample=0;
 #ifdef COUCH_FOUR
-    if(combatLocked.load()) left=right=false;
+unsigned menuRoster=0;
 #endif
+bool PanelAllowsMenu(int seat){
+#if defined(COUCH_INPUT_SELFTEST) && !defined(COUCH_MENU_INTEGRATION)
+    (void)seat; // The standalone input fixture has no world or panels.
+    return true;
+#else
+    return !coop::couch_place::Active(seat) && !coop::couch_craft::BlocksFullMenu(seat);
+#endif
+}
+bool MenuAllowed(){
+#ifdef COUCH_FOUR
+    if(combatLocked.load() || blockConfirm.load() || coop::party::Fallen() ||
+       coop::party::Voting() || coop::party::Fighting()) return false;
+#endif
+    return inFront.load() && !inspecting.load() && !SharedMenu();
+}
+} // namespace
+
+int MenuProgress(int seat){
+    if((seat!=1 && seat!=2) || menuFrame!=menuSample || !MenuAllowed()) return 0;
+#ifdef COUCH_FOUR
+    if(menuRoster!=coop::party::revision) return 0;
+#endif
+    const auto& hold=menuHolds[seat-1];
+    return hold.slot>=0 && hold.epoch==FocusEpoch() && PanelAllowsMenu(seat)?hold.Progress():0;
+}
+void PanelButtons(Pad& guest,bool left,bool right) {
+    bool interrupted=menuFrame-menuSample!=1;
+    menuSample=menuFrame;
+#ifdef COUCH_FOUR
+    interrupted|=menuRoster!=coop::party::revision;
+    menuRoster=coop::party::revision;
+#endif
+    if(interrupted) menuHolds[0]=menuHolds[1]={};
+#ifdef COUCH_INPUT_SELFTEST
+    const auto now=consentClock;
+#else
     const auto now=GetTickCount64();
+#endif
     const auto focus=FocusEpoch();
-    holds[0].Step(first,left,focus,now);
-    holds[1].Step(guest,right,focus,now);
+    // Only one warning may claim the screen. Keep the first caller
+    // through completion, with P1 breaking a same-tick tie. The other
+    // pad can still use its own panel or cancel the local action.
+    const bool allowed=!interrupted && MenuAllowed();
+    const bool guestFirst=menuHolds[1].Progress()!=0;
+    bool taken=false;
+    auto step=[&](int i,Pad& pad,bool open){
+        // Unsupported panels still consume Y chords. They cannot start
+        // a countdown, block the other caller or carry a hold to Browse.
+        menuHolds[i].Step(pad,open,focus,now,open && allowed && !taken && PanelAllowsMenu(i+1));
+        if(open && (menuHolds[i].Progress() || (pad.pressed & XINPUT_GAMEPAD_Y))) taken=true;
+    };
+    if(guestFirst) step(1,guest,right);
+    step(0,first,left);
+    if(!guestFirst) step(1,guest,right);
 }
 
 void FullMenu() {
@@ -1581,8 +1642,13 @@ int main() {
         p.pressed=key;gate.Step(p,true,0,800);assert(!p.pressed);
         gate.Step(p,true,0,1050);assert(!p.pressed);
         gate.Step(p,true,0,1249);assert(!p.pressed);
-        gate.Step(p,true,0,1250);assert(p.pressed==key);
-        p.pressed=0;gate.Step(p,true,0,1700);assert(!p.pressed);
+        for(int t=1250;t<5800;t+=250){
+            gate.Step(p,true,0,t);
+            assert(!p.pressed && gate.Progress()==(t-800)/50);
+        }
+        gate.Step(p,true,0,5799);assert(!p.pressed && gate.Progress()==99);
+        gate.Step(p,true,0,5800);assert(p.pressed==key && !gate.Progress());
+        p.pressed=0;gate.Step(p,true,0,5900);assert(!p.pressed && !gate.Progress());
         for(int cancel=0;cancel<5;++cancel) {
             p.pressed=p.down=key;p.slot=0;p.connected=true;
             gate.Step(p,true,1,2000);
@@ -1619,9 +1685,54 @@ int main() {
             p.down=0;gate.Step(p,true,1,1710);
             p.down=p.pressed=key;gate.Step(p,true,1,1800);assert(!p.pressed);
             gate.Step(p,true,1,2050);assert(!p.pressed);
-            gate.Step(p,true,1,2250);assert(p.pressed==key);
+            for(int t=2250;t<6800;t+=250){
+                gate.Step(p,true,1,t);assert(!p.pressed);
+            }
+            gate.Step(p,true,1,6800);assert(p.pressed==key);
         }
         puts("PASS stalled Y holds require release and a fresh uninterrupted gesture on either controller");
+    }
+    {
+        const auto old=consentClock;
+        constexpr WORD y=XINPUT_GAMEPAD_Y;
+        auto frame=[&](WORD p1,WORD p2,int ms=100,bool sample=true) {
+            consentClock+=ms;
+            reports[0].wButtons=p1;reports[1].wButtons=p2;
+            auto p=Poll(true);
+            if(sample) PanelButtons(p,true,true);
+            return int(bool(Primary().pressed&y))+2*int(bool(p.pressed&y));
+        };
+        frame(0,0);
+        for(int caller:{1,2}) {
+            for(int t=0;t<5000;t+=100){
+                assert(!frame(t || caller==1?y:0,y));
+                assert(MenuProgress(caller)==(std::max)(1,t/50));
+                assert(!MenuProgress(3-caller) && !MenuProgress(3) && !MenuProgress(4));
+            }
+            assert(!frame(y,y,99) && MenuProgress(caller)==99);
+            assert(frame(y,y,1)==caller && !MenuProgress(caller));
+            for(int i=0;i<55;++i) assert(!frame(y,y));
+            frame(0,0);
+        }
+        assert(!frame(0,y) && MenuProgress(2));
+        frame(0,y,16,false);assert(!MenuProgress(2));
+        for(int i=0;i<55;++i) assert(!frame(0,y) && !MenuProgress(2));
+        frame(0,0);
+#ifdef COUCH_FOUR
+        for(int event=0;event<4;++event){
+            assert(!frame(y,0) && MenuProgress(1));
+            if(event==0) ++coop::party::revision;
+            if(event==1) coop::party::game.vote.caller=1;
+            if(event==2) coop::party::game.falls[2].left=1;
+            if(event==3) coop::party::combat.engaged=true;
+            assert(!frame(y,y) && !MenuProgress(1) && !MenuProgress(2));
+            coop::party::game={};coop::party::combat={};
+            for(int i=0;i<55;++i) assert(!frame(y,y));
+            frame(0,0);
+        }
+#endif
+        consentClock=old;
+        puts("PASS one five-second menu warning, first caller wins, no repeats, stale and interrupted holds cancel");
     }
     {
         reports[0]={};Poll();

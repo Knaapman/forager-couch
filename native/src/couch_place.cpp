@@ -159,7 +159,7 @@ RValue* __cdecl Interact(CInstance* self,CInstance* other,RValue* r,int n,RValue
     // The other pad could have spent materials since the picker opened.
     bool ok=Affordable(cursor);
     cursor.insufficient=ok?0u:65u;
-    Log("couch: P%d confirm structure %d at %.0f %.0f affordable=%d",cursor.owner,cursor.structure,
+    Log("couch: P%d confirm structure %d at %.0f %.0f affordable=%d",party::Owner(cursor.owner),cursor.structure,
         GetBuiltinReal(self,va::YYVar_x),GetBuiltinReal(self,va::YYVar_y),int(ok));
     return Answer(r,ok);
 }
@@ -218,7 +218,7 @@ void Close(int owner) {
     int id=cursor.id;
     cursor={};
     if(self) CallReal(self,"instance_destroy",{double(id)});
-    Log("couch: P%d placement ended",owner);
+    Log("couch: P%d placement ended",party::Owner(owner));
 }
 void Step(const couch_input::Pad& pad,int owner) {
     if(!Active(owner)) return;

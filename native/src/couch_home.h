@@ -131,7 +131,7 @@ inline bool Decision(int owner,const std::string& action,int held,int limit,int 
 bool SettingsOpen();
 bool Testing();
 bool Handle(yyc::CInstance* p1, const couch_input::Pad& pad); // true if settings consumed P2 tick
-void Draw(yyc::CInstance* world, int view); // inside GUI Begin/End, view=1 shared, 2 vertical, 3 horizontal
+void Draw(yyc::CInstance* world, int view, int player=-1); // inside GUI Begin/End, view=1 shared, 2 vertical, 3 horizontal
 void BeginFrame(yyc::CInstance* p1);
 void EndSession();
 void ResetPanel();

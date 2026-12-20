@@ -35,6 +35,32 @@ int main(){
         HostStep(&first);
         for(int s=2;s<=4;++s) if(party::Joined(s)) party::As(s,[&]{Tick(&first,&guest,report(s));});
     };
+    for(int s:{3,4}) for(unsigned mask:{1u|party::Bit(s),15u}){
+        prepare(mask);
+        const int host=fake::hostRequests,partner=fake::guestRequests;
+        party::As(s,[&]{
+            auto key=[&](unsigned button){
+                auto p=report(s);p.down=p.pressed=button;
+                Tick(&first,&guest,p);
+                CHECK(!fake::shared && !fake::menu && !BorrowedMenu());
+                CHECK(fake::hostRequests==host && fake::guestRequests==partner);
+            };
+            for(unsigned panel:{unsigned(XINPUT_GAMEPAD_DPAD_UP),unsigned(XINPUT_GAMEPAD_DPAD_LEFT),
+                                unsigned(XINPUT_GAMEPAD_DPAD_RIGHT)}){
+                key(panel);CHECK(BagOpen(2));
+                key(XINPUT_GAMEPAD_Y);CHECK(BagOpen(2));
+                if(panel==XINPUT_GAMEPAD_DPAD_RIGHT){
+                    key(XINPUT_GAMEPAD_X);CHECK(couch_land::Active(2));
+                    key(XINPUT_GAMEPAD_Y);CHECK(couch_land::Active(2));
+                }
+                CloseBag(2);
+            }
+            couch_trade::guestPreview=true;
+            key(XINPUT_GAMEPAD_Y);CHECK(couch_trade::Active(2));
+            CloseBag(2);
+        });
+    }
+    puts("PASS raw P3/P4 Y cannot open a global menu from private bags, skills, build, land or trade previews");
     for(int s:{2,3,4}) for(bool changed:{false,true}) {
         prepare(15);
         party::As(s,[]{StartDelayedResponse();});

@@ -26,7 +26,7 @@ The text report shows the team totals and a line for each player. In JSON, look 
 - `players` is the party size. The report keeps distinct rosters separate. For example, P1/P2/P3 and P1/P3/P4 each have three people. Their `roster` values differ because each seat contributes its own number, 1, 2, 4 or 8 respectively for P1 through P4. All four together give 15.
 - Each player has `hits`, `damage`, `scaled`, `bossHits` and `bossDamage` for direct melee. Damage counts HP lost and excludes overkill. The team report also tracks `meals`, `falls`, `revives` and `pickups`.
 - Meals cover quick eating and the private food controls. The original full-screen menu can consume items outside these counters. The helper gets credit for a revive. A lethal hit can bypass the rescue window.
-- Pickups count collection callbacks. One callback can represent a stack. The team total includes pickups where the game did not identify a player, so it can exceed the sum of the player lines.
+- Pickups count collection callbacks. A nearby guest can retry the same drop over many frames before it disappears. One callback can also represent a stack. Use inventory changes to measure actual yield. The team total includes pickups where the game did not identify a player, so it can exceed the sum of the player lines.
 - Player labels follow local seats. If you hand the same controller to someone else, the report still counts the same seat. No names or accounts are recorded in these stats.
 
 ## Read the numbers

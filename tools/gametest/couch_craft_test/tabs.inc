@@ -162,7 +162,7 @@
     puts("PASS P2, P3 and P4 keep independent station tabs across guest dispatch");
     party::As(3,[&]{
         Frame(2);
-        CHECK(Shows("p1 opens full menu"));
+        CHECK(Shows("p1/p2 full menu"));
         Press(2,XINPUT_GAMEPAD_Y);
         CHECK(!menu && Active(2));
         CHECK(build::Open(&p1,2));

@@ -67,18 +67,18 @@ struct Tabs {
         const char* labels[]={nl?"alles":"all",positive?positive:(nl?"klaar":"ready"),negative?negative:(nl?"tekort":"missing")};
         gui::Fill({x+10*s,y+46*s,x+422*s,y+75*s},gui::Rgb(31,49,73),.97);
         // The small lateral chevrons distinguish a stick flick from R3.
-        gui::Text(x+31*s,y+60*s,"rs",s*.60,soft,gui::kAlignCenter);
+        gui::Text(x+34*s,y+60*s,"rs",s*.60,soft,gui::kAlignCenter);
         for(int side:{-1,1}) for(int i=0;i<5;++i) {
-            const double dx=31+side*(17-i);
+            const double dx=34+side*(21-i);
             for(int sign:{-1,1}) {
                 const double dy=60+sign*i;
                 gui::Fill({x+(dx-1)*s,y+(dy-1)*s,x+(dx+1)*s,y+(dy+1)*s},soft,1.);
             }
         }
         for(int i=0;i<3;++i) {
-            const double mid=x+(112+i*120)*s;
+            const double mid=x+(120+i*118)*s;
             if(mode==i) {
-                gui::Fill({mid-59*s,y+46*s,mid+59*s,y+75*s},gui::Rgb(37,76,101),1.);
+                gui::Fill({mid-58*s,y+46*s,mid+58*s,y+75*s},gui::Rgb(37,76,101),1.);
                 gui::Fill({mid-56*s,y+72*s,mid+56*s,y+75*s},accent,1.);
             }
             gui::Text(mid,y+59*s,labels[i],s*.71,i==mode?gui::kWhite:soft,gui::kAlignCenter);

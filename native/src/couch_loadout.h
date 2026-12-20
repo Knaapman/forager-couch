@@ -1,5 +1,6 @@
 #pragma once
 #include "couch_tools.h"
+#include "couch_belt.h"
 #include "couch_shares.h"
 #include "couch_requests.h"
 #include "couch_supplies.h"
@@ -124,6 +125,7 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
                 home::Data().tool=e.item;
                 home::Dirty();
             }
+            if(owner==2) belt::Clear(party::Seat());
             ui.worn=e.item;
             ui.Note("equipped");
             return;

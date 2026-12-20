@@ -2,6 +2,9 @@
 #define COUCH_MENU_INTEGRATION
 #include "../couch_bag_test/test.cpp"
 #include "couch_meals.cpp"
+#ifdef COUCH_FOUR
+#include "couch_belt.h"
+#endif
 
 namespace fake { int noticesFor=0, natives=0; bool nativeConsumes=false; }
 namespace yyc { uintptr_t g_imageDelta=0x130000; }

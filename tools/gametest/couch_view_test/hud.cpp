@@ -13,6 +13,8 @@ RValue* __cdecl Stub(CInstance*,CInstance*,RValue* r,int,RValue**){return r;}
 template<> ScriptFn At<ScriptFn>(uint32_t){return Stub;}
 }
 #include "gui.cpp"
+#include "couch_strip.h"
+#include "couch_tools.h"
 #include "couch_home.cpp"
 namespace fake {
 double w=1280,h=720;
@@ -23,16 +25,42 @@ yyc::CInstance world;
 bool open[5]{};
 int draws[5]{},tools=0;
 double meterTop=0;
-struct Meter {int icons=0;double fill=0,stamina=0,x=0;};
+struct Meter {
+    int icons=0,light=-1,shade=-1;
+    double fill=0,stamina=0,darkWidth=0;
+    coop::gui::Rect corner{};
+};
 Meter meter[5]{};
+bool menu=false,borrowed=false,hostPresent=true;
+bool active=true;
+int duoDown=0;
+coop::couch::RescueMeter rescue{};
+std::vector<int> equipped{114,118,121,126,120,181,182,183};
+std::vector<int> toolbar{118,-4,0,121,126,120,181,182};
+int selected=2;
+int toolbarReads=0;
+std::map<int,int> stock{{0,37}};
+int backpackReads=0;
+struct Icon {int id;double x,y,size;};
+std::vector<Icon> icons;
+int menuProgress[3]{};
+struct Heart {coop::gui::Rect box;int seat;double fill;bool whole;};
+std::vector<Heart> sprites;
+double dockScale[5]{},dockColumns[5]{};
 int ink=0;
 std::vector<coop::gui::Rect> fills;
+std::vector<int> colorsDrawn;
 std::map<std::string,coop::gui::Rect> bars;
 bool sliding=false;
 int hearts=0,partial=0,dirty=0,travel=0,service=0,receipts=0;
 bool Has(const std::string& str) {
     for(const auto& text:labels) if(text.find(str)!=std::string::npos) return true;
     return false;
+}
+coop::home::vitals::PanelArea DisplayPanel(const coop::home::vitals::PanelPlan& base,int seat) {
+    if(!coop::strip::Compact()) return base.panel[seat];
+    const auto& pane=coop::party::roster[seat].pane;
+    return coop::home::vitals::ReadingPlan(base,{pane.x,pane.y,pane.w,pane.h}).panel[seat];
 }
 void Check(double x,double y){
     const auto* panel=coop::gui::PanelTransform::current;
@@ -44,7 +72,7 @@ void Check(double x,double y){
         CHECK(y>=h*pane.y && y<=h*(pane.y+pane.h));
         if(!sliding) CHECK(x>=w*pane.x && x<=w*(pane.x+pane.w));
         if(const auto* plan=coop::home::vitals::CurrentPanels(panel->seat,w,h)){
-            const auto& bounds=plan->panel[panel->seat].box;
+            const auto bounds=DisplayPanel(*plan,panel->seat).box;
             CHECK(x>=bounds.x1-.01 && x<=bounds.x2+.01 && y>=bounds.y1-.01 && y<=bounds.y2+.01);
         }
     }
@@ -58,15 +86,42 @@ std::string ToString(const RValue&){return {};}
 bool IsNumber(const RValue&){return true;}
 double ToReal(const RValue& r){return r.real;}
 void Free(RValue*){}
-bool GetVar(int,int,RValue*){return false;}
+bool GetVar(int id,int key,RValue* out){
+    if((!menu && !coop::strip::Cards()) || !hostPresent || id!=51) return false;
+    if(key==slot::hp) *out=Real(4.5);
+    else if(key==0x576) *out=Real(5);
+    else if(key==0x1df) *out=Real(36);
+    else if(key==0x1e2) *out=Real(90);
+    else if(key==0x535) out->kind=kArray;
+    else if(key==coop::couch_tools::kToolbar) {++toolbarReads;*out=Real(15);}
+    else if(key==coop::couch_tools::kSelected) *out=Real(selected);
+    else return false;
+    return true;
+}
+RValue ArrayElement(RValue* array,int index) {
+    CHECK(array && array->kind==kArray);
+    return Real(equipped.at(index));
+}
 bool GetBuiltinVar(CInstance*,uint32_t,RValue*){return false;}
 void SetBuiltinVar(CInstance*,uint32_t,RValue*){}
-double GetBuiltinReal(CInstance*,uint32_t key){return key==va::YYVar_room?kRoomGame:1.;}
+double GetBuiltinReal(CInstance*,uint32_t key){return key==va::YYVar_room?kRoomGame:key==va::YYVar_id?51.:1.;}
 CInstance* FindInstance(int){return &world;}
-double CallReal(CInstance*,const char*,std::initializer_list<double>){return 0;}
+double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
+    const std::string name(fn);
+    if(args.size()>0 && args.begin()[0]==15) {
+        if(name=="ds_exists") return 1;
+        if(name=="ds_list_size") return double(toolbar.size());
+        if(name=="ds_list_find_value" && args.size()==2) return toolbar.at(size_t(args.begin()[1]));
+    }
+    return 0;
+}
 bool CallBuiltin(const char* fn,CInstance*,int argc,RValue* a,RValue* r) {
     const std::string name(fn);
-    if(name=="display_get_gui_width") *r=Real(w);
+    if(name=="array_length_1d") {
+        CHECK(argc==1 && a[0].kind==kArray);
+        *r=Real(double(equipped.size()));
+    }
+    else if(name=="display_get_gui_width") *r=Real(w);
     else if(name=="display_get_gui_height") *r=Real(h);
     else if(name=="draw_set_colour") ink=int(a[0].real);
     else if(name=="draw_text_transformed") {
@@ -74,7 +129,7 @@ bool CallBuiltin(const char* fn,CInstance*,int argc,RValue* a,RValue* r) {
         Check(a[0].real,a[1].real);
         labels.push_back(value);
         positions[value]={a[0].real,a[1].real};
-        if(value.find("  learn ")!=std::string::npos) {
+        if(value.find("  learn ")!=std::string::npos || value.find("  opening menu ")!=std::string::npos) {
             CHECK(fills.size()>=3);
             // DecisionMeter draws its background then two progress bands.
             bars[value]=fills[fills.size()-3];
@@ -83,8 +138,20 @@ bool CallBuiltin(const char* fn,CInstance*,int argc,RValue* a,RValue* r) {
         CHECK(argc==5 && a[0].real<=a[2].real && a[1].real<=a[3].real);
         Check(a[0].real,a[1].real);Check(a[2].real,a[3].real);
         fills.push_back({a[0].real,a[1].real,a[2].real,a[3].real});
-        if(ink==coop::gui::Rgb(196,223,157) && !coop::gui::PanelTransform::current)
-            meter[coop::party::Seat()].stamina=a[2].real-a[0].real;
+        colorsDrawn.push_back(ink);
+        // Find both stamina bands by their geometry, then check their
+        // colours independently. A seat accent also appears on badges.
+        if(!menu && !coop::gui::PanelTransform::current) {
+            const auto& rect=fills.back();
+            const double unit=(std::min)({w/1260.,h/620.,1.12});
+            auto& m=meter[coop::party::Seat()];
+            if(std::abs(rect.x2-rect.x1-136*unit)<.001 && std::abs(rect.y2-rect.y1-49*unit)<.001)
+                m.corner=rect;
+            if(std::abs(rect.x1-m.corner.x1-40*unit)<.001 && std::abs(rect.y2-rect.y1-3*unit)<.001) {
+                if(std::abs(rect.y1-m.corner.y1-25*unit)<.001) {m.stamina=rect.x2-rect.x1;m.light=ink;}
+                if(std::abs(rect.y1-m.corner.y1-28*unit)<.001) {m.darkWidth=rect.x2-rect.x1;m.shade=ink;}
+            }
+        }
     } else if(name=="draw_sprite_part_ext") {
         CHECK(argc==12);
         Check(a[6].real,a[7].real);
@@ -92,7 +159,10 @@ bool CallBuiltin(const char* fn,CInstance*,int argc,RValue* a,RValue* r) {
         if(a[0].real==105) CHECK(a[8].real==a[9].real);
         if(a[0].real==1269) {
             auto& m=meter[coop::party::Seat()];
-            if(a[4].real==36 && !m.icons++) m.x=a[6].real;
+            if(a[4].real==36) ++m.icons;
+            sprites.push_back({{a[6].real,a[7].real,a[6].real+a[4].real*a[8].real,
+                                a[7].real+a[5].real*a[9].real},coop::party::Seat(),
+                                a[1].real==0?a[4].real/36.:0.,a[4].real==36});
             if(a[1].real==0) m.fill+=a[4].real/36.;
             if(hearts==0) meterTop=a[7].real;
             if(a[4].real<36) ++partial;
@@ -113,13 +183,20 @@ void SaveSettings(){}
 std::string Translate(const std::string& s){return s;}
 }
 namespace coop::couch {
-bool Active(){return true;}
-bool P1Down(){return party::Down(1);}
+bool Active(){return fake::active;}
+bool P1Down(){return party::Down(1) || (!party::Extended() && fake::duoDown==1);}
+bool P2Down(){return party::Extended()?party::Down(party::Seat()):fake::duoDown==2;}
 bool NativeDeathActive(){return false;}
 const char* ToolName(){return "pickaxe";}
-RescueMeter RescueState(){return {};}
+RescueMeter RescueState(){return fake::rescue;}
 }
 namespace coop::couch_items {
+bool Backpack(yyc::CInstance* first,std::map<int,int>& counts) {
+    CHECK(first==&fake::world);
+    ++fake::backpackReads;
+    counts=fake::stock;
+    return true;
+}
 bool BagOpen(int n){return fake::open[party::Owner(n)];}
 void DrawBag(yyc::CInstance*,bool bottom,int lane) {
     const int seat=party::Owner(lane);
@@ -129,19 +206,32 @@ void DrawBag(yyc::CInstance*,bool bottom,int lane) {
     gui::PersonalPanel({x,123,x+432,537},1.);
     gui::SpritePart(105,0,0,0,36,36,x+14,171,1,1);
     const auto& map=*gui::PanelTransform::current;
-    CHECK(map.columns>=map.scale && map.columns<=map.scale*1.221);
-    if(fake::w==1280 && fake::h==720) CHECK(map.columns>.67);
+    fake::dockScale[seat]=map.scale;fake::dockColumns[seat]=map.columns;
+    CHECK(map.columns>=map.scale && map.columns<=map.scale*(strip::Compact()?1.52:1.221)+.000001);
+    if(const auto* plan=home::vitals::CurrentPanels(seat,fake::w,fake::h)) {
+        const auto expected=fake::DisplayPanel(*plan,seat);
+        CHECK(std::abs(map.scale-expected.scale)<.000001 && std::abs(map.columns-expected.columns)<.000001);
+        CHECK(std::abs(map.x-expected.x)<.001 && std::abs(map.y-expected.y)<.001);
+        CHECK(map.scale>=plan->panel[seat].scale-.001 && map.columns>=plan->panel[seat].columns-.001);
+    }
+    // The fallback fixtures use equal splits. In a weighted 3+1 split,
+    // two browsing companions must leave the field open for the third.
+    if(!strip::Compact() && fake::w==1280 && fake::h==720) CHECK(map.columns>.67);
     const auto& c=home::Config();
     const int tint=home::Color(lane==2?c.color2:c.color1);
     CHECK(tint==home::Color(party::ColorIndex(seat,c.color1,c.color2)));
     gui::Text(x+27,142,lane==1?"p1 pack":"p2 pack",1.,tint);
     ++fake::draws[seat];
 }
-void DrawIcon(yyc::CInstance*,int,double,double,double){++fake::tools;}
+std::string Label(yyc::CInstance*,int id){return id==0?"wood":"item "+std::to_string(id);}
+void DrawIcon(yyc::CInstance*,int id,double x,double y,double size){
+    ++fake::tools;
+    fake::icons.push_back({id,x,y,size});
+}
 void CloseBag(int){}
 void CancelOffer(){}
 bool BorrowedMenu(){return false;}
-bool NativeUI(yyc::CInstance*){return false;}
+bool NativeUI(yyc::CInstance*){return fake::menu;}
 bool SideOpen(int){return false;}
 bool FullScreenMenu(yyc::CInstance*){return false;}
 void DrawSide(yyc::CInstance*,double,int){}
@@ -161,7 +251,8 @@ namespace couch_input {
 Pad connected{true};
 const Pad& Primary(){return connected;}
 const Pad& Extra(int){return connected;}
-bool SharedMenu(){return false;}
+bool SharedMenu(){return fake::borrowed;}
+int MenuProgress(int seat){CHECK(seat>=1 && seat<=2);return fake::menuProgress[seat];}
 void SetSharedMenu(bool,bool){}
 void Vibrate(int,float,int){}
 void Personal(bool,bool){}
@@ -171,13 +262,41 @@ int main(){
     using namespace fake;
     using namespace coop;
     using namespace coop::home;
+    for(auto bounds:{std::pair<int,int>{320,180},{640,360},{1024,768},{1365,767},{2560,1080},{3840,2160}}) {
+        const auto bar=strip::row=strip::Fit(bounds.first,bounds.second);
+        CHECK(bar.mid==std::floor(bounds.first*.5) && bar.X(bar.mid)==bar.mid);
+        CHECK(bar.factor>0 && bar.factor<=.57 && bar.unit>0);
+        const double left=bar.X(bar.mid-400),right=bar.X(bar.mid+400);
+        CHECK(left>=350*bar.unit-.001 && right<=bounds.first-350*bar.unit+.001);
+        CHECK(std::abs(left+right-2*bar.mid)<.001 && right<bar.coin && bar.coin<bounds.first);
+        for(int mask=0;mask<16;++mask) {
+            strip::installed=(mask&1)!=0;strip::prepared=(mask&2)!=0;
+            fake::active=(mask&4)!=0;Config().hud=(mask&8)!=0;
+            const bool enabled=mask==15;
+            CHECK(strip::Compact()==enabled);
+            for(uintptr_t caller:{0x92b3fb,0x92b71a,0x92bba5,0x92889e,0x92ccfb,0x92b3fc})
+                for(int sprite:{1269,1275,762,105}) {
+                    float x=17,y=11,sx=2,sy=3;
+                    const bool hide=strip::Sprite(caller,sprite,x,y,sx,sy);
+                    const bool heart=caller==0x92b3fb || caller==0x92b71a || caller==0x92bba5;
+                    CHECK(hide==(enabled && heart && sprite==1269));
+                    if(enabled && caller==0x92889e && sprite==1275) {
+                        CHECK(x==17 && y==11 && std::abs(sx-2*bar.factor)<.001 && sy==3);
+                    } else if(enabled && caller==0x92ccfb && sprite==762) {
+                        CHECK(std::abs(x-bar.coin)<.001 && y==20 && sx==sy && std::abs(sx-1.7*bar.unit)<.001);
+                    } else CHECK(x==17 && y==11 && sx==2 && sy==3);
+                }
+        }
+    }
+    strip::prepared=strip::installed=false;fake::active=true;Config().hud=1;
+    puts("PASS centred native XP and coin strip, exact sprite and caller filters, disabled and solo fallback");
     auto draw=[](int view=1){
         labels.clear();positions.clear();hearts=partial=tools=0;
-        fills.clear();bars.clear();
+        fills.clear();bars.clear();colorsDrawn.clear();sprites.clear();icons.clear();toolbarReads=backpackReads=0;
         for(auto& m:meter) m={};
         for(auto& calls:draws) calls=0;
         gui::Begin(&world);
-        Draw(&world,view);
+        Draw(&world,view,strip::Compact()?51:-1);
         CHECK(!gui::PanelTransform::current && party::Seat()==2);
         gui::End();
     };
@@ -215,8 +334,11 @@ int main(){
     for(int s=1;s<=4;++s) party::As(s,[&]{CHECK(!Decision(party::Lane(s),"learn skill",3,60,2));});
     party::As(4,[&]{CHECK(Decision(2,"summoning boss",74,75));});
     party::game.vote.caller=4;
+    party::game.vote.yes=11;party::game.nearby=15;
     draw();
-    CHECK(Has("boss   p4 hold a") && decisions[3].shownAt);
+    CHECK(Has("boss   p4 hold a") && Has("p3 tap a") && !Has("p4 ok") && decisions[3].shownAt);
+    party::game.nearby=7;draw();
+    CHECK(Has("p4 hold a near p1") && !Has("p4 ok"));
     BeginDecisionFrame();
     party::As(4,[&]{CHECK(Decision(2,"summoning boss",75,75,74));});
     party::Knock(3);draw();
@@ -386,19 +508,85 @@ int main(){
             }
             if(s==1) continue;
             const auto& hp=meter[s];
+            // P2 top right, P3 bottom left and P4 bottom right, even
+            // when the assigned camera is in the opposite quadrant.
+            const auto corner=hp.corner;
+            const double x=s==3?6*unit:w-142*unit;
+            const double y=s==2?0.:h-PanelBottom(w,h);
+            CHECK(std::abs(corner.x1-x)<.001 && std::abs(corner.y1-y-5*unit)<.001);
+            CHECK(std::abs(corner.x2-x-136*unit)<.001 && std::abs(corner.y2-y-54*unit)<.001);
+            CHECK(s==2?corner.y2<PanelTop(w,h):corner.y1>h-PanelBottom(w,h));
+            for(int j=2;j<s;++j) CHECK(!overlaps(corner,meter[j].corner));
+            for(int j=1;j<=4;++j) if(mask&party::Bit(j))
+                CHECK(!overlaps(corner,CurrentPanels(j,w,h)->panel[j].box));
+            for(const auto& bar:bars) CHECK(!overlaps(corner,bar.second));
+            const gui::Rect heartsBox{x+38*unit,y+6*unit,x+130*unit,y+27*unit};
+            for(const auto& heart:sprites) if(heart.seat==s) {
+                CHECK(heartsBox.Contains(heart.box.x1,heart.box.y1));
+                CHECK(heartsBox.Contains(heart.box.x2,heart.box.y2));
+            }
             if(party::Down(s)) {
-                CHECK(!hp.icons && hp.stamina==0);
+                CHECK(!hp.icons && hp.stamina==0 && hp.darkWidth==0);
                 CHECK(Has("down 12s") && Has(id+" down 12s"));
                 continue;
             }
             CHECK(hp.icons==int(Data(s).hpMax) && std::abs(hp.fill-Data(s).hp)<.001);
             CHECK(std::abs(hp.stamina-87*unit*Data(s).energy/100)<.001);
-            // No camera order, independent panel or incoming damage can
-            // transplant a teammate's hearts to a different HUD column.
-            CHECK(std::abs(hp.x-(w-unit*(6+(4-s)*141+136-38)))<.001);
+            const int accent=gui::SeatColor(party::ColorIndex(s,Config().color1,Config().color2));
+            CHECK(std::abs(hp.darkWidth-hp.stamina)<.001);
+            CHECK(hp.light==(s==2?gui::Rgb(196,223,157):accent));
+            CHECK(hp.shade==(s==2?gui::Rgb(126,196,118):accent-((accent&0xfcfcfc)>>2)));
         }
     };
     BeginDecisionFrame();
+    int grids=0;
+    for(auto bounds: {std::pair<int,int>{1280,720},{1365,767},{1281,1025},{1024,768},{3840,2160}}) {
+        w=bounds.first;h=bounds.second;
+        unsigned order[]={1,2,4,8};
+        do {
+            publish({7,{order[0],order[1],order[2],order[3]}},15);
+            checkParty(15);
+            for(int s=2;s<=4;++s) {
+                CHECK(std::abs(dockScale[1]-dockScale[s])<.000001);
+                CHECK(std::abs(dockColumns[1]-dockColumns[s])<.000001);
+            }
+            ++grids;
+        } while(std::next_permutation(order,order+4));
+    }
+    CHECK(grids==120);
+    // Both controllers can request the native menu. Only the leading
+    // visible hold gets the warning lane, and rescue takes precedence.
+    w=1365;h=767;
+    const spatial::Plan grid{7,{8,1,4,2}};
+    publish(grid,15);
+    for(int seat:{1,2}) {
+        for(int pct=1;pct<=99;++pct) {
+            menuProgress[seat]=pct;
+            checkParty(15);
+            const auto id="p"+std::to_string(seat)+"  opening menu "+std::to_string(5-pct/20)+"s";
+            CHECK(Has(id) && bars.size()==1 && bars.at(id).y2<=PanelTop(w,h));
+        }
+        {gui::ContextHints hidden(false);draw();CHECK(!Has("opening menu"));}
+        menuProgress[seat]=0;draw();CHECK(!Has("opening menu"));
+    }
+    menuProgress[1]=1;menuProgress[2]=82;
+    draw();CHECK(Has("p2  opening menu 1s") && bars.size()==1);
+    publish(grid,1);draw();CHECK(Has("p1  opening menu 5s") && bars.size()==1);
+    party::Knock(3);draw();CHECK(!Has("opening menu") && Has("p3 down"));
+    party::game={};menuProgress[1]=menuProgress[2]=0;
+    puts("PASS native menu hold countdown for both controllers, hidden and closed docks, rescue priority");
+    // Keep both lower meters anchored when P2 leaves an ultrawide game.
+    w=1517;h=650;
+    publish({0,{15}},0);
+    checkParty(0);
+    const auto leftMeter=meter[3].corner,rightMeter=meter[4].corner;
+    party::Leave(2);
+    publish({0,{13}},0);draw();
+    CHECK(meter[2].icons==0 && meter[2].stamina==0);
+    CHECK(leftMeter.x1==meter[3].corner.x1 && leftMeter.y2==meter[3].corner.y2);
+    CHECK(rightMeter.x2==meter[4].corner.x2 && rightMeter.y2==meter[4].corner.y2);
+    party::Bind(2,1);
+    puts("PASS 120 corner HUD assignments, seat-coloured stamina and uniform quadrant docks on even and odd displays");
     for(auto bounds: {std::pair<int,int>{960,540},{1365,767},{1920,1080},{2560,1080}}){
         w=bounds.first;h=bounds.second;
         for(int solo=1;solo<=4;++solo) for(int axis:{1,2}) for(bool first:{false,true}){
@@ -564,4 +752,256 @@ int main(){
     }
     CHECK(clipped>=20);
     puts("PASS clipped menus withhold spend receipts while the visible partner keeps browsing on both entry slides");
+    // Sample the actual full-screen menu path. The party scope is not a
+    // roster index here, so attribute each heart to its rendered row.
+    ui={};ui.host=51;party::game={};menu=true;
+    Data(4).hpMax=20;Data(4).hp=13.25f;
+    const auto rosterFrame=[&]() {
+        draw();
+        const double unit=(std::min)({w/1280.,h/720.,1.45});
+        int line=0,seen=0;
+        for(int s=1;s<=4;++s) {
+            const auto id="p"+std::to_string(s);
+            CHECK(Has(id)==party::Joined(s));
+            if(!party::Joined(s)) continue;
+            const bool extended=party::Extended();
+            const double row=couch::margin::top+line++*(extended?couch::margin::compactStep:couch::margin::step);
+            const double top=row+(extended?27:76);
+            const gui::Rect area{14*unit,top*unit,78*unit,(top+21)*unit};
+            const auto point=positions.at(id);
+            CHECK(point.first>=6*unit && point.first<=84*unit && point.second>=row*unit && point.second<area.y1);
+            if(extended && s==(borrowed?2:1)) {
+                CHECK(positions.count("menu")==1);
+                const double owner=positions.at("menu").second;
+                CHECK(owner>=row*unit && owner<area.y1);
+            }
+            double hp=0;int capacity=0;
+            for(const auto& item:sprites) if(area.Contains(item.box.x1,item.box.y1)) {
+                CHECK(area.Contains(item.box.x2,item.box.y2));
+                capacity+=int(item.whole);hp+=item.fill;++seen;
+            }
+            const bool missing=s==1 && !hostPresent;
+            CHECK(capacity==(missing?0:s==1?5:int(Data(s).hpMax)));
+            CHECK(std::abs(hp-(missing || party::Down(s)?0.:s==1?4.5:Data(s).hp))<.001);
+            const double ratio=missing || party::Down(s)?0.:s==1?.4:Data(s).energy/Data(s).energyMax;
+            int bands=0;
+            for(size_t i=0;i<fills.size();++i) {
+                const auto& r=fills[i];
+                if(std::abs(r.x1-15*unit)>.001 || std::abs(r.y1-(top+25)*unit)>.001) continue;
+                CHECK(colorsDrawn[i]==gui::SeatColor(party::ColorIndex(s,Config().color1,Config().color2)));
+                CHECK(std::abs(r.x2-r.x1-62*unit*ratio)<.001 && std::abs(r.y2-r.y1-5*unit)<.001);
+                ++bands;
+            }
+            CHECK(bands==int(ratio>0));
+        }
+        CHECK(seen==int(sprites.size()));
+    };
+    for(auto bounds:{std::pair<int,int>{640,360},{1365,767},{3840,2160}}) {
+        w=bounds.first;h=bounds.second;
+        for(bool guest:{false,true}) {
+            borrowed=guest;
+            rosterFrame();
+            hostPresent=false;rosterFrame();hostPresent=true;
+            party::Knock(4);rosterFrame();CHECK(Has("down"));party::game={};
+        }
+    }
+    borrowed=false;party::Leave(2);rosterFrame();
+    party::Bind(2,1);party::Leave(3);party::Leave(4);
+    rosterFrame();borrowed=true;rosterFrame();
+    puts("PASS full menu roster, fractional and 20-heart rows, guest control, sparse party, duo and unavailable host");
+    // Enable the replacement strip just for these real Draw calls. The
+    // previous fixtures also exercise the fallback without hooks.
+    menu=borrowed=false;ui={};ui.host=51;
+    BeginDecisionFrame();
+    strip::prepared=strip::installed=true;
+    Data(2).tool=118;Data(3).tool=120;Data(4).tool=183;
+    const int belts[4][5]={{182,118,0,121,126},{182,183,118,121,126},
+                           {121,126,120,181,182},{181,182,183,118,121}};
+    const auto cards=[&]() {
+        strip::row=strip::Fit(w,h);
+        const auto corners=CardCorners();
+        draw();
+        CHECK(toolbarReads==1 && backpackReads<=1 && CardCorners()==corners);
+        const double unit=strip::row.unit;
+        for(const auto& bar:bars) for(int j=1;j<=4;++j) if(fake::open[j] && party::Joined(j)) {
+            const auto screen=DisplayPanel(*CurrentPanels(j,w,h),j).box;
+            CHECK(!overlaps(screen,bar.second));
+        }
+        size_t seenHearts=0,seenIcons=0;
+        unsigned assigned=0;
+        for(int s=1;s<=4;++s) if(party::Joined(s)) {
+            const int corner=corners[s];
+            CHECK(corner>=1 && corner<=(party::Extended()?4:2) && !(assigned&party::Bit(corner)));
+            assigned|=party::Bit(corner);
+            const double x=corner%2?6*unit:w-166*unit,y=corner<=2?5*unit:h-76*unit;
+            const gui::Rect card{x,y,x+160*unit,y+70*unit};
+            if(s==1 && !couch::P1Down()) {
+                CHECK(std::count(labels.begin(),labels.end(),"37")==1);
+                const auto amount=positions.at("37");
+                CHECK(card.Contains(amount.first,amount.second));
+            } else if(s==1) CHECK(!positions.count("37"));
+            for(int j=1;j<=4;++j) if(fake::open[j] && party::Joined(j))
+                CHECK(!overlaps(card,DisplayPanel(*CurrentPanels(j,w,h),j).box));
+            for(const auto& bar:bars) CHECK(!overlaps(card,bar.second));
+            const auto inkForSeat=gui::SeatColor(party::ColorIndex(s,Config().color1,Config().color2));
+            const auto ratio=s==1?.4:Data(s).energy/Data(s).energyMax;
+            int background=0,bands=0,capacity=0,items=0;
+            double hp=0;
+            for(size_t i=0;i<fills.size();++i) {
+                const auto& r=fills[i];
+                if(std::abs(r.x1-x)<.001 && std::abs(r.x2-card.x2)<.001 &&
+                   std::abs(r.y1-y)<.001 && std::abs(r.y2-card.y2)<.001) ++background;
+                if(std::abs(r.x1-x-13*unit)>.001 || std::abs(r.y1-y-31*unit)>.001) continue;
+                CHECK(colorsDrawn[i]==inkForSeat && std::abs(r.x2-r.x1-138*unit*ratio)<.001);
+                ++bands;
+            }
+            for(const auto& item:sprites) if(card.Contains(item.box.x1,item.box.y1)) {
+                CHECK(item.box.x2<=card.x2 && item.box.y2<=y+27*unit);
+                capacity+=int(item.whole);hp+=item.fill;++seenHearts;
+            }
+            for(const auto& icon:icons) if(card.Contains(icon.x,icon.y)) {
+                CHECK(items<5 && icon.id==belts[s-1][items]);
+                CHECK(std::abs(icon.size-(items==2?21:18)*unit)<.001);
+                CHECK(std::abs(icon.x-x-(24+29*items)*unit)<.001 && std::abs(icon.y-y-55*unit)<.001);
+                ++items;++seenIcons;
+            }
+            CHECK(background==1);
+            if(party::Down(s) || (!party::Extended() && duoDown==s)) {
+                CHECK(!capacity && !items && !bands && Has("hold a nearby"));
+            } else {
+                CHECK(capacity==(s==1?5:int(Data(s).hpMax)) && bands==1 && items==5);
+                CHECK(std::abs(hp-(s==1?4.5:Data(s).hp))<.001);
+            }
+        }
+        CHECK(seenHearts==sprites.size() && seenIcons==icons.size());
+    };
+    publish({0,{3}},0);cards();
+    CHECK(backpackReads==1);
+    for(int fallen:{1,2}) {
+        duoDown=fallen;
+        const float initial=Data(2).hp;
+        if(fallen==2) Data(2).hp=0;
+        for(int seconds:{12,7,1}) {
+            rescue={false,false,seconds,seconds/12.,.35};
+            cards();
+            const auto timer="down "+std::to_string(seconds)+"s";
+            CHECK(positions.count(timer)==1);
+            const auto pos=positions.at(timer);
+            CHECK((pos.first<w*.5)==(CardCorners()[fallen]==1) && pos.second<h*.2);
+        }
+        Data(2).hp=initial;duoDown=0;rescue={};
+        cards();CHECK(!Has("down "));
+    }
+    puts("PASS duo rescue cards show the correct seat and the live countdown, then restore both belts");
+    publish({1,{2,1}},3);cards();
+    CHECK(CardCorners()[1]==2 && CardCorners()[2]==1);
+    party::Bind(3,2);party::Bind(4,3);
+    w=1365;h=767;
+    int permutations=0;
+    int order[]={1,2,3,4};
+    do {
+        const spatial::Plan pattern{7,{party::Bit(order[0]),party::Bit(order[1]),party::Bit(order[2]),party::Bit(order[3])}};
+        publish(pattern,0);
+        const auto expected=CardCorners();
+        for(int i=0;i<4;++i) CHECK(expected[order[i]]==i+1);
+        // A different reader, a rescue or a different borrowed camera
+        // number does not move the card away from its stable quadrant.
+        for(unsigned mask:{0u,3u,12u,15u,0u}) {
+            publish(pattern,mask);
+            for(int i=0;i<4;++i) party::roster[order[i]].pane.view=i+1;
+            cards();
+            CHECK(CardCorners()==expected);
+        }
+        party::Knock(order[0]);
+        ResetPanel();CHECK(ui.host!=51);
+        cards();CHECK(ui.host==51 && CardCorners()==expected);party::game={};
+        ++permutations;
+    } while(std::next_permutation(order,order+4));
+    CHECK(permutations==24);
+    for(unsigned roster=3;roster<16;roster+=2) {
+        for(int s=2;s<=4;++s) {
+            if(roster&party::Bit(s)) party::Bind(s,s-1);
+            else party::Leave(s);
+        }
+        const unsigned guests=roster^1u;
+        for(const auto& layout:{spatial::Plan{0,{roster}},spatial::Plan{1,{guests,1}},spatial::Plan{2,{1,guests}}}) {
+            publish(layout,0);cards();
+            const auto stable=CardCorners();
+            for(unsigned openMask:{guests,roster,1u,0u}) {
+                publish(layout,openMask);cards();
+                CHECK(CardCorners()==stable);
+            }
+        }
+    }
+    for(int s=1;s<=4;++s) for(int axis:{1,2}) for(bool first:{false,true}) {
+        const auto solo=party::Bit(s),rest=15u^solo;
+        publish({axis,{first?solo:rest,first?rest:solo},first?4:6},0);
+        const int corner=CardCorners()[s];
+        CHECK((axis==1?corner%2==1:corner<=2)==first);
+    }
+    puts("PASS cards follow all 24 camera quadrant permutations and keep distinct stable corners across sparse and shared parties");
+    // Display-only enlargement must never move a camera or a reader next
+    // to an active player. Include rotated T splits and weighted parties.
+    const spatial::Plan readingLayouts[]={
+        {0,{15}},{1,{3,12}},{2,{5,10}},{1,{1,14},4},{2,{7,8},6},
+        {3,{4,2,9}},{4,{6,1,8}},{5,{1,4,10}},{6,{3,8,4}},grid
+    };
+    int readingFrames=0,expanded=0;
+    for(auto bounds:{std::pair<int,int>{1280,720},{1365,767},{1281,1025},{2560,1080}}) {
+        w=bounds.first;h=bounds.second;
+        for(const auto& layout:readingLayouts) for(unsigned mask=1;mask<=15;++mask) {
+            publish(layout,mask);
+            PanelPlan before[5]{};
+            for(int s=1;s<=4;++s) before[s]=*CurrentPanels(s,w,h);
+            cards();
+            gui::Rect boxes[5]{};
+            for(int s=1;s<=4;++s) {
+                const auto& base=before[s];
+                const auto& camera=*CurrentPanels(s,w,h);
+                CHECK(camera.left==base.left && camera.right==base.right);
+                CHECK(camera.free.x1==base.free.x1 && camera.free.x2==base.free.x2 &&
+                      camera.free.y1==base.free.y1 && camera.free.y2==base.free.y2);
+                CHECK(camera.panel[s].scale==base.panel[s].scale && camera.panel[s].columns==base.panel[s].columns);
+                CHECK(draws[s]==int(fake::open[s]));
+                if(!fake::open[s]) continue;
+                const auto dock=DisplayPanel(base,s);
+                const auto& normal=base.panel[s];
+                const auto& tile=party::roster[s].pane;
+                const auto& b=dock.box;boxes[s]=b;
+                CHECK(b.x1>=w*tile.x-.001 && b.y1>=h*tile.y-.001);
+                CHECK(b.x2<=w*(tile.x+tile.w)+.001 && b.y2<=h*(tile.y+tile.h)+.001);
+                CHECK(dock.scale>0 && dock.columns>=dock.scale && dock.columns<=1.52*dock.scale+.000001);
+                for(int j=1;j<s;++j) if(fake::open[j]) CHECK(!overlaps(b,boxes[j]));
+                if(base.panels!=base.members || base.fixed) {
+                    CHECK(dock.scale==normal.scale && dock.columns==normal.columns && dock.x==normal.x && dock.y==normal.y);
+                    CHECK(!overlaps(b,base.free));
+                } else if(dock.columns>normal.columns+.001 || dock.scale>normal.scale+.001) ++expanded;
+                if(layout.shape==7 && mask==15) {
+                    CHECK(std::abs(dock.scale-dockScale[1])<.000001 && std::abs(dock.columns-dockColumns[1])<.000001);
+                    CHECK(dock.columns>normal.columns+.001 || dock.scale>normal.scale+.001);
+                }
+            }
+            ++readingFrames;
+        }
+        auto moving=PlanPanels(spatial::left,w,h,1,1);
+        const double shift=moving.panel[1].box.x1+20;
+        moving.panel[1].x-=shift;moving.panel[1].box.x1-=shift;moving.panel[1].box.x2-=shift;
+        const auto entering=ReadingPlan(moving,spatial::left);
+        CHECK(entering.panel[1].x==moving.panel[1].x && entering.panel[1].scale==moving.panel[1].scale);
+    }
+    CHECK(readingFrames==600 && expanded>0);
+    puts("PASS 600 reading layouts preserve camera plans, active seats, card clearance and panel boundaries");
+    for(auto bounds:{std::pair<int,int>{640,360},{1024,768},{1365,767},{1517,650},{3840,2160}}) {
+        w=bounds.first;h=bounds.second;
+        publish({0,{15}},0);cards();
+        publish(grid,15);hold(15,1);cards();
+        CHECK(bars.size()==4);
+        BeginDecisionFrame();
+        for(int s=1;s<=4;++s) {
+            party::Knock(s);cards();party::game={};
+        }
+    }
+    party::Leave(2);publish({1,{5,8}},0);cards();
+    strip::prepared=strip::installed=false;
+    puts("PASS compact HUD cards, independent hearts and stamina, one toolbar read, centred tool selection and rescue");
 }

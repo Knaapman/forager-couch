@@ -2,7 +2,26 @@
 
 Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md).
 
-**Offline coverage.** All 23 runs passed with 844 group results. They cover both the older two-player behavior and the new four-seat paths, including simulated game objects, input reports, filesystem recovery and a mock Steam library. Other checks cover 46 numbered regression cases, balance reports, object catalogue validation and package integrity.
+## Alpha 6 in the game
+
+We ran Steam Forager on Windows at **3840 × 2160** in two separate Classic test worlds. First we used a diagnostic build that supplied controller reports for four seats. Then we started an ordinary build from Steam with four virtual Xbox 360 controllers on Windows XInput slots 0 through 3. The game handled movement, camera changes, combat, item use and saving. We compared game screenshots with the mod log. These checks span several iterations of the branch. Four physical controllers and a long campaign still need playtesting.
+
+| Scenario | What happened |
+| --- | --- |
+| Join and split | Three guests joined P1. The game moved between one, two, three and four views. Four separate views showed colored direction arrows near the players. Regrouping restored one camera. |
+| Read and play | Four backpacks opened together. We also displayed a backpack, missing building materials, team skills and the island map at the same time. P1 kept moving and attacking while guests browsed. |
+| Full menu | A short hold left the world running. P1 and P2 each opened the original menu after the countdown. All four players appeared in the roster. |
+| Spend and save | Each seat purchased an island from its own map. The wallet went from 300 to 270, 190, 140 and 80. The islands and 80 coins survived a restart. P4 placed a Furnace and queued an Iron Ingot. |
+| Use supplies | P1 and P4 ate separate berries. P1 used a potion on P3. Later P3 used one directly from the belt. Each potion cost one item and healed only P3. |
+| Rescue and defeat | P1 revived P3 with A. A separate 12-second timeout handed defeat to Forager. The game returned to the title and all seats could join again after loading. The last rescue rerun kept all cards visible during the countdown. |
+| Boss vote | P4 proposed a Slime Sigil. P3 cancelled and the item remained. A later unanimous vote spent one sigil and summoned the Slime King. Backpacks stayed closed during the fight. Quick eat used three berries while P4 was down. All four fell and Forager handled defeat. We did not beat the boss. |
+| Disconnect | P2 dropped out while P3 and P4 stayed. With the last guest gone, solo controls and the original HUD returned. |
+
+The test harness provided supplies, coins and controlled knockdowns. One screenshot pass replenished health for menu inspection. We disabled that aid for the rescue rerun and Slime King fight. Test controls and fixture changes are absent from the ordinary build.
+
+**Ordinary build.** We picked Controller on the input screen and joined three guests using Start. The Slime King was still present after reloading the first test island. On a fresh island we reached four views, opened four backpacks, used different menu types, and switched back to two players. Removing the second virtual device left seats 1, 3 and 4 active. Reconnecting and pressing Start brought P2 back in the same seat. We saved through the original menu. After a full restart the new island loaded again. In the final build we opened settings, a backpack, team skills and the island map simultaneously. On returning to two players, pressing Down together reduced the shared stack from seven berries to five. These tests exercise Windows device routing. They cannot establish physical wireless reliability, vibration or TV input latency.
+
+**Offline coverage.** All 23 runs passed with 866 group results. They cover both the older two-player behavior and the new four-seat paths, including simulated game objects, input reports, filesystem recovery and a mock Steam library. Other checks cover 46 numbered regression cases, balance reports, object catalogue validation and package integrity.
 
 - Join two guests on one frame. Disconnect P2 or P4 and keep the remaining seats stable. Rejoin, use different tools and take damage independently.
 - Split north and then east, cross for an extended period, merge and split again. Check panels, cursors and hints against different viewport sizes.
@@ -10,6 +29,8 @@ Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build
 - Block new panels during a recognized boss encounter. Keep movement, rescue and quick meals. Reject stale, cancelled or distant sigil votes. Exercise simultaneous knockdowns, expiry and the handoff to native defeat.
 - Simulate the input picker. Only a neutral first test pad gets Right. The runner must poll Right and a release before receiving one A. Check late connection, loss of focus, no release, manual input and capability queries.
 - Save and restore synthetic party records. Exercise direct upgrade, rollback and removal against temporary files.
+
+The Alpha 6 camera suite covers 2,976 routes and 1,096,905 simulated frames. An extra check covers all 24 assignments of four players to screen quadrants. A transition into a lower quarter initially moved one character by nearly 99 GUI pixels in one step. The fix eases in the margin above their head. The original 85-pixel limit for that route now passes. A separate silent replay passed 2,640 input frames and checked 9,720 projected positions. Its largest single step was 82.79 GUI pixels.
 
 ## Alpha 5 controller and camera replay
 
@@ -50,7 +71,7 @@ The extended HUD checks cover clipped menus and simultaneous spending warnings. 
 
 - The item tests cover all 12 sender and recipient combinations with four seats. They execute the production picker and payment code using simulated controllers, GameMaker calls and inventory. They cover capped healing and energy, shared Gluttony XP, the final serving, failed removal, cancellation, stale selection and an unspawned character.
 - The combat tests run the gesture against simulated characters and a substitute payment handler. They check interrupted holds, ties, full health, disconnects, one target receiving overlapping requests and two separate pairs healing at once. The item tests exercise the real mod payment handler separately with simulated inventory.
-- The two test paths still need a live check together. On a disposable world, test both directions with two pads, then a group of four. Record the stock and all four sets of vitals before and after each use. Verify that split panels show the intended seat, an early release cancels, and Down alone still eats.
+- Alpha 6 verified a potion from P1 to P3 and guest belt use. The full combat assistance matrix still needs a live check. On a disposable world, test both directions with two pads, then a group of four. Record the stock and all four sets of vitals before and after each use. Verify that split panels show the intended seat, an early release cancels, and Down alone still eats.
 
 ## Alpha 3 camera checks
 
@@ -63,16 +84,14 @@ Both the regular and diagnostic x86 DLLs compiled. The 808 results include 40 ca
 
 These measurements describe camera geometry at a simulated update rate. They do not measure actual frame rate, controller latency, sprite depth or the readability of game text.
 
-**In-game status.** An early diagnostic DLL reached startup on Steam. It was closed before choosing a world. The final startup shortcut, four-player gameplay and physical controller behavior have not been verified live. The results below are from earlier two-player builds.
-
 ## Pending in-game checks
 
-1. On a disposable Classic island, record elapsed time to Controller and title in normal and diagnostic launches. Confirm startup never selects a save.
-2. Join P2, P3 and P4. Compare markers and A prompts near animals and workstations. Inspect split placement, readable menus, rewards and frame rate on a TV/monitor.
-3. Walk the four-person route, cross at speed, turn away during a reunion and open a backpack opposite a builder. Target the same chicken from opposite sides of a closing divider and watch the A glyph as the cameras meet. Look for clipped prompts, duplicate actors, jumps at the divider and stutter under heavy automation.
-4. Craft, build, use food, unplug and rejoin. Save, exit completely and reload. Check the party record against the same island.
-5. Trigger a sigil with everyone present. Test automatic dungeon entry separately. Check boss transitions, damage, quick food, simultaneous rescues and defeat.
-6. Repeat with physical pads, including changing controller order, then load a solo island.
+1. Play with four physical controllers, including changing controller order, battery loss, reconnecting and returning to solo play.
+2. Approach the same chicken from opposite sides during a reunion. Check the interaction glyph, sprite depth, reward screens and frame pacing around heavy automation.
+3. Defeat a boss, test automatic dungeon entry and repeat simultaneous rescues and teammate healing under pressure.
+4. Check a long campaign, several cold starts, controller remapping and other mods. Back up the world and the local party profile together.
+
+The sections below describe earlier two-player builds. Alpha 6 uses a shared inventory by default.
 
 ---
 

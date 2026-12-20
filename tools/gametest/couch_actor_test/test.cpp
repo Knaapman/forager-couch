@@ -33,7 +33,7 @@ int combatState=0, skillCount=64, interruptHit=0;
 int ballistics=0, renewal=0;
 double wrath=0,roll=99;
 double nativePeriod=27,nativeSpeed=1.005,energyCap=72;
-bool hasFairy=false,learnedEvade=false,canExchange=false;
+bool hasFairy=false,learnedEvade=false,canExchange=false,swapNow=false;
 int digs=0,dugWith=0;
 double overriddenBase=0;
 bool traceMode=false,hostSwing=false,holdingAction=false,discovery=false;
@@ -54,6 +54,8 @@ bool captured=false,inspecting=false,hostAlive=true;
 couch_input::Pad report,primary;
 #ifdef COUCH_FOUR
 couch_input::Pad guestPad[5];
+std::vector<int> quickBar;
+int quickStock[100]{},quickServed[5]{},shownItem[5]{};
 yyc::CInstance third{31,0,0,3},fourth{41,0,0,3};
 bool created[5]{};
 bool protectedA=false,combatLock=false;
@@ -160,6 +162,10 @@ bool GetVar(int id,int k,RValue* r){
     if(k==0x197 && id==rock.id && projectileKind==38){*r=Real(2);return true;}
     if(k==0x197){ CHECK((id==2 && live) || (id>=31 && FindInstance(id)));*r=Real(damage);return true;}
     if(k==0x535){r->kind=kArray;return true;}
+#ifdef COUCH_FOUR
+    if(k==0x897 && !quickBar.empty()){*r=Real(18);return true;}
+    if(k==0x89C){*r=Real(0);return true;}
+#endif
     if(k==0x897)return false;
     if(k==0x603){*r=Real(7);return true;}
     if(k==0x90e){*r=Real(42);return true;}
@@ -203,6 +209,11 @@ RValue ArrayElement(RValue* array,int i) {
 }
 double CallReal(CInstance* self,const char* fn,std::initializer_list<double> args) {
     auto a=args.begin();std::string n(fn);
+#ifdef COUCH_FOUR
+    if(n=="ds_exists" && a[0]==18)return 1;
+    if(n=="ds_list_size" && a[0]==18)return double(quickBar.size());
+    if(n=="ds_list_find_value" && a[0]==18)return quickBar.at(size_t(a[1]));
+#endif
     if(n=="draw_sprite") {
         CHECK((self==&two || self==&rock) && args.size()==4 && a[1]==0);
         CHECK(a[0]==(markerSize>=2 && markerSize<=4?1209+markerSize:1209));
@@ -323,7 +334,7 @@ void Reward(int instance){sim::rewardSeen=instance;}
 Pad Poll(bool,bool,bool){return sim::report;}
 const Pad& Primary(){return sim::primary;}
 void PanelButtons(Pad&,bool,bool){}
-int Exchange(bool allowed){sim::canExchange=allowed;return 0;}
+int Exchange(bool allowed){sim::canExchange=allowed;return allowed && sim::swapNow?100:0;}
 bool SharedMenu(){return false;}
 void SetSharedMenu(bool,bool){}
 void GuardGuestExit(){++sim::guard;}
@@ -359,6 +370,7 @@ void SetEnemiesSeeAll(bool){}
 void Update(yyc::CInstance*,net::PeerId peer,const State& v){
 #ifdef COUCH_FOUR
     CHECK(peer+1==party::Seat() && v.name[1]=='1'+peer);
+    sim::shownItem[peer+1]=v.tool;
     if(peer>1){
         auto* p=sim::actorAt(peer+1);p->x=v.x;p->y=v.y;
         sim::created[peer+1]=true;return;
@@ -466,6 +478,16 @@ void Harvest(double,double){++sim::harvested;}
 bool ConsumeArrow(yyc::CInstance*){++sim::checks;if(!sim::ammo)return false;--sim::ammo;return true;}
 #ifdef COUCH_FOUR
 int guestMeals[5]{};
+bool BeltAvailable(yyc::CInstance* first,int item){
+    CHECK(first==&sim::one && belt::Quick(item));
+    return sim::quickStock[item]>0;
+}
+std::string Label(yyc::CInstance*,int item){return std::to_string(item);}
+const char* BeltMeal(yyc::CInstance* first,int item){
+    CHECK(BeltAvailable(first,item));
+    --sim::quickStock[item];++sim::quickServed[party::Seat()];
+    return "ate food";
+}
 bool GivePotion(yyc::CInstance* first,int sender,int target){
     CHECK(first==&sim::one && party::Fighting() && sim::activeBoss && sim::combatLock);
     CHECK(sender!=target && party::Joined(sender) && party::Joined(target));

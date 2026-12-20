@@ -62,6 +62,7 @@ void WriteReport(int i, unsigned b,int x) {
     r.Gamepad.bRightTrigger=(b&kRT)?255:0;
     r.Gamepad.sThumbLX=SHORT(x);
 }
+bool sampleMenuHold=false;
 bool Frame(unsigned a=0, unsigned b=0,int dx1=0,int dx2=0,int view=2){
     WriteReport(0,a,dx1);
     WriteReport(1,b,dx2);
@@ -73,6 +74,10 @@ bool Frame(unsigned a=0, unsigned b=0,int dx1=0,int dx2=0,int view=2){
     if(edge & XINPUT_GAMEPAD_B) {fake::menu=!fake::menu;++bTaps;}
     if(edge & XINPUT_GAMEPAD_RIGHT_SHOULDER) ++tabs;
     auto pad=Poll(BagOpen(2) || home::SettingsOpen() || NativeUI(fake::host),true,NativeUI(fake::host));
+    if(sampleMenuHold) {
+        consentClock+=100;
+        PanelButtons(pad,BagOpen(1),BagOpen(2));
+    }
     bool handled=home::Handle(fake::host,pad);
     if(handled) {
         if(!home::Testing() && !NativeUI(fake::host)) HostStep(fake::host);
@@ -182,7 +187,21 @@ int main(){
     CHECK(gui::Has("p1 backpack") && gui::Has("p2 backpack",true));
     std::puts("PASS two request trackers, hidden quest and changed amount protection, no purchases or debits");
     std::puts("PASS two physical-format reports open private tools without borrowed controls");
-    Frame(Y,Y);
+    auto openFull=[&](int owner,bool both=false){
+        sampleMenuHold=true;
+        Frame();
+        const int before=bTaps;
+        for(int tick=0;tick<50;++tick){
+            Frame(owner==1?Y:0,both || owner==2?Y:0);
+            CHECK(MenuProgress(owner) && !MenuProgress(3-owner));
+            CHECK(!fake::menu && BagOpen(owner) && !SharedMenu() && bTaps==before);
+        }
+        CHECK(MenuProgress(owner)==98);
+        Frame(owner==1?Y:0,both || owner==2?Y:0);
+        CHECK(!MenuProgress(1) && !MenuProgress(2));
+        sampleMenuHold=false;
+    };
+    openFull(1,true);
     for(int k=0;k<8;++k) Frame(0,0);
     CHECK(fake::menu && bTaps==1 && !SharedMenu() && !BagOpen(1) && !BagOpen(2));
     Frame(B);Frame();
@@ -257,7 +276,7 @@ int main(){
     Frame(B,0);Frame();
     CHECK(!BagOpen(1) && BagOpen(2) && bTaps==2);
     std::puts("PASS two build panels, material labels, live price change, blocked A and panel bounds");
-    Frame(0,Y);Frame();
+    openFull(2);Frame();
     for(int k=0;k<25;++k) Frame();
     CHECK(fake::menu && SharedMenu() && tabs==1 && bTaps==3);
     Frame(0,B);Frame();Frame();
@@ -265,7 +284,21 @@ int main(){
     std::puts("PASS P1 native full menu, no repeated B, P2 build handoff and exactly one RB edge");
     Frame(kLT|A,kLT|A);
     CHECK(BagOpen(1) && BagOpen(2) && Neutral(nativeState.Gamepad));
-    Frame(); Frame(Down,Down);Frame();Frame(Right,Right);Frame();
+    sampleMenuHold=true;
+    Frame();Frame(XINPUT_GAMEPAD_START,0);Frame();
+    CHECK(couch_craft::BlocksFullMenu(1) && !couch_craft::BlocksFullMenu(2));
+    Frame(Y,Y);
+    CHECK(!MenuProgress(1) && MenuProgress(2));
+    Frame();Frame(0,XINPUT_GAMEPAD_START);Frame();
+    for(int tick=0;tick<55;++tick){
+        Frame(Y,Y);
+        CHECK(!MenuProgress(1) && !MenuProgress(2) && !SharedMenu() && !fake::menu);
+    }
+    Frame();Frame(B,B);Frame();
+    CHECK(!couch_craft::BlocksFullMenu(1) && !couch_craft::BlocksFullMenu(2));
+    CHECK(couch_craft::Active(1) && couch_craft::Active(2) && bTaps==4);
+    sampleMenuHold=false;
+    Frame(Down,Down);Frame();Frame(Right,Right);Frame();
     CHECK(gui::Has("a craft x2") && gui::Has("a craft x2",true));
     Frame(A,A);Frame();
     CHECK(fake::job==23 && fake::runs==2 && fake::grid[1].amount==4 && fake::grid[2].amount==2);
@@ -323,7 +356,9 @@ int main(){
         CHECK(!couch_land::Active(owner) && couch_build::Active(owner) && !fake::menu);
         Frame(owner==1?XINPUT_GAMEPAD_X:0,owner==2?XINPUT_GAMEPAD_X:0); Frame();
         CHECK(couch_land::Active(owner) && !SharedMenu() && bTaps==taps && tabs==before);
-        Frame(owner==1?A:0,owner==2?A:0);
+        Frame(owner==1?A:0,owner==2?A:0);Frame();
+        CHECK(couch_land::Active(owner) && !SharedMenu() && bTaps==taps && tabs==before);
+        openFull(owner);
         for (int i=0;i<68;++i) {
             Frame();
             CHECK(!(nativeState.Gamepad.wButtons & XINPUT_GAMEPAD_A));
@@ -334,7 +369,7 @@ int main(){
         Frame(owner==1?B:0,owner==2?B:0); Frame(); Frame();
         CHECK(!fake::menu && !SharedMenu() && bTaps==taps+2);
     }
-    std::puts("PASS private land X and B, adjacent A requests two native RB edges and sign focus without auto-buy");
+    std::puts("PASS private land X, B and A stay local, five-second Y requests two native RB edges and sign focus without auto-buy");
     for (int owner : {1,2}) {
         const int before=fake::cursorCount;
         Frame(Right,Right); Frame();

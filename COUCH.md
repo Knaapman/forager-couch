@@ -1,10 +1,12 @@
-# Forager Couch · 2.0.0-alpha.5-dev
+# Forager Couch · 2.0.0-alpha.6-dev
 
 One Steam instance, one TV/monitor, up to four local XInput controllers. Windows Steam 4.1.9 build 6160665 only. This branch is experimental. See the [controller guide](START.md) and [test status](TESTS.md).
 
+Alpha 6 ran in Forager at 4K on Windows with four simulated controllers. All four players completed land purchases. A session with four physical controllers is still pending.
+
 ## Install or remove
 
-Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. An upgrade from the packaged Alpha 4 build creates **Forager-Couch-2.0.0-alpha.4-dev.rollback**. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. An upgrade from the packaged Alpha 5 build creates **Forager-Couch-2.0.0-alpha.5-dev.rollback**. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
 
 The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the new DLL beside Forager.exe and writes an installation receipt in the package folder. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
 
@@ -14,9 +16,13 @@ Launch Forager normally through Steam. On the main menu, look for green **Couch 
 
 Every seat has its own controller, view assignment, tool selection, health, energy, private panel and menu cursor. Forager owns the shared inventory, coins, unlocks and world. Earlier builds used guest item allocations. This alpha ignores those labels without adding items to the native grid. A successful extra guest save combines the guest records under one world stamp. Keep a matching world and profile backup for rolling back to a two-player version.
 
-Personal crafting and building show a compact filtered catalogue. The filters only work with recipes and structures the running game exposes to the mod. A previously unseen or unsupported recipe may require the native menu. Full-screen inventories, some crafting stations, trade, dialogue, travel, land and story events still have shared paths. Only P1 and P2 can drive the borrowed full menu. New personal and borrowed menu entries are blocked during recognized boss encounters.
+Follow the player numbers and colors on the corner cards. They show individual hearts, stamina and belts. The team shares the XP bar and gold counter. **LB / RB** cycles the current player's belt. Guests can select their best tools plus supported foods and Healing Potions on P1's toolbar. Tap **X** once to use a selected restorative on yourself.
 
-## Camera and rescue in Alpha 5
+Personal crafting and building show a compact filtered catalogue. The filters only work with recipes and structures the running game exposes to the mod. When everyone in a camera view opens a panel, the panels can expand for easier reading. Any player can use **D-pad Right → X** in the overworld to browse land, tap **A** to check a price and hold **A for one second** to spend shared gold.
+
+A previously unseen or unsupported recipe may require the native menu. Full-screen inventories, some crafting stations, trade, dialogue, travel and story events still have shared paths. Only P1 and P2 can open the full menu from the backpack by holding **Y alone for five seconds**. This can pause the whole party. During recognized boss encounters the mod blocks new personal and full menus.
+
+## Camera and rescue
 
 Automatic view keeps your side when you cross paths or browse. Quick detours near the boundary usually keep the group together. A split starts with a crop of the old view and settles over about 0.3 seconds. A three-player group can take 60% of the screen when one player splits off. Stay together briefly to merge. Neighboring quarters can join while the other views keep their positions. The A prompt and name tag follow the camera where your character is visible.
 
@@ -27,6 +33,7 @@ A distant fallen guest can hold **LT + B for 1.5 seconds** to return to a standi
 ## Implementation notes
 
 - `party_seats.h` distinguishes a participant, controller slot, local camera and connection. Game-thread scopes select guest state, including nested callbacks. A roster revision invalidates pending confirmations. The four seats are the total party limit.
+- `couch_strip_hooks.h` targets the stock HUD draw calls for this build. `couch_home.cpp` draws the player cards and `couch_belt.h` defines their item order. The game still formats the coin counter and draws the team XP meter.
 - `party_layout.h` groups nearby actors and assigns screen edges by their positions when they split. It keeps existing panes stable while separated. `couch_views.cpp` uses available GameMaker views and restores the original camera on exit.
 - `party_rules.h` handles separate revival windows and group approval for sigils. `couch.cpp` samples the active boss objects, handles reconnects and runs one host update per game step. The game still owns its defeat, boss events and world transactions.
 - `couch_bag.cpp` checks stock, connection, avatar and recipient vitals before using an item on another player. Normal food and Healing Potion 88 use the existing single-serving payment and meal logic. The private picker requires a visible, current selection. The boss shortcut checks distance, line of sight and target stability during a separate hold.
@@ -43,7 +50,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.5-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.6-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 

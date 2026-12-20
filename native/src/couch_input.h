@@ -50,6 +50,7 @@ void GuardGuestExit();
 void GuardHostAction();
 void Personal(bool available, bool open); // joined gameplay only; false,false on menus/leave
 void PanelButtons(Pad& guest,bool left,bool right); // require a fresh hold for the shared screen
+int MenuProgress(int seat); // P1/P2 only, 0 idle, 1..99 during a five-second Y hold
 void FullMenu(); // P1 Y in personal pack: request vanilla Items while available
 void SetSharedMenu(bool active, bool openBag = false);
 bool SharedMenu();

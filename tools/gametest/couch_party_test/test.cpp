@@ -37,6 +37,132 @@ static void WanderTests(){
             guestPad[seat]={connected,seat-1};
         }
     };
+    {
+        constexpr unsigned lb=XINPUT_GAMEPAD_LEFT_SHOULDER,rb=XINPUT_GAMEPAD_RIGHT_SHOULDER;
+        constexpr unsigned x=XINPUT_GAMEPAD_X,rt=couch_input::kRT;
+        quickBar={118,54,88,54,88,63,89,80,237};
+        for(int count:{2,4}) for(int seat=2;seat<=count;++seat){
+            fresh(count);
+            quickStock[54]=2;quickStock[88]=1;
+            const int served=quickServed[seat];
+            const int weapon=home::Data(seat).tool;
+            CHECK(weapon==118);
+            auto key=[&](unsigned button=0,int n=1){drive(seat,n,0,0,button);};
+            key(lb);key();
+            CHECK(belt::Active(seat)==88 && home::Data(seat).tool==weapon);
+            drive(seat,5,0,-1);
+            CHECK(shownItem[seat]==yyc::kNoOne);
+            for(int s=2;s<=count;++s) if(s!=seat) CHECK(belt::Active(s)==-1 && shownItem[s]==weapon);
+            key(rt,65);
+            CHECK(quickStock[88]==0 && quickServed[seat]==served+1 && belt::Active(seat)==-1 && shownItem[seat]==weapon);
+            party::As(seat,[&]{CHECK(!g.cooldown && !g.recoil && g.beltGuard);});
+            key();key(lb);key();
+            CHECK(belt::Active(seat)==54);
+            key(x|rt,6);key();
+            CHECK(quickStock[54]==2);
+            key(x,55);key();
+            CHECK(quickStock[54]==1 && belt::Active(seat)==54);
+            key(rb);key();
+            CHECK(belt::Active(seat)==-1 && home::Data(seat).tool==weapon);
+            key(rb);key();
+            CHECK(home::Data(seat).tool==121);
+            key(lb);key();
+            CHECK(home::Data(seat).tool==weapon);
+            key(lb);key();CHECK(belt::Active(seat)==54);
+            const auto bar=quickBar;
+            quickBar.clear();key(x,25);
+            CHECK(quickStock[54]==1 && belt::Active(seat)==-1 && quickServed[seat]==served+2);
+            party::As(seat,[&]{CHECK(!g.cooldown && !g.recoil);});
+            quickBar=bar;key();key(lb);key();
+            CHECK(belt::Active(seat)==54);
+            drive(seat,2,0,0,0,false);CHECK(!party::Joined(seat) && belt::Active(seat)==-1);
+            key(start);key();CHECK(party::Joined(seat) && belt::Active(seat)==-1);
+        }
+        fresh(2);
+        quickStock[88]=3;
+        step(1,lb);step();CHECK(belt::Active(2)==88);
+        swapNow=true;step();swapNow=false;
+        CHECK(belt::Active(2)==-1 && quickStock[88]==3);
+        step(1,lb);step();CHECK(belt::Active(2)==88);
+        home::Data(2).hp=0;step();
+        CHECK(P2Down() && belt::Active(2)==-1 && quickStock[88]==3);
+        fresh(4);
+        for(int s:{3,4})guestPad[s].down=lb;
+        step(1,lb);
+        for(int s:{3,4})guestPad[s].down=0;
+        step();
+        for(int s:{2,3,4}) CHECK(belt::Active(s)==88);
+        quickStock[88]=1;activeBoss=45;
+        const int served=quickServed[2]+quickServed[3]+quickServed[4];
+        for(int s:{3,4})guestPad[s].down=x;
+        step(40,x);
+        CHECK(!quickStock[88] && quickServed[2]+quickServed[3]+quickServed[4]==served+1);
+        for(int s:{2,3,4})party::As(s,[&]{
+            CHECK(!g.cooldown && !g.recoil && g.beltGuard && belt::Active(s)==-1);
+        });
+        quickBar.clear();
+        puts("PASS guest belts cycle only pinned safe meals, held X/RT cannot repeat or leak attacks after depletion, unpin or rejoin");
+    }
+    {
+        auto checkSpots=[&]{
+            CHECK(party::Mask()==15 && live && created[3] && created[4]);
+            for(int i=2;i<=4;++i){
+                auto& p=*actorAt(i);
+                CHECK(p.x==home::Data(i).x && p.y==home::Data(i).y);
+                CHECK(Walkable(&one,p.x,p.y) && Unobstructed(&one,float(one.x),float(one.y),float(p.x),float(p.y)));
+                for(int j=1;j<i;++j){
+                    auto& other=j==1?one:*actorAt(j);
+                    CHECK(std::hypot(p.x-other.x,p.y-other.y)>=14);
+                }
+            }
+        };
+        fresh(4);checkSpots();
+        guestPad[3]=guestPad[4]={};step(2,0,0,0,false);
+        CHECK(!Active() && party::Mask()==1);
+        // An older party can have saved several guests on the same spot.
+        for(int i=2;i<=4;++i){home::Data(i).x=596;home::Data(i).y=700;}
+        for(int i:{3,4}) guestPad[i]={true,i-1,0,0,0,0,start};
+        step(1,start);checkSpots();
+        CHECK(two.x==596 && two.y==700);
+        for(int i:{3,4}) guestPad[i]={true,i-1};
+        step(2,0,0,0,false);
+        CHECK(party::Mask()==13 && !live);
+        const auto stayed=third;
+        home::Data(2).x=float(stayed.x+1);home::Data(2).y=float(stayed.y);
+        step(1,start);checkSpots();
+        CHECK(third.x==stayed.x && third.y==stayed.y);
+        puts("PASS simultaneous reconnect repairs overlapping saved positions and sparse P2 rejoin respects live guests");
+
+        step();barrier=one.x+6;
+        guestPad[3].down=guestPad[4].down=recall;
+        step(1,recall);checkSpots();
+        for(int i=2;i<=4;++i)CHECK(actorAt(i)->x<barrier);
+        guestPad[3].down=guestPad[4].down=0;
+        room=14;camera=true;step(2);checkSpots();
+        one.x-=100;step();checkSpots();
+        for(int i=2;i<=4;++i)CHECK(std::hypot(actorAt(i)->x-one.x,actorAt(i)->y-one.y)<=26);
+        puts("PASS blocked party recalls and indoor camera regroup find distinct nearby walkable positions");
+
+        fresh(4);
+        party::As(4,[&]{
+            // P2 already occupies (676,640). A narrow corridor allows
+            // only eight pixels of clearance on the right, or none.
+            Regroup(&one,660,640,{660,640,684,640});
+            CHECK(g.x==668 && g.y==640);
+            Regroup(&one,660,640,{660,640,660,640});
+            CHECK(g.x==660 && g.y==640);
+            water=true;
+            Regroup(&one,660,640,Screen(&one,660,640));
+            CHECK(g.x==660 && g.y==640);
+            water=false;
+            // A guest in the channel can force the next guest to the
+            // outer ring without moving them beyond rescue range.
+            home::Data(2).x=660;home::Data(2).y=650;
+            Regroup(&one,660,640,{660,640,660,664});
+            CHECK(g.x==660 && g.y==664);
+        });
+        puts("PASS narrow exits use the safest reachable gap, water and sealed views fall back to P1");
+    }
     for(int count:{3,4}) for(int seat=2;seat<=count;++seat){
         fresh(count);
         auto& self=*actorAt(seat);
@@ -227,6 +353,24 @@ static void WanderTests(){
 }
 
 int main(){
+    {
+        using namespace coop;
+        CHECK(gui::SeatText("p2   p1/p2 full menu",4)=="p4   p1/p2 full menu");
+        CHECK(gui::SeatText("p1/p2 full map",3)=="p1/p2 full map");
+        // The six saved colour indices must retain their exact appearance,
+        // including when both players picked the same swatch.
+        constexpr int original[]={
+            gui::Rgb(255,244,206),gui::Rgb(113,233,251),gui::Rgb(255,169,196),
+            gui::Rgb(151,245,156),gui::Rgb(255,202,99),gui::Rgb(206,171,255)};
+        for(int p1=0;p1<6;++p1) for(int p2=0;p2<6;++p2) {
+            const auto tint=[&](int n){return gui::SeatColor(party::ColorIndex(n,p1,p2));};
+            CHECK(tint(1)==original[p1] && tint(2)==original[p2]);
+            CHECK(tint(3)==gui::Rgb(255,70,199) && tint(4)==gui::Rgb(255,120,32));
+            for(int n:{3,4}) CHECK(tint(n)!=tint(1) && tint(n)!=tint(2));
+        }
+        CHECK(gui::SeatColor(-1)==original[0] && gui::SeatColor(8)==original[0]);
+        puts("PASS distinct P3/P4 accents across all 36 saved colour pairs, original duo palette preserved");
+    }
     {
         using namespace coop::lab;
         int right=0,confirm=0;

@@ -15,6 +15,9 @@
 #include "couch_input.h"
 #include "couch_meals.h"
 #include "gui.h"
+#ifdef COUCH_FOUR
+#include "couch_strip_hooks.h"
+#endif
 #include <algorithm>
 #include <cmath>
 namespace coop {
@@ -195,6 +198,9 @@ bool InstallLocal() {
        !couch_skills::Install() || !couch_meals::Install()) return false;
 #ifdef COUCH_GROWTH_STUDY
     growth::Install();
+#endif
+#ifdef COUCH_FOUR
+    strip::Install();
 #endif
     if(!balance::Install()) {
         Log("couch: required interaction hook unavailable");

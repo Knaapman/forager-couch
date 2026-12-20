@@ -43,6 +43,11 @@ bool P1Down(){CHECK(false);return false;}
 bool Active(){CHECK(false);return false;}
 }
 namespace couch_input { unsigned FocusEpoch(){CHECK(false);return 0;} }
+#ifdef COUCH_FOUR
+// A placement must never enter the guest consumable path.
+namespace couch_input { bool SharedMenu(){CHECK(false);return false;} }
+namespace coop::couch_items { bool NativeUI(yyc::CInstance*){CHECK(false);return false;} }
+#endif
 namespace yyc {
 RValue String(const char*){CHECK(false);return {};}
 BuiltinFn BuiltinAddress(const char*){CHECK(false);return nullptr;}

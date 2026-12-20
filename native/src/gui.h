@@ -14,8 +14,17 @@ constexpr int kAlignCenter = 1;
 constexpr int kAlignRight = 2;
 
 constexpr int Rgb(int r, int g, int b) { return r | (g << 8) | (b << 16); }  // GML colours are BGR
-inline constexpr int seatColors[] = {Rgb(255,244,206),Rgb(113,233,251),Rgb(255,169,196),
-                          Rgb(151,245,156),Rgb(255,202,99),Rgb(206,171,255)};
+inline constexpr int seatColors[] = {
+    Rgb(255,244,206),Rgb(113,233,251),Rgb(255,169,196),
+    Rgb(151,245,156),Rgb(255,202,99),Rgb(206,171,255),
+    // P3 raspberry and P4 tangerine. Keep a low channel so bright
+    // scenes don't bleach the white player sprites and small HUD labels.
+    Rgb(255,70,199),Rgb(255,120,32)
+};
+inline constexpr int SeatColor(int index) {
+    constexpr int count=sizeof(seatColors)/sizeof(*seatColors);
+    return seatColors[index>=0 && index<count?index:0];
+}
 
 struct Rect {
     double x1, y1, x2, y2;
@@ -42,6 +51,8 @@ inline std::string SeatText(std::string text,int seat) {
     if(seat<=2) return text;
     for(size_t i=0;i+1<text.size();++i)
         if((text[i]=='p' || text[i]=='P') && text[i+1]=='2' &&
+           // P1/P2 names the two actual full-menu controllers.
+           !(i>=3 && text.compare(i-3,3,"p1/")==0) &&
            (i==0 || text[i-1]<'a' || text[i-1]>'z') &&
            (i+2>=text.size() || text[i+2]<'0' || text[i+2]>'9')) text[i+1]=char('0'+seat);
     return text;

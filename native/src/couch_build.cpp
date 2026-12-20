@@ -209,7 +209,7 @@ bool Refresh(CInstance* first,Panel& ui) {
 }
 void Trace(const Panel& ui,int owner) {
     const auto& entry=ui.groups[ui.category].rows[ui.row];
-    Log("couch: P%d build preview index=%d name=%s available=%d",owner,entry.index,entry.name.c_str(),int(entry.ready));
+    Log("couch: P%d build preview index=%d name=%s available=%d",party::Owner(owner),entry.index,entry.name.c_str(),int(entry.ready));
     for (const auto& m:entry.cost)
         Log("couch: build needs %d x %s (item %d)",m.quantity,m.name.c_str(),m.item);
 }
@@ -285,7 +285,7 @@ bool Open(CInstance* first,int owner) {
         return false;
     }
     Refresh(first,ui);
-    Log("couch: P%d build picker groups=%zu first=%d",owner,ui.groups.size(),Selected(owner));
+    Log("couch: P%d build picker groups=%zu first=%d",party::Owner(owner),ui.groups.size(),Selected(owner));
     Trace(ui,owner);
     return true;
 }
@@ -315,7 +315,7 @@ Action Step(CInstance* first,const couch_input::Pad& pad,int owner) {
     }
     if (pad.pressed & XINPUT_GAMEPAD_Y) {
         if(party::Owner(owner)<=2) return Action::Full;
-        home::Notify("p1 opens full menu",owner);
+        home::Notify("p1/p2 full menu",owner);
         return Action::None;
     }
     if (pad.pressed & XINPUT_GAMEPAD_X) return Action::Land;
@@ -387,7 +387,7 @@ void Draw(CInstance* world,int owner,bool bottom) {
     const auto& selected=ui.selected();
     const auto& config=home::Config();
     const bool nl=config.dutch!=0;
-    const char* full=party::Owner(owner)>2?"p1 opens full menu":party::Extended()?"hold y pauses all":"hold y pauses both";
+    const char* full=party::Owner(owner)>2?"p1/p2 full menu":party::Extended()?"hold y pauses all":"hold y pauses both";
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
     const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
     const double x=owner==1 ? (bottom && w>1.55*h ? .109*w : 24*s) : w-456*s, y=h*(bottom?(owner==1?.25:.75):.5)-207*s;
@@ -468,14 +468,14 @@ void Draw(CInstance* world,int owner,bool bottom) {
         text(313,cy,counts,fit(counts,.74,7.9),deficit?red:white,gui::kAlignRight);
         text(414,cy,shortage,fit(shortage,.74,5.3),deficit?red:soft,gui::kAlignRight);
     }
-    band(355,59,gui::Rgb(26,42,63));
+    band(355,49,gui::Rgb(26,42,63));
     const char* action=selected.ready?(nl?"a plaatsen":"a place"):
         missing?(nl?"te weinig":"need materials"):(nl?"niet beschikbaar":"unavailable");
-    text(18,372,action,.80,selected.ready?accent:ui.warning?red:soft);
-    text(414,372,nl?"x land kopen":"x land map",.8,white,gui::kAlignRight);
+    text(18,368,action,.80,selected.ready?accent:ui.warning?red:soft);
+    text(414,368,nl?"x land kopen":"x land map",.8,white,gui::kAlignRight);
     const auto& goal=goals[owner-1];
     const bool tracked=!goal.entry.name.empty() && goal.entry.index==selected.index;
-    text(18,398,tracked?"r3 untrack":"r3 track",.72,tracked?accent:soft);
-    text(414,398,full,.7,soft,gui::kAlignRight);
+    text(18,392,tracked?"r3 untrack":"r3 track",.72,tracked?accent:soft);
+    text(414,392,full,.7,soft,gui::kAlignRight);
 }
 } // namespace coop::couch_build

@@ -1,4 +1,5 @@
 // Repeat the real WorldControl and GUI paths with simulated room cameras.
+#include <limits>
 static int routeCase=0,routeTick=0;
 #undef CHECK
 #define CHECK(e) do { if(!(e)) { std::fprintf(stderr,"FAIL line %d %s route %d tick %d: %s\n",__LINE__,__FILE__,routeCase,routeTick,#e);std::exit(1); } } while(false)
@@ -146,7 +147,12 @@ int main(int argc,char** argv) {
                 const double y=c.py+(actors[i]->y-6-c.y)*c.ph/c.h;
                 // A helper joining the explorer should already be on the
                 // receiving side before the temporary third pane closes.
-                if(tick) CHECK(std::hypot(x-px[i],y-py[i])<(t>9. && t<10.?40.:85.));
+                if(tick) {
+                    const double step=std::hypot(x-px[i],y-py[i]),limit=t>9. && t<10.?40.:85.;
+                    if(step>=limit) std::fprintf(stderr,"wander tick %d P%d %.3f,%.3f -> %.3f,%.3f step %.3f panes %d view %d\n",
+                        tick,i+1,px[i],py[i],x,y,step,panes(),roster[i+1].pane.view);
+                    CHECK(step<limit);
+                }
                 px[i]=x;py[i]=y;
             }
             if(exporting) record();
@@ -217,6 +223,126 @@ int main(int argc,char** argv) {
     put(four,240,0);
     frame();
     CHECK(panes()==4 && roster[4].pane.x==.5 && roster[4].pane.y==.5);
+    {
+        // Isolate the twelve permanent directions from the brief join
+        // markers. Four rectangles form the seams of the quadrant grid.
+        CHECK(labels.empty());
+        double timers[4]{};
+        for(int i=0;i<4;++i) {timers[i]=layout.labels[i];layout.labels[i]=0;}
+        const int before=sim::frames;
+        SpatialGui(width,height,{});
+        for(int i=0;i<4;++i) layout.labels[i]=timers[i];
+        const int drawn=sim::frames-before-4;
+        const int sample=sim::frames;
+        compass::Draw({80,80,1,0,true},1,0,1,false,false,true);
+        CHECK(labels.empty() && sim::frames>sample && drawn==12*(sim::frames-sample));
+    }
+    // Three players west of P2 used to cover its pane badge with a full
+    // "P3" label. Include the arrow outline, stacked targets and corners.
+    for(auto bounds: {std::pair<int,int>{1152,648},{1024,768},{1365,767},{2560,1080},{3840,2160}}) {
+        const double w=bounds.first,h=bounds.second,u=(std::min)({w/1120.,h/650.,1.45});
+        for(int q=0;q<4;++q) {
+            const spatial::Rect tile{(q%2)*.5,(q/2)*.5,.5,.5};
+            const auto plan=home::vitals::PlanPanels(tile,w,h,party::Bit(q+1),0);
+            const gui::Rect pane{tile.x*w,tile.y*h,(tile.x+.5)*w,(tile.y+.5)*h};
+            const gui::Rect badge{pane.x1+7*u,plan.free.y1+4*u,pane.x1+45*u,plan.free.y1+25*u};
+            auto clear=[](const gui::Rect& a,const gui::Rect& b) {
+                return a.x2<=b.x1 || a.x1>=b.x2 || a.y2<=b.y1 || a.y1>=b.y2;
+            };
+            for(int direction=0;direction<=32;++direction) {
+                const double angle=direction*3.14159265/16;
+                const double x=direction?.5+2*std::cos(angle):-.55;
+                const double y=direction?.5+2*std::sin(angle):.36;
+                compass::CueMap cues{{},u,{}};
+                ReserveHud(cues,plan,true);
+                gui::Rect drawn[3]{};
+                for(int n=0;n<3;++n) {
+                    compass::Projection p;
+                    CHECK(cues.Place(pane,x,y,true,p) && p.edge);
+                    CHECK(p.dx*(x-.5)+p.dy*(y-.5)>0);
+                    const auto r=drawn[n]=compass::Bounds(p,u,true);
+                    CHECK(clear(badge,r) && r.y1>=plan.free.y1 && r.y2<=plan.free.y2-33*u);
+                    CHECK(r.x1>=pane.x1+5*u && r.x2<=pane.x2-5*u);
+                    for(int j=0;j<n;++j) CHECK(clear(drawn[j],r));
+                }
+            }
+            compass::CueMap cues{{},u,{}};
+            ReserveHud(cues,plan,true);
+            compass::Projection rescue,bossCue,pin;
+            CHECK(cues.Place(pane,-.55,.36,false,rescue));
+            CHECK(cues.Place(pane,-.55,.36,false,bossCue));
+            CHECK(cues.Place(pane,-.55,.36,false,pin));
+            const auto r=compass::Bounds(rescue,u,false),b=compass::Bounds(bossCue,u,false);
+            const auto m=compass::Bounds(pin,u,false);
+            CHECK(clear(badge,r) && clear(badge,b) && clear(badge,m));
+            CHECK(clear(r,b) && clear(r,m) && clear(b,m));
+        }
+    }
+    puts("PASS 12 compact compass pointers and 660 stacked directions clear pane badges, rescue, boss and pin cues");
+    // Near-player arrows use display coordinates. Moving a cue around
+    // a blocked actor must not rotate the arrow away from the destination.
+    for(double scale:{.55,1.,1.45}) {
+        const gui::Rect area{51*scale,73*scale,681*scale,431*scale};
+        const double ox=246*scale,oy=229*scale,radius=76*scale;
+        const auto place=[&](compass::CueMap& cues,double x,double y,double dx,double dy) {
+            const int prior=cues.count;
+            compass::Projection p;
+            CHECK(cues.Near(x,y,dx,dy,radius,p));
+            const double length=std::hypot(dx,dy);
+            CHECK(p.edge && std::abs(p.dx-dx/length)<.00001 && std::abs(p.dy-dy/length)<.00001);
+            const auto r=compass::Bounds(p,scale,true);
+            CHECK(area.Contains(r.x1,r.y1) && area.Contains(r.x2,r.y2));
+            CHECK(cues.count==prior+1);
+            const auto& claim=cues.taken[prior];
+            CHECK(r.x1==claim.x1 && r.y1==claim.y1 && r.x2==claim.x2 && r.y2==claim.y2);
+            for(int i=0;i<prior;++i) {
+                const auto& a=cues.taken[i];
+                CHECK(r.x1>=a.x2 || r.x2<=a.x1 || r.y1>=a.y2 || r.y2<=a.y1);
+            }
+            return p;
+        };
+        for(int sx:{-1,1}) for(int sy:{-1,1}) {
+            compass::CueMap cues{area,scale,{}};
+            cues.Block({ox-16*scale,oy-28*scale,ox+16*scale,oy+14*scale});
+            const auto direct=place(cues,ox,oy,3*sx,4*sy);
+            CHECK(std::abs(direct.x-ox-.6*sx*radius)<.001 && std::abs(direct.y-oy-.8*sy*radius)<.001);
+            place(cues,ox,oy,30*sx,40*sy);
+            place(cues,ox,oy,300*sx,400*sy);
+            compass::CueMap corner{area,scale,{}};
+            const double x=(sx>0?area.x1:area.x2)+sx*15*scale;
+            const double y=(sy>0?area.y1:area.y2)+sy*15*scale;
+            place(corner,x,y,sx,sy);
+            // A second target is beyond both adjacent walls. Its cue
+            // must fit entirely inside, or leave the first one alone.
+            compass::Projection outward;
+            if(corner.Near(x,y,-sx,-sy,radius,outward)) {
+                CHECK(outward.edge && sx*outward.dx<0 && sy*outward.dy<0);
+                const auto r=compass::Bounds(outward,scale,true);
+                CHECK(area.Contains(r.x1,r.y1) && area.Contains(r.x2,r.y2));
+                CHECK(corner.count==2);
+            } else CHECK(corner.count==1);
+        }
+        compass::CueMap occupied{area,scale,{}};
+        occupied.Block({ox+radius-15*scale,oy-25*scale,ox+radius+15*scale,oy+10*scale});
+        place(occupied,ox,oy,250,0);
+        compass::Projection p;
+        compass::CueMap blocked{area,scale,{}};
+        blocked.Block(area);
+        CHECK(!blocked.Near(ox,oy,0,-1,radius,p) && blocked.count==1);
+        compass::CueMap full{area,scale,{}};
+        CHECK(!full.Near(ox,oy,0,0,radius,p));
+        for(double bad:{std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()}) {
+            CHECK(!full.Near(ox,oy,bad,1,radius,p) && !full.Near(ox,oy,1,bad,radius,p));
+            CHECK(!full.Near(bad,oy,1,1,radius,p) && !full.Near(ox,bad,1,1,radius,p));
+            CHECK(!full.Near(ox,oy,1,1,bad,p));
+        }
+        CHECK(full.count==0);
+        const int capacity=int(std::size(full.taken));
+        for(int i=1;i<capacity;++i) full.Block({area.x1,area.y1,area.x1+1,area.y1+1});
+        place(full,ox,oy,0,-12);
+        CHECK(!full.Near(ox,oy,0,12,radius,p) && full.count==capacity);
+    }
+    puts("PASS local teammate arrows retain direction through stacks, corners, blocked actors and exhausted cue space");
     for(int s=2;s<=4;++s) party::As(s,[]{CHECK(!home::RememberGlyph(20,40,811));});
     put(one,0,0);put(three,0,-230);frame(6);
     CHECK(roster[1].pane.y==0);

@@ -9,6 +9,34 @@
 
 namespace coop::home::vitals {
 #ifdef COUCH_FOUR
+// Keep each card in its own camera whenever that is possible. Only the
+// assigned pane matters (not character movement or which bags are open).
+// One wanderer takes precedence when three friends share just two corners.
+inline std::array<int,5> CardCorners() {
+    std::array<int,5> order={0,1,2,3,4},best=order;
+    const bool extended=party::Extended();
+    const int limit=extended?4:2;
+    int optimum=1000;
+    do {
+        int cost=0;
+        for(int seat=1;seat<=limit;++seat) if(party::Joined(seat)) {
+            const auto& pane=party::roster[seat].pane;
+            const int corner=order[seat];
+            const double x=corner%2?.02:.98,y=corner<3?.02:.98;
+            const bool offX=x<pane.x || x>pane.x+pane.w;
+            const bool offY=extended && (y<pane.y || y>pane.y+pane.h);
+            if(offX || offY) {
+                int group=0;
+                for(int s=1;s<=4;++s) if(party::Joined(s) && party::roster[s].pane.view==pane.view) ++group;
+                cost+=(group==1?80:30)+int(offX)+int(offY);
+            }
+            if(corner!=seat) ++cost;
+        }
+        if(cost<optimum) {optimum=cost;best=order;}
+        if(!cost) break;
+    } while(std::next_permutation(order.begin()+1,order.begin()+limit+1));
+    return best;
+}
 struct PanelArea {
     double x,y,scale,columns;
     gui::Rect box;
@@ -24,6 +52,19 @@ inline double PanelTop(double w,double h) {
     // smaller resolutions. Reserve a few pixels under its lower edge.
     const double badge=101*(std::min)({1.,w/960.,h/540.});
     return (std::max)(badge,WarningRow(w,h)+23*(std::min)({w/1120.,h/650.,1.45}));
+}
+// Match the two outside gutters. In a split the extra space below the
+// lower docks holds P3/P4 above the coin counter and native menu button.
+// Keep the original bottom inset in a duo or solo session.
+inline double PanelBottom(double w,double h) {
+    const double u=(std::min)({w/1120.,h/650.,1.45});
+    return party::Extended()?PanelTop(w,h):64*u;
+}
+inline gui::Rect GuestCorner(int seat,double w,double h) {
+    const double s=(std::min)({w/1260.,h/620.,1.12});
+    const double x=seat==3?6*s:w-142*s;
+    const double y=seat==2?0.:h-PanelBottom(w,h);
+    return {x,y+5*s,x+136*s,y+54*s};
 }
 struct PanelPlan {
     double left=0,right=0;
@@ -49,7 +90,7 @@ inline PanelPlan PlanPanels(spatial::Rect tile,double w,double h,unsigned member
     const double u=(std::min)({w/1120.,h/650.,1.45});
     const double gutter=5*u;
     const double top=t+(t<1?PanelTop(w,h):6*u);
-    const double bottom=t+ph-(t+ph>h-1?64*u:6*u);
+    const double bottom=t+ph-(t+ph>h-1?PanelBottom(w,h):6*u);
     out.free={l,top,l+pw,bottom};
     if(!out.panels) return out;
     int count=0;
@@ -77,21 +118,27 @@ inline PanelPlan PlanPanels(spatial::Rect tile,double w,double h,unsigned member
     const bool across=count==3 && tile.w>.99 && tile.h<.99 &&
         (rows[0]>1 || rows[1]>1) && twoHigh*1.22<.55*u;
     const double cap=across?.73/3.:(rows[0] && rows[1]?.365:.72);
-    const double span=(std::max)(0.,(std::min)(.365*w,pw*cap)-2*gutter);
+    const double dockWidth=std::abs(pw-w*.5)<=.51?(std::min)(pw,std::floor(w*.5)):pw;
+    const double span=(std::max)(0.,(std::min)(.365*w,dockWidth*cap)-2*gutter);
     int ordinal[2]{};
     for(int s=1;s<=4;++s) if(out.panels&party::Bit(s)) {
         const int side=dock[s];
         const int index=ordinal[side]++;
         const double cell=(bottom-top+gutter)/(across?1:rows[side]);
         if(across && rows[side]>1) out.fixed|=party::Bit(s);
-        const double avail=cell-gutter;
+        // Match both halves to the smaller usable height even when the
+        // physical centre line rounds to a different pixel on an odd display.
+        const bool half=std::abs(ph-h*.5)<=.51;
+        const double halfRoom=std::floor(h*.5)-(std::max)(PanelTop(w,h),PanelBottom(w,h))-6*u;
+        const double room=cell-gutter;
+        const double avail=half?(std::min)(room,(halfRoom+gutter)/(across?1:rows[side])-gutter):room;
         const double scale=(std::max)(0.,(std::min)({span/436.,avail/420.,1.4}));
         const double columns=(std::min)({span/436.,scale*1.22,1.4});
         // A short row on an ultrawide display can be height-limited.
         // Keep adjacent cards together instead of reserving unused space.
         const double shift=across?index*(432*columns+2*gutter):0.;
         const double x=side?l+pw-gutter-432*columns-shift:l+gutter+shift;
-        const double y=top+(across?0.:cell*index)+(avail-414*scale)*.5;
+        const double y=top+(across?0.:cell*index)+(room-414*scale)*.5;
         out.panel[s]={x-columns*(s==1?24.:544.),y-123*scale,scale,columns,
                       {x,y,x+432*columns,y+414*scale}};
         auto& inset=side?out.right:out.left;
@@ -100,6 +147,61 @@ inline PanelPlan PlanPanels(spatial::Rect tile,double w,double h,unsigned member
     }
     out.free.x1+=pw*out.left;
     out.free.x2-=pw*out.right;
+    return out;
+}
+// A dedicated reader can cover their own scene. This is a draw-only
+// expansion of an already accepted camera plan: opening a bag must never
+// zoom out the host or push a friend into a different camera. A shared
+// pane only joins in once every one of its members is browsing.
+inline double ReadingTop(double w,double h) {
+    const double m=(std::min)({w/1260.,h/620.,1.12});
+    const double u=(std::min)({w/1120.,h/650.,1.45});
+    return (std::max)(81*m,35+42*u);
+}
+inline PanelPlan ReadingPlan(const PanelPlan& base,spatial::Rect tile) {
+    if(!base.panels || base.panels!=base.members || base.fixed) return base;
+    const double w=base.width,h=base.height;
+    const double pw=w*tile.w,ph=h*tile.h,l=w*tile.x,t=h*tile.y;
+    if(!(w>=640 && h>=360 && pw>0 && ph>0)) return base;
+    const double u=(std::min)({w/1120.,h/650.,1.45}),gap=5*u;
+    const double top=t+(t<1?ReadingTop(w,h):gap);
+    const double bottom=t+ph-(t+ph>=h-1?ReadingTop(w,h):gap);
+    bool side[5]{};
+    int rows[2]{};
+    for(int s=1;s<=4;++s) if(base.panels&party::Bit(s)) {
+        const auto& b=base.panel[s].box;
+        // An entering dock must finish its slide before enlarging.
+        if(b.x1<l-.01 || b.x2>l+pw+.01) return base;
+        side[s]=b.x1>=base.free.x2-.01;
+        ++rows[side[s]];
+    }
+    const double span=std::abs(pw-w*.5)<=.51?(std::min)(pw,std::floor(w*.5)):pw;
+    const double usable=bottom-top;
+    const double halfHeight=std::floor(h*.5)-ReadingTop(w,h)-gap;
+    const double vertical=std::abs(ph-h*.5)<=.51?(std::min)(usable,halfHeight):usable;
+    // Keep a small uncovered strip for live damage warnings or a rescue.
+    const double room=(span-(std::min)(span*.2,110*u))/(rows[0] && rows[1]?2:1)-2*gap;
+    if(!(room>0 && vertical>0)) return base;
+    PanelPlan out=base;
+    out.left=out.right=0;
+    for(int s=1;s<=4;++s) if(base.panels&party::Bit(s)) {
+        const bool right=side[s];
+        const int count=rows[right];
+        int rank=0;
+        for(int j=1;j<=4;++j) if((base.panels&party::Bit(j)) && side[j]==right &&
+            base.panel[j].box.y1<base.panel[s].box.y1) ++rank;
+        const double cell=(vertical+gap)/count;
+        const double size=(std::min)({room/436.,(cell-gap)/420.,1.65});
+        const double cols=(std::min)({room/436.,size*1.52,1.8});
+        if(size<base.panel[s].scale-.001 || cols<base.panel[s].columns-.001) return base;
+        const double x=right?l+pw-gap-432*cols:l+gap;
+        const double y=top+(usable-vertical)*.5+rank*cell+(cell-gap-414*size)*.5;
+        out.panel[s]={x-cols*(s==1?24.:544.),y-123*size,size,cols,
+                      {x,y,x+432*cols,y+414*size}};
+        auto& inset=right?out.right:out.left;
+        inset=(std::max)(inset,(2*gap+432*cols)/pw);
+    }
+    out.free={l+out.left*pw,top,l+pw-out.right*pw,bottom};
     return out;
 }
 // Only the camera's final assignment is published. Trial layouts cannot
@@ -134,6 +236,25 @@ inline gui::Rect FeedbackArea(const PanelPlan& plan,int seat) {
     return {x,y,x+(cols==2 && count==3 && index==2?pw:dx),y+dy};
 }
 #endif
+// A single drawing rule for fractional damage, empty hearts and late-game
+// capacity. A second row keeps twenty hearts inside even the roster gutter.
+inline void Hearts(gui::Rect box,double value,double capacity) {
+    if(!std::isfinite(capacity) || capacity<1) return;
+    const int count=int(std::ceil((std::min)(20.,capacity)));
+    const int rows=count>10?2:1,cols=(count+rows-1)/rows;
+    const double step=(std::min)((box.x2-box.x1)/cols,(box.y2-box.y1)/rows);
+    if(!(step>0)) return;
+    const double unit=step*.95/36.;
+    const double top=(box.y1+box.y2-rows*step)*.5;
+    for(int i=0;i<count;++i) {
+        const int row=i/cols,n=(std::min)(cols,count-row*cols);
+        const double x=(box.x1+box.x2-n*step)*.5+(i%cols+.025)*step;
+        const double y=top+(row+.025)*step;
+        const double f=std::isfinite(value)?std::clamp(value-i,0.,1.):0.;
+        gui::SpritePart(1269,f<1.?1:0,0,0,36,36,x,y,unit,unit);
+        if(f>0 && f<1) gui::SpritePart(1269,0,0,0,36*f,36,x,y,unit,unit);
+    }
+}
 constexpr int badgeInk=gui::Rgb(15,24,42);
 // Keep player IDs readable over torches, power plants and white effects,
 // even if the two players choose identical colours.

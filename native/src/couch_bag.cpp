@@ -4,6 +4,7 @@
 #include "couch_shares.h"
 #ifdef COUCH_FOUR
 #include "party_rules.h"
+#include "couch_belt.h"
 #include "puppet.h"
 #endif
 #include "couch_buffs.h"
@@ -691,6 +692,21 @@ void AidStep(CInstance* first,int owner,const couch_input::Pad& pad,Pack& pack) 
     if(!pack.open || FindInstance(actor)!=first || IsDeactivated(first)) CloseBag(owner);
 }
 }
+bool BeltAvailable(CInstance* first,int item){
+    Counts bag;
+    MealEffect effect;
+    return first && belt::Quick(item) && Snapshot(first,bag) && Amount(bag,item)>0 &&
+           AidEffect(first,item,effect);
+}
+const char* BeltMeal(CInstance* first,int item){
+    const int seat=party::Seat();
+    if(belt::Active(seat)!=item || !belt::Quick(item) || !AidWorld(first,seat,party::Fighting()) ||
+       couch_input::SharedMenu() || NativeUI(first) || !belt::Pinned(couch_tools::Read(first,true),item) ||
+       !BeltAvailable(first,item)) return "item unavailable";
+    if(item==88 && home::Data().hp>=home::Data().hpMax) return "full hearts";
+    const auto result=EatSelected(first,item);
+    return item==88 && !std::strcmp(result,"ate food")?"used healing potion":result;
+}
 bool GivePotion(CInstance* first,int sender,int target) {
     if(!AidWorld(first,sender,true)) return false;
     Counts stock;
@@ -1067,8 +1083,13 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
         if(it!=totals.end()) selected=int(std::distance(totals.begin(),it));
         return true;
     }
+    const int n=int(totals.size());
+    const int rowStep=n>kColumns?kColumns:1;
+    // The shared grid can use both D-pad axes. Classic bags reserve
+    // left/right for transfers, so up/down must still visit every stack.
+    const int vertical=shares::track?1:rowStep;
     if (opening) {
-        bagAxis=(pad.down&XINPUT_GAMEPAD_DPAD_UP)?-1:0;
+        bagAxis=(pad.down&XINPUT_GAMEPAD_DPAD_UP)?-vertical:0;
         bagHold=1;
         open=true;
         Log("couch: P%d bag opened, %zu stacks",party::Owner(owner),totals.size());
@@ -1078,7 +1099,6 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
     if (toggleTips) { tips=tips?0:1;bagAxis=bagHold=0; }
     else if(tips && (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER)) tips=tips%4+1;
     else if(tips && (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER)) tips=(tips+2)%4+1;
-    const int n = int(totals.size());
     if (!n) { selected=0; repeat={}; detail={}; return true; }
     if (focused>=0) {
         const auto old=totals.find(focused);
@@ -1092,26 +1112,24 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
         return true;
     }
     if(pressed & XINPUT_GAMEPAD_START) return true;
-    // With no transfer shortcuts, Left and Right can browse adjacent slots.
-    // Preserve Up / Down traversal and legacy split controls.
     int axis=0;
     if(std::abs(pad.x)>.6f && std::abs(pad.x)>=std::abs(pad.y))
         axis=pad.x>0?1:-1;
     else if(std::abs(pad.y)>.6f)
-        axis=(pad.y>0?1:-1)*(n>kColumns?kColumns:1);
+        axis=(pad.y>0?1:-1)*rowStep;
     if constexpr(!shares::track) {
         if(pad.down & horizontal) axis=(pad.down & XINPUT_GAMEPAD_DPAD_RIGHT)?1:-1;
     }
-    if (pad.down & XINPUT_GAMEPAD_DPAD_DOWN) axis=1;
-    if (pad.down & XINPUT_GAMEPAD_DPAD_UP) axis=-1;
+    if (pad.down & XINPUT_GAMEPAD_DPAD_DOWN) axis=vertical;
+    if (pad.down & XINPUT_GAMEPAD_DPAD_UP) axis=-vertical;
     if (axis!=bagAxis) {bagAxis=axis;bagHold=0;}
     int delta=0;
     if (axis && (++bagHold==1 || (bagHold>=21 && (bagHold-21)%6==0))) delta=axis;
     if constexpr(!shares::track) {
         if(pressed & horizontal) delta=(pressed & XINPUT_GAMEPAD_DPAD_RIGHT)?1:-1;
     }
-    if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) delta=1;
-    if (pressed & XINPUT_GAMEPAD_DPAD_UP) delta=-1;
+    if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) delta=vertical;
+    if (pressed & XINPUT_GAMEPAD_DPAD_UP) delta=-vertical;
     if(std::abs(delta)==kColumns) {
         const int rows=(n+kColumns-1)/kColumns;
         const int row=(selected/kColumns+rows+(delta>0?1:-1))%rows;
@@ -1293,7 +1311,11 @@ void DrawSide(CInstance* first,double s,int owner) {
     using namespace couch::margin;
     const auto& c=home::Config();
     const int tint=home::Color(owner==1?c.color1:c.color2);
+#ifdef COUCH_FOUR
+    const double y=sideTop*s;
+#else
     const double y=(side.player==owner?320.:472.)*s;
+#endif
     const int background=gui::Rgb(18,30,51);
     const int gold=gui::Rgb(255,230,151);
     auto label=[&](double v,const std::string& msg,double font,int ink) {
@@ -1304,6 +1326,24 @@ void DrawSide(CInstance* first,double s,int owner) {
     const bool open=side.player==owner;
     const auto it=side.rows.find(side.item);
     const bool empty=it==side.rows.end();
+#ifdef COUCH_FOUR
+    // A shared bag needs only the current stack, not transfer controls.
+    // The full four-player roster stays in place above the open shelf.
+    if(open && !empty) {
+        gui::Fill({left*s,y,right*s,y+124*s},background,.97);
+        label(13,who+"  "+std::to_string(1+std::distance(side.rows.begin(),it))+"/"+std::to_string(side.rows.size()),.72,tint);
+        DrawIcon(first,it->first,center*s,y+41*s,32*s);
+        auto name=Label(first,it->first);
+        const auto cut=name.find(' ');
+        if(cut!=std::string::npos && name.size()>6) {
+            label(64,name.substr(0,cut),.66,gui::kWhite);
+            label(78,name.substr(cut+1),.66,gui::kWhite);
+        } else label(71,name,.7,gui::kWhite);
+        label(94,"x "+std::to_string(it->second),.72,gold);
+        label(112,c.dutch?"b dicht":"b back",.65,gui::kWhite);
+        return;
+    }
+#endif
     gui::Fill({left*s,y,right*s,y+(open?(empty?78:324):52)*s},background,.95);
     if(!open) {
         label(15,who+(c.dutch?" op":" up"),.78,tint);
@@ -1353,10 +1393,10 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     if (!open) return;
     const bool bags = shares::Split();
     const bool extended=party::Extended(),extra=party::Owner(owner)>2;
-    const char* fullMenu=extra?"p1 opens full menu":extended?"hold y   pauses all":"hold y   pauses both";
+    const char* fullMenu=extra?"p1/p2 full menu":extended?"hold y   pauses all":"hold y   pauses both";
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
     const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
-    const double x=owner==1 ? (bottom && w>1.55*h ? .109*w : 24*s) : w-452*s, y=h*(bottom?(owner==1?.25:.75):.5)-207*s;
+    const double x=(owner==1 ? (bottom && w>1.55*h ? .109*w : 24*s) : w-456*s)+2*s, y=h*(bottom?(owner==1?.25:.75):.5)-207*s;
     const int aqua=home::Color(owner==1?home::Config().color1:home::Config().color2);
     const int gold=gui::Rgb(255,230,151), white=gui::kWhite;
     auto text=[&](double dx,double dy,const std::string& str,double scale,int colour,int align=gui::kAlignLeft){
@@ -1365,7 +1405,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     auto bar=[&](double dy,double height,int colour) {
         gui::Fill({x+10*s,y+dy*s,x+418*s,y+(dy+height)*s},colour,.96);
     };
-    gui::PersonalPanel({x,y,x+428*s,y+414*s},s);
+    gui::PersonalPanel({x-2*s,y,x+430*s,y+414*s},s);
 #ifdef COUCH_FOUR
     if(aid.item>=0) {
         const auto& config=home::Config();
@@ -1401,7 +1441,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         for(int i=0;i<aid.count;++i) {
             const auto& row=aid.rows[i];
             const bool focus=row.seat==aid.target;
-            const int tint=gui::seatColors[std::clamp(party::ColorIndex(row.seat,config.color1,config.color2),0,5)];
+            const int tint=gui::SeatColor(party::ColorIndex(row.seat,config.color1,config.color2));
             const double dy=170+i*55;
             if(focus){
                 bar(dy-24,48,gui::Rgb(34,81,104));
@@ -1446,7 +1486,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const auto name=Label(world,d.item);
         text(106,85,name,(std::min)(1.,18./(std::max)(size_t(1),name.size())),white);
         text(106,117,"total "+std::to_string(d.total),.77,gold);
-        if(d.lines.empty()) text(18,174,extra?"p1 opens full items menu":"hold y for full items menu",.74,white);
+        if(d.lines.empty()) text(18,174,extra?"p1/p2 full items menu":"hold y for full items menu",.74,white);
         for(size_t i=0;i<d.lines.size();++i)
             text(18,158+25*i,d.lines[i],.74,white);
         bar(255,2,slate);
@@ -1547,8 +1587,10 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const auto pair=shares::Read(owner,id,total);
         const int shown=!filter?total:(owner==2)==(filter==1)?pair.guest:pair.host;
         const auto digits=std::to_string(shown);
-        DrawIcon(world,id,x+(l+42)*s,y+(t+41)*s,60*s);
-        text(l+75,t+71,digits,(std::min)(.79,4.1/digits.size()),white,gui::kAlignRight);
+        DrawIcon(world,id,x+(l+39)*s,y+(t+35)*s,50*s);
+        // Keep the bottom of the count and its drop shadow above the
+        // gold rim, including in the widest four-player columns.
+        text(l+70,t+62,digits,(std::min)(.79,3.8/digits.size()),white,gui::kAlignRight);
         if(!focus) continue;
         if(!view.Matches(id,total,pair)) repeat={};
         view.Show(id,total,pair);
@@ -1578,7 +1620,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     }
     if (!n) text(214,290,filter?"no items   lt to switch":"your pack is empty",.77,white,gui::kAlignCenter);
     box(18,306,410,308,rust);
-    text(18,328,n>kPage?"lb rb page   start info":n?"start info":"item",.72,white);
+    text(18,328,n>kPage?"lb rb page   start info":n?"start info":"gather with x or rt",.72,white);
     if(n) {
         const int current=n>kPage?selected/kPage+1:selected+1;
         const int total=n>kPage?(n+kPage-1)/kPage:n;
@@ -1589,6 +1631,6 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     else
 #endif
     text(18,359,bags?"dpad l/r  x give  a take  rt split":"one shared bag",.64,aqua);
-    text(18,388,extra?"l3 tools   p1 opens full menu":extended?"l3 tools  hold y pauses all":"l3 tools  hold y pauses both",.68,gold);
+    text(18,388,extra?"l3 tools   p1/p2 full menu":extended?"l3 tools  hold y pauses all":"l3 tools  hold y pauses both",.68,gold);
 }
 }  // namespace coop::couch_items

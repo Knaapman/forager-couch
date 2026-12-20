@@ -21,6 +21,9 @@
 #include "gui.h"
 #include "log.h"
 
+#ifdef COUCH_FOUR
+#include "couch_strip.h"
+#endif
 namespace coop::puppet {
 
 constexpr uint32_t kYYVarImageBlend = 0x01AD8768;      // decompiled/code/yyvar_map.tsv
@@ -473,6 +476,10 @@ void __cdecl DrawHook(yyc::CInstance* self, yyc::CInstance* other) {
 void __cdecl DrawSpriteExtHook(yyc::CInstance* self, int sprite, int subimg, float x, float y, float xscale,
                                float yscale, float rot, int colour, float alpha) {
     if (g_drawingPuppet && sprite == kSprArcheryCrosshair) return;
+#ifdef COUCH_FOUR
+    if(strip::Sprite(reinterpret_cast<uintptr_t>(_ReturnAddress())-yyc::g_imageDelta,
+                     sprite,x,y,xscale,yscale)) return;
+#endif
     // The host's interaction icon normally repeats in every camera. P2
     // draws a separately validated target during its own Draw End.
     if(couch::HostActionSprite(reinterpret_cast<uintptr_t>(_ReturnAddress())-yyc::g_imageDelta)

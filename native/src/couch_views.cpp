@@ -3,6 +3,7 @@
 #include "party_seats.h"
 #include "party_layout.h"
 #include "party_rules.h"
+#include "couch_strip.h"
 #include <chrono>
 #include "puppet.h"
 #endif
@@ -90,7 +91,7 @@ struct ReturnView {
     unsigned active=0;
 } suspended;
 #endif
-// Keep the world sprites untouched. Project a short name above each head
+// Keep the world sprites untouched. Project a small arrow above each head
 // only while the pair is hard to distinguish. In forced split, label the
 // player who owns that view. No duplicate names across the divider.
 void ClosePlayers(double w,double h,double s,const home::WorldGlyph& glyph) {
@@ -140,9 +141,7 @@ void ClosePlayers(double w,double h,double s,const home::WorldGlyph& glyph) {
     for(int i=0;i<2;++i) {
         const double x=std::round(pts[i].x),y=std::round(pts[i].y);
         const int tint=home::Color(i?c.color2:c.color1);
-        home::vitals::Badge(x,y,i?"p2":"p1",s,tint);
-        gui::Fill({x-4*s,y+11*s,x+4*s,y+14*s},tint);
-        gui::Fill({x-2*s,y+14*s,x+2*s,y+16*s},tint);
+        compass::Draw({x,y,0,1,true,false},s,tint,i+1,false,false,true);
     }
 }
 void Markers(double w,double h,const home::WorldGlyph& glyph) {
@@ -194,7 +193,20 @@ void Markers(double w,double h,const home::WorldGlyph& glyph) {
             // Reserve room for the teammate before nearby destination pins.
             for(int j=0;j<n;++j) if(std::hypot(p.x-drawn[j].x,p.y-drawn[j].y)<54*s) return;
             drawn[n++]=p;
-            compass::Draw(p,s,home::Color(index?c.color2:c.color1),index+1,pin,rescue);
+            const bool arrow=!pin && !rescue;
+            if(arrow && !eye.placing) {
+                const double px=l+pw*(eye.actorX-eye.left)/eye.appliedWidth;
+                const double py=t+ph*(eye.actorY-eye.top-4)/eye.appliedHeight;
+                const double dx=l+pw*u-px,dy=t+ph*v-py;
+                const double len=std::hypot(dx,dy);
+                if(len>0) {
+                    const double radius=17*(std::max)(pw/eye.appliedWidth,ph/eye.appliedHeight)+10*s;
+                    p={px+dx*radius/len,py+dy*radius/len,dx/len,dy/len,true,false};
+                    p.x=std::clamp(p.x,box.x1+10*s,box.x2-10*s);
+                    p.y=std::clamp(p.y,box.y1+10*s,box.y2-10*s);
+                }
+            }
+            compass::Draw(p,s,home::Color(index?c.color2:c.color1),index+1,pin,rescue,arrow);
         };
         if(eye.placing) {
             draw(eye.actorX,eye.actorY,i,false,i?home::Data().hp<=0:P1Down());
@@ -236,7 +248,8 @@ Cover NativeCover(CInstance* world) {
     if(!IsPartyRoom(int(GetBuiltinReal(world,va::YYVar_room)))) return Cover::Clear;
     if(NativeDeathActive()) return Cover::Screen;
     constexpr int itemGet=289,transition=287,zoneLoader=324,orbAllocation=265;
-    for(int id:{itemGet,transition,zoneLoader,orbAllocation})
+    constexpr int popup=212,trivia=261,leaderboard=267;
+    for(int id:{itemGet,transition,zoneLoader,orbAllocation,popup,trivia,leaderboard})
         if(CallReal(world,"instance_exists",{double(id)})!=0) return Cover::Screen;
     if(DiscoveryCard(world)) return Cover::Screen;
     if(!Active()) return Cover::Clear;
@@ -265,6 +278,20 @@ bool AnyPanel() {
 // of seat number. Avoid duplicating an icon over a visible actor.
 double Ease(double t);
 const spatial::Position* NearestBoss(double x,double y);
+// PartyDraw paints these after the world cues. Reserve the actual feedback
+// lanes, including each owner's badge in a grouped or reuniting camera.
+void ReserveHud(compass::CueMap& cues,const home::vitals::PanelPlan& panels,bool split) {
+    const double u=(std::min)({panels.width/1120.,panels.height/650.,1.45});
+    cues.area=panels.free;
+    cues.area.x1+=5*u;
+    cues.area.x2-=5*u;
+    cues.area.y2-=33*u; // confirmations and crafting progress
+    for(int seat=1;seat<=4;++seat) if(panels.members&party::Bit(seat)) {
+        const auto area=home::vitals::FeedbackArea(panels,seat);
+        if(split && !strip::Compact()) cues.Block({area.x1+7*u,area.y1+4*u,area.x1+45*u,area.y1+25*u});
+        if(area.y2<panels.free.y2) cues.Block({area.x1,area.y2-33*u,area.x2,area.y2});
+    }
+}
 void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) {
     const auto& c=home::Config();
     const auto& plan=layout.displayed;
@@ -272,7 +299,6 @@ void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) 
     const bool hints=gui::ContextHintsAllowed();
     int marks[4]={-1,-1,-1,-1},colors[4]{};
     bool down[4]{};
-    const char* names[]={"p1","p2","p3","p4"};
     for(int i=0;i<4;++i) {
         if(i<int(std::size(couch_place::previews))) couch_place::previews[i]={};
         if(!(frame.active&(1u<<i))) continue;
@@ -283,7 +309,7 @@ void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) 
     }
     for(int n=0;n<plan.Count();++n) {
         const auto& eye=layout.lens[n];
-        // The name, action prompt and compass must agree on which
+        // The arrow, action prompt and compass must agree on which
         // image contains a guest while adjacent cameras are joining.
         unsigned members=0;
         for(int i=1;i<=4;++i)
@@ -294,7 +320,7 @@ void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) 
         gui::Rect box{l,t,l+pw,t+ph};
         if(hints && w>=120 && h>=120) {
             const int ink=gui::Rgb(22,28,44);
-            if(l>0) gui::Fill({l-2,t,l+2,box.y2},ink,Ease(eye.seamX));
+            if(l>0) gui::Fill({l-2,(std::max)(36.,t),l+2,box.y2},ink,Ease(eye.seamX));
             if(t>0) gui::Fill({l,t-2,box.x2,t+2},ink,Ease(eye.seamY));
         }
         const double s=(std::min)({w/1120.,h/650.,pw/390.,ph/310.,1.45});
@@ -311,48 +337,66 @@ void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) 
         }
         if(!hints || !c.hud || w<120 || h<120 || (layout.panels&members) ||
            couch_input::SharedMenu() || layout.room!=kRoomGame) continue;
-        compass::Projection drawn[12]{};
-        int count=0;
-        const auto overlaps=[&](double x,double y) {
-            for(int j=0;j<count;++j) if(std::abs(x-drawn[j].x)<45*s && std::abs(y-drawn[j].y)<32*s)
-                return true;
-            return false;
-        };
-        const auto draw=[&](int i,spatial::Position p,bool pin) {
-            if(count>=12) return;
-            if(!pin && p.x>.035 && p.x<.965 && p.y>.1 && p.y<.92) return;
-            auto at=compass::Project(box,p.x,p.y,s,a.h==1?0:t>0?2:1);
-            if(at.edge) for(int j=0;j<4;++j) if(members&(1u<<j))
-                compass::ClearPlayer(at,box,l+pw*pos[j].x,t+ph*pos[j].y,s);
-            // Fan out collinear arrows along the edge where they land.
-            const double x=at.x,y=at.y;
-            for(int slide:{0,-1,1,-2,2,-3,3}) {
-                const bool vertical=std::abs(at.dx)>std::abs(at.dy);
-                at.x=x+(vertical?0:slide*47*s);
-                at.y=y+(vertical?slide*36*s:0);
-                if(at.x<l+30*s || at.x>box.x2-30*s || at.y<t+30*s || at.y>box.y2-30*s ||
-                   overlaps(at.x,at.y)) continue;
-                drawn[count++]=at;
-                compass::Draw(at,s,colors[i],i+1,pin,!pin && down[i]);
-                return;
-            }
-        };
-        for(bool rescue:{true,false}) for(int i=0;i<4;++i)
-            if((frame.active&(1u<<i)) && down[i]==rescue && (!((members|plan.members[n])&(1u<<i)) || (layout.placing&(1u<<i))))
-                draw(i,pos[i],false);
-        if(members&layout.placing) continue;
-        if(const auto* boss=NearestBoss(eye.left+eye.appliedWidth*.5,eye.top+eye.appliedHeight*.5)) {
-            const auto p=project(*boss);
-            if(p.x<0 || p.x>1 || p.y<0 || p.y>1) {
-                auto at=compass::Project(box,p.x,p.y,s,a.h==1?0:t>0?2:1);
-                for(int j=0;j<4;++j) if(members&(1u<<j))
-                    compass::ClearPlayer(at,box,l+pw*pos[j].x,t+ph*pos[j].y,s);
-                if(!overlaps(at.x,at.y) && count<12) {
-                    drawn[count++]=at;
-                    compass::Draw(at,s,gui::Rgb(255,176,107),0,false,false);
-                }
+        compass::CueMap cues{{},s,{}};
+        auto hud=home::vitals::PlanPanels(a,w,h,plan.members[n],layout.panels);
+        if(strip::Compact()) hud=home::vitals::ReadingPlan(hud,a);
+        ReserveHud(cues,hud,plan.Count()>1);
+        const double sx=pw/eye.appliedWidth,sy=ph/eye.appliedHeight;
+        for(int i=0;i<4;++i) if(members&(1u<<i)) {
+            const double x=l+pw*pos[i].x,y=t+ph*pos[i].y;
+            cues.Block({x-12*sx,y-16*sy,x+12*sx,y+9*sy});
+            if(glyphs[i+1].visible) {
+                const auto g=project({glyphs[i+1].x,glyphs[i+1].y});
+                const double gx=l+pw*g.x,gy=t+ph*g.y;
+                cues.Block({gx-9*sx,gy-9*sy,gx+9*sx,gy+9*sy});
             }
         }
+        const auto draw=[&](spatial::Position p,int number,int color,bool pin,bool rescue) {
+            const bool compact=number && !pin && !rescue;
+            compass::Projection at;
+            if(compact && !(members&layout.placing)) {
+                // In a group, show one cue per missing teammate. Use the
+                // nearest visible member, never a point in the empty gap.
+                int anchor=-1;
+                double best=1e30;
+                for(int j=0;j<4;++j) if((members&(1u<<j)) && !down[j]) {
+                    const double d=std::hypot((p.x-pos[j].x)*pw,(p.y-pos[j].y)*ph);
+                    if(d<best) {anchor=j;best=d;}
+                }
+                if(anchor>=0) {
+                    const double x=l+pw*pos[anchor].x,y=t+ph*pos[anchor].y-4*sy;
+                    const double radius=17*(std::max)(sx,sy)+10*s;
+                    if(cues.Near(x,y,l+pw*p.x-x,t+ph*p.y-y,radius,at)) {
+                        compass::Draw(at,s,color,number,false,false,true);
+                        return;
+                    }
+                }
+            }
+            if(cues.Place(box,p.x,p.y,compact,at))
+                compass::Draw(at,s,color,number,pin,rescue,compact);
+        };
+        const auto partners=[&](bool rescue) {
+            const unsigned targets=frame.active&(~(members|plan.members[n])|layout.placing);
+            for(int i=0;i<4;++i) if((targets&(1u<<i)) && down[i]==rescue) {
+                const auto p=pos[i];
+                if(p.x<=.035 || p.x>=.965 || p.y<=.1 || p.y>=.92) draw(p,i+1,colors[i],false,rescue);
+            }
+        };
+        // A crowded edge must keep rescue, combat and pinned destinations
+        // legible before spending space on ordinary party directions.
+        partners(true);
+        if(!(members&layout.placing)) {
+            if(const auto* boss=NearestBoss(eye.left+eye.appliedWidth*.5,eye.top+eye.appliedHeight*.5)) {
+                const auto p=project(*boss);
+                if(p.x<0 || p.x>1 || p.y<0 || p.y>1) draw(p,0,gui::Rgb(255,176,107),false,false);
+            }
+            for(int i=0;i<4;++i) if(marks[i]>=0 && marks[i]<49) {
+                const spatial::Position p{96.+(marks[i]%7)*192,96.+(marks[i]/7)*192};
+                if(std::hypot(p.x-frame.actor[i].x,p.y-frame.actor[i].y)>=19) draw(project(p),i+1,colors[i],true,false);
+            }
+        }
+        partners(false);
+        if(members&layout.placing) continue;
         for(int i=0;i<4;++i) if(members&(1u<<i)) {
             if(down[i]) continue;
             bool close=false;
@@ -360,27 +404,12 @@ void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) 
                 std::abs(frame.actor[i].x-frame.actor[j].x)<=28 && std::abs(frame.actor[i].y-frame.actor[j].y)<=28)
                 close=true;
             if(!close && layout.labels[i]<=0) continue;
-            const double x=std::clamp(l+pw*pos[i].x,l+25*s,box.x2-25*s);
-            const double y=t+ph*(pos[i].y-16/eye.appliedHeight)-16*s;
-            for(int offset:{0,-1,1,-2,2}) {
-                const double bx=x+offset*47*s;
-                if(bx<l+22*s || bx>box.x2-22*s || y<t+(t?48:106)*s ||
-                   y>box.y2-40*s || overlaps(bx,y)) continue;
-                bool covers=false;
-                for(int seat=2;seat<=4;++seat) if((members&party::Bit(seat)) && glyphs[seat].visible) {
-                    const auto g=project({glyphs[seat].x,glyphs[seat].y});
-                    if(std::abs(bx-l-g.x*pw)<24*s+9*pw/eye.appliedWidth &&
-                       std::abs(y-t-g.y*ph)<20*s+9*ph/eye.appliedHeight) covers=true;
-                }
-                if(covers || count>=12) continue;
-                drawn[count++]={bx,y};
-                home::vitals::Badge(bx,y,names[i],s,colors[i]);
-                break;
+            const double x=l+pw*pos[i].x,y=t+ph*pos[i].y;
+            compass::Projection arrow;
+            if(cues.Near(x,y,0,-1,16*sy+13*s,arrow)) {
+                arrow.dy=1;
+                compass::Draw(arrow,s,colors[i],i+1,false,false,true);
             }
-        }
-        for(int i=0;i<4;++i) if(marks[i]>=0 && marks[i]<49) {
-            const spatial::Position p{96.+(marks[i]%7)*192,96.+(marks[i]/7)*192};
-            if(std::hypot(p.x-frame.actor[i].x,p.y-frame.actor[i].y)>=19) draw(i,project(p),true);
         }
     }
 }
@@ -401,7 +430,7 @@ void __cdecl WorldGui(CInstance* self,CInstance* other) {
 #ifdef COUCH_FOUR
     if(layout.adaptive) {
         SpatialGui(w,h,glyphs);
-        home::Draw(self,party::Extended()?1:layout.mode);
+        home::Draw(self,party::Extended()?1:layout.mode,host);
         gui::End();
         return;
     }
@@ -422,7 +451,7 @@ void __cdecl WorldGui(CInstance* self,CInstance* other) {
             area={(y-eye.top)/eye.appliedHeight,(eye.actorY-eye.top)/eye.appliedHeight,eye.appliedHeight};
         }
     }
-    home::Draw(self,layout.mode);
+    home::Draw(self,layout.mode,host);
     gui::End();
 }
 
@@ -1119,6 +1148,7 @@ void SpatialFrame(CInstance* self,int room) {
                !layout.panels && !layout.placing && !layout.bossCount && Members(mask)==1) {
                 const double amount=1.-Ease(c.age/transition);
                 if(tile.y==0) clearance.bottom-=11.*amount;
+                else clearance.top-=4.*amount; // leave 19 above the actor at the new seam
                 const double inset=6.*amount/(f.w*z);
                 if(tile.x==0) clearance.x1+=inset;
                 else clearance.x0-=inset;
