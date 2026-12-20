@@ -19,9 +19,9 @@
 
 ## In development
 
-[1.3.4-dev source and screenshots](https://github.com/Knaapman/forager-couch/tree/dev/balance-1.3#controller-changes-in-134-dev) · [Steam test results](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/TESTS.md) · [Follow-up audit](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/docs/AUDIT-1.3.4.md)
+[1.3.5-dev source and screenshots](https://github.com/Knaapman/forager-couch/tree/dev/balance-1.3#what-changed-in-135-dev) · [Steam test results](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/TESTS.md) · [Follow-up audit](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/docs/AUDIT-1.3.5.md)
 
-The preview lets one player check furnace ingredients while the other picks a recipe. It also adds ground markers and animal prompts for P2. The Windows download above stays at **1.2.0** while we work through controller, spending and save issues in the preview.
+The preview lets both players check different recipes at the same furnace. It also adds ground markers and animal prompts for P2, moves building hints clear of each player’s target and checks shared purchases more carefully. The Windows download above stays at **1.2.0** while the preview gets more playtesting.
 
 ## Quick start
 
