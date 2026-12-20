@@ -1,8 +1,8 @@
-# Forager Couch · 2.0.0-alpha.4-dev
+# Forager Couch · 2.0.0-alpha.5-dev
 
 **Windows · Steam Forager 4.1.9 · Build 6160665 · Two to four XInput controllers**
 
-**Alpha 4 is experimental.** Start on a fresh Classic island. The camera and controls have been checked in simulation. A four-controller playthrough is still pending.
+**Alpha 5 is experimental.** Start on a fresh Classic island. The camera and controls have been checked in simulation. A four-controller playthrough is still pending.
 
 ## Start a party
 
@@ -11,7 +11,7 @@
 3. Start Forager in Steam. If prompted, select **Controller** with Right and A. Press Start on the lead controller at the title screen. Look for **Couch Co-op Ready**. The Workshop counter can say **0 mods**.
 4. Choose **Play → + → Classic**. Once P1 can move, press **Start** on the next pad. Let each additional pad rest briefly, then press **Start** to join. Close menus before adding a player. Leave the other pads idle for solo play.
 
-The party keeps the same numbers when someone leaves. Hold **View** and tap **Start** to leave as a guest. Reconnect in the same slot and press **Start** after releasing the buttons. During a rescue, the fallen player's place stays reserved. While P3 or P4 is present the first two controller assignments stay fixed.
+The party keeps the same numbers when someone leaves. Hold **View** and tap **Start** to leave as a guest. Reconnect in the same slot and press **Start** after releasing the buttons. During a rescue, the fallen player's place stays reserved. While P3 or P4 is present the first two controller assignments stay fixed. When the last guest leaves, P1 returns to solo control and keeps pinned goals.
 
 ## Keep playing while somebody else browses
 

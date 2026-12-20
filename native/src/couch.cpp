@@ -1227,11 +1227,22 @@ static void PartyTick(CInstance* first,couch_input::Pad second,int room,int play
             Log("party: P%d joined controller=%d mask=%u",i,g.slot,party::Mask());
         }
     }
-    if(!party::Extended()){
+    const bool extended=party::Extended();
+    if(!extended){
         party::game={};rescueInput=false;couch_input::BlockConfirm(false);
-        if(!g.joined){EndCombat();StopViews(first);puppet::SetEnemiesSeeAll(false);balance::End();}
-        else SetViews(first,puppet::Instance(kPeer),false);
-        return;
+        if(!g.joined){
+            // P2 can already be gone when the last guest leaves. The
+            // normal duo exit won't run, so release P1's private panel
+            // and controller capture here while retaining pinned goals.
+            StopViews(first);
+            puppet::SetEnemiesSeeAll(false);
+            CloseSeat(true);
+            home::ResetPanel();
+            return;
+        }
+        // The pair's Handle pass resumes next tick. Do not leave a
+        // settings capture over a native menu or reward in the meantime.
+        if(native && home::SettingsOpen()) home::ResetPanel();
     }
     if(g.world<0) g.world=world;
     if(!g.joined){g.player=player;g.room=room;}
@@ -1245,6 +1256,13 @@ static void PartyTick(CInstance* first,couch_input::Pad second,int room,int play
         couch_input::Reward(reward);SetViews(nullptr,nullptr,false);return;
     }
     couch_input::Reward(0);
+    if(!extended){
+        // P2 remains. A reward or discovery card used the same exit as
+        // the party above. Let an existing native menu keep the camera.
+        if(native) SetViews(nullptr,nullptr,false);
+        else SetViews(first,puppet::Instance(kPeer),false);
+        return;
+    }
     const float x=float(GetBuiltinReal(first,YYVar_x)),y=float(GetBuiltinReal(first,YYVar_y));
     const auto view=Screen(first,x,y);
     // Resolve indoor movement before reading coordinates for a revive,

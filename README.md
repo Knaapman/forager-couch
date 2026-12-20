@@ -1,4 +1,4 @@
-# Forager Couch · Four-player Alpha 4
+# Forager Couch · Four-player Alpha 5
 
 > **Experimental branch.** The [public Windows release](https://github.com/Knaapman/forager-couch/releases/tag/v1.2.0) is for two players. This branch needs a [source build](COUCH.md#rebuild). Four-player gameplay still needs live testing.
 
@@ -27,6 +27,12 @@
 ### How the camera follows the group
 
 Start together and try a short detour. The camera ignores small movements while you mine and waits before splitting near the edge. If one person goes exploring, the other three can keep 60% of the screen when there is room. If a teammate sets off after the explorer, the camera can give them a temporary view on the way. When they catch up you have two pairs. Spread out further and everyone can have their own view.
+
+![Camera diagram showing a northern pair splitting and then a southern pair splitting](docs/split-camera.svg)
+
+*Illustration of the [simulated four-controller route](tools/gametest/couch_hidden_test/README.md). P3 and P4 keep their corners when P2 walks east.*
+
+In Alpha 5, two neighboring views can rejoin while the other side keeps playing. The interaction prompt follows the character across the fading divider. If the last guest leaves with your backpack open, you get solo controls back and keep your pinned goals. [See how this was tested](TESTS.md#alpha-5-controller-and-camera-replay).
 
 A nearby boss can draw the camera toward the fight. An orange **!** points toward a boss outside your view. In dungeons and interiors everyone still moves within the original camera's reach. [Camera and rescue controls](START.md#split-and-reunite)
 

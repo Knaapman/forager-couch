@@ -172,6 +172,57 @@ static void WanderTests(){
     step(1,start);step();
     CHECK(party::Mask()==15 && third.x==west && one.x==660);
     puts("PASS sparse P3 and P4 pair rescues far from P1, rejects blocked and stale holds, stays in place on P2 rejoin");
+
+    // Exercise departure through real BeforeP1Step/Tick, including the
+    // case where P2 already left and a different guest is still playing.
+    // captured is cleared only by the input fixture's couch_items::Reset.
+    // hostBag supplies the synthetic P1 menu report independently.
+    for(int count:{3,4}) for(bool sparse:{false,true}) for(bool chord:{false,true})
+    for(bool browsing:{false,true}){
+        fresh(count);
+        if(sparse) {
+            guestPad[count].x=1;
+            step(6,0,0,0,false);
+            CHECK(!live && party::Extended() && party::Joined(count));
+            guestPad[count].x=0;
+        }
+        hostBag=browsing;
+        captured=couch_items::pinned=true;
+        step(1,0,0,0,!sparse);
+        CHECK(captured && Active());
+        const int before=stopped;
+        const unsigned leave=chord?start|XINPUT_GAMEPAD_BACK:0;
+        for(int i=3;i<=count;++i) guestPad[i]={chord,i-1,0,0,0,0,leave};
+        step(1,leave,0,0,!sparse && chord);
+        CHECK(!Active() && party::Mask()==1 && !live && !created[3] && !created[4]);
+        CHECK(stopped==before+1 && !protectedA && !combatLock);
+        CHECK(!captured && couch_items::pinned && g.world==slot);
+        hostBag=false;
+        for(int i=3;i<=count;++i) guestPad[i]={};
+        step(3);
+        CHECK(!Active() && !captured && stopped==before+1);
+        step(1,start);step(2);
+        CHECK(live && party::Mask()==3 && couch_items::pinned);
+    }
+    puts("PASS last guest leaves by disconnect or chord, releases host controls, keeps pins and permits P2 rejoin");
+
+    for(int count:{3,4}) for(int cover:{0,1,2,3}){
+        fresh(count);
+        const auto pos=two;
+        const int before=invalidated,stops=stopped;
+        for(int i=3;i<=count;++i) guestPad[i]={};
+        menu=cover==1;rewardId=cover==2?100901:0;discovery=cover==3;
+        hostBag=cover>=2;
+        settings=inspecting=cover!=0;
+        step();
+        CHECK(Active() && live && party::Mask()==3 && stopped==stops);
+        CHECK(two.x==pos.x && two.y==pos.y && invalidated==before+(cover!=0));
+        CHECK(rewardSeen==rewardId && !hostBag && !settings && !inspecting);
+        menu=discovery=false;rewardId=0;
+        step(4,0,1);
+        CHECK(live && two.x>pos.x && !rewardSeen);
+    }
+    puts("PASS P2 keeps position on guest exit and native menus, rewards and discovery cards retain original camera");
     Reset();trackHeld=false;
 }
 

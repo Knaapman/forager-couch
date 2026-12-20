@@ -283,7 +283,12 @@ void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) 
     }
     for(int n=0;n<plan.Count();++n) {
         const auto& eye=layout.lens[n];
-        const unsigned members=plan.members[n];
+        // The name, action prompt and compass must agree on which
+        // image contains a guest while adjacent cameras are joining.
+        unsigned members=0;
+        for(int i=1;i<=4;++i)
+            if((frame.active&party::Bit(i)) && party::CueView(i)==eye.port)
+                members|=party::Bit(i);
         const auto& a=eye.tile;
         const double l=w*a.x,t=h*a.y,pw=w*a.w,ph=h*a.h;
         gui::Rect box{l,t,l+pw,t+ph};
@@ -333,7 +338,7 @@ void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) 
             }
         };
         for(bool rescue:{true,false}) for(int i=0;i<4;++i)
-            if((frame.active&(1u<<i)) && down[i]==rescue && (!(members&(1u<<i)) || (layout.placing&(1u<<i))))
+            if((frame.active&(1u<<i)) && down[i]==rescue && (!((members|plan.members[n])&(1u<<i)) || (layout.placing&(1u<<i))))
                 draw(i,pos[i],false);
         if(members&layout.placing) continue;
         if(const auto* boss=NearestBoss(eye.left+eye.appliedWidth*.5,eye.top+eye.appliedHeight*.5)) {
@@ -349,7 +354,7 @@ void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) 
             }
         }
         for(int i=0;i<4;++i) if(members&(1u<<i)) {
-            if(down[i] || layout.cuePort[i]) continue;
+            if(down[i]) continue;
             bool close=false;
             for(int j=0;j<4;++j) if(i!=j && (frame.active&(1u<<j)) &&
                 std::abs(frame.actor[i].x-frame.actor[j].x)<=28 && std::abs(frame.actor[i].y-frame.actor[j].y)<=28)
@@ -834,44 +839,77 @@ struct FoldPose {
                           baseH*tile.h*z*.5-std::abs(p.y-y));
     }
 };
-// If people have crossed, keeping each one clamped to their old half
-// until the last frame makes them jump across the screen. The world is
-// drawn in both cameras. Approach two contiguous crops of the same view
-// and transfer a prompt only once its actor is visible on the other side.
-// A panel or a building preview always cancels this transition.
-bool FoldPair(spatial::Solver& solver,double dt,FoldPose (&pose)[2]) {
+// If players have crossed, keeping each one clamped to their old half
+// until the last frame makes them jump across the screen. Project each
+// adjacent pair into the crops of its future view, including the two
+// quarters of a T. Leave unrelated views and shared dividers in place.
+unsigned FoldPairs(spatial::Solver& solver,double dt,FoldPose (&pose)[4]) {
     const auto& p=layout.displayed;
-    if(layout.mergeAge<=0 || p.Count()!=2 || layout.merging.Count()!=1) return false;
-    const auto mask=layout.frame.active;
-    const auto parent=Measure(mask,{},solver.group[mask],Panels({},mask));
+    if(layout.mergeAge<=0) return 0;
     const auto mix=Ease(layout.mergeAge/transition);
-    for(int i=0;i<2;++i) {
-        auto& c=layout.lens[i];
-        const auto group=p.members[i];
-        const auto& t=c.tile;
-        const auto& b=solver.group[group];
-        if(layout.mergeAge<=dt) {
-            c.foldX=c.left+c.appliedWidth*.5-b.X();
-            c.foldY=c.top+c.appliedHeight*.5-b.Y();
-            c.foldZ=c.appliedHeight/(baseH*t.h);
+    unsigned folded=0;
+    for(int k=0;k<layout.merging.Count();++k) {
+        const auto mask=layout.merging.members[k];
+        int child[2]{},count=0;
+        for(int i=0;i<p.Count();++i) if(p.members[i]&mask) {
+            if(count<2) child[count]=i;
+            ++count;
         }
+        if(count!=2) continue;
+        const auto tile=layout.merging.Tile(k);
+        const auto a=p.Tile(child[0]),b=p.Tile(child[1]);
+        // A rotating T, a resized column or an unrelated third child
+        // can't be treated as two halves of one unbroken image.
+        if(std::abs((std::min)(a.x,b.x)-tile.x)>.0001 ||
+           std::abs((std::min)(a.y,b.y)-tile.y)>.0001 ||
+           std::abs(a.w*a.h+b.w*b.h-tile.w*tile.h)>.0001 ||
+           std::abs((std::max)(a.x+a.w,b.x+b.w)-tile.x-tile.w)>.0001 ||
+           std::abs((std::max)(a.y+a.h,b.y+b.h)-tile.y-tile.h)>.0001) continue;
+        const auto parent=Measure(mask,tile,solver.group[mask],Panels(tile,mask));
+        // The HUD offsets the eventual shared centre. When players are
+        // close to the seam this can pull a cue into the other crop long
+        // before the two images meet. Let the crops meet between groups
+        // first, then ease the joined image into its final framing.
+        const bool columns=a.x!=b.x;
+        const auto& first=solver.group[p.members[child[0]]];
+        const auto& second=solver.group[p.members[child[1]]];
+        const double lo=columns?first.r:first.b,hi=columns?second.l:second.t;
         const double z=parent.goal;
-        const double x=parent.CenterX(z)+(t.x+t.w*.5-.5)*baseW*z;
-        const double y=parent.CenterY(z)+(t.y+t.h*.5-.5)*baseH*z;
-        pose[i]={(1.-mix)*(b.X()+c.foldX)+mix*x,(1.-mix)*(b.Y()+c.foldY)+mix*y,
-                 (1.-mix)*c.foldZ+mix*z};
+        const double seam=columns?parent.CenterX(z)+(a.x+a.w-tile.x-.5*tile.w)*baseW*z:
+                                  parent.CenterY(z)+(a.y+a.h-tile.y-.5*tile.h)*baseH*z;
+        const double gap=lo>hi?(lo+hi)*.5:std::clamp(seam,lo,hi);
+        const double shift=std::clamp(gap-seam,-18.,18.)*(1.-Ease((layout.mergeAge/transition-.75)*4.));
+        for(int i:child) {
+            auto& c=layout.lens[i];
+            const auto& t=c.tile;
+            const auto& bounds=solver.group[p.members[i]];
+            if(layout.mergeAge<=dt) {
+                c.foldX=c.left+c.appliedWidth*.5-bounds.X();
+                c.foldY=c.top+c.appliedHeight*.5-bounds.Y();
+                c.foldZ=c.appliedHeight/(baseH*t.h);
+            }
+            const double x=parent.CenterX(z)+(t.x+t.w*.5-tile.x-tile.w*.5)*baseW*z+(columns?shift:0.);
+            const double y=parent.CenterY(z)+(t.y+t.h*.5-tile.y-tile.h*.5)*baseH*z+(columns?0.:shift);
+            pose[i]={(1.-mix)*(bounds.X()+c.foldX)+mix*x,(1.-mix)*(bounds.Y()+c.foldY)+mix*y,
+                     (1.-mix)*c.foldZ+mix*z};
+        }
+        int port[4]{};
+        bool covered=true;
+        for(int j=0;j<4;++j) if(mask&(1u<<j)) {
+            const auto actor=layout.frame.actor[j];
+            const int side=(p.members[child[0]]&(1u<<j))?0:1;
+            const int here=child[side],there=child[1-side];
+            const double room=pose[here].Margin(actor,layout.lens[here].tile);
+            const double other=pose[there].Margin(actor,layout.lens[there].tile);
+            if(room<0 && other<0) {covered=false;break;}
+            if(room<0) port[j]=layout.lens[there].port;
+        }
+        // Hand off a prompt only when everyone is still on camera.
+        if(!covered) continue;
+        for(int j=0;j<4;++j) if(port[j]) layout.cuePort[j]=port[j];
+        for(int i:child) folded|=1u<<i;
     }
-    int port[4]{};
-    for(int j=0;j<4;++j) if(mask&(1u<<j)) {
-        const auto a=layout.frame.actor[j];
-        const int i=(p.members[0]&(1u<<j))?0:1;
-        const double here=pose[i].Margin(a,layout.lens[i].tile);
-        const double there=pose[1-i].Margin(a,layout.lens[1-i].tile);
-        if(here<0 && there<0) return false;
-        if(here<0 || (here<8 && there>12)) port[j]=layout.lens[1-i].port;
-    }
-    std::copy(port,port+4,layout.cuePort);
-    return true;
+    return folded;
 }
 void SpatialFrame(CInstance* self,int room) {
     const bool indoor=room!=kRoomGame;
@@ -958,8 +996,8 @@ void SpatialFrame(CInstance* self,int room) {
     std::copy(layout.lens,layout.lens+4,previous);
     if(change && layout.initialized) AssignPorts(prior,plan,previous);
     std::fill(layout.cuePort,layout.cuePort+4,0);
-    FoldPose fold[2]{};
-    const bool paired=FoldPair(solver,dt,fold);
+    FoldPose fold[4]{};
+    const unsigned folded=FoldPairs(solver,dt,fold);
     home::vitals::ClearPanels();
     for(auto& timer:layout.labels) timer=(std::max)(0.,timer-dt);
     for(int i=0;i<layout.capacity;++i) {
@@ -985,7 +1023,7 @@ void SpatialFrame(CInstance* self,int room) {
             std::abs(prior.Tile(before).h-tile.h)>.001 || std::abs(prior.Tile(before).x-tile.x)>.001 ||
             std::abs(prior.Tile(before).y-tile.y)>.001));
         for(int k=0;k<4;++k) if(mask&(1u<<k)) {
-            party::SetPane(k+1,c.port,c.tile.x,c.tile.y,dx,dy);
+            party::SetPane(k+1,c.port,c.tile.x,c.tile.y,dx,dy,layout.cuePort[k]);
             if(!same && (layout.initialized || plan.Count()>1)) layout.labels[k]=1.;
         }
         double z=f.goal,cx=f.CenterX(z),cy=f.CenterY(z);
@@ -1041,9 +1079,11 @@ void SpatialFrame(CInstance* self,int room) {
         }
         const double fade=dt/transition;
         c.seamX=(std::min)(1.,c.seamX+fade);c.seamY=(std::min)(1.,c.seamY+fade);
+        const bool paired=(folded&(1u<<i))!=0;
         if(paired) {
             cx=fold[i].x;cy=fold[i].y;z=fold[i].z;
-            c.seamX=c.seamY=1.-layout.mergeAge/transition;
+            if(!SameSeam(layout.merging,tile,true)) c.seamX=1.-layout.mergeAge/transition;
+            if(!SameSeam(layout.merging,tile,false)) c.seamY=1.-layout.mergeAge/transition;
         } else if(layout.mergeAge>0) {
             const int j=Parent(layout.merging,mask);
             if(j>=0 && mask!=layout.merging.members[j]) {
@@ -1071,7 +1111,19 @@ void SpatialFrame(CInstance* self,int room) {
         }
         if(!paired) {
             z=(std::max)(z,f.fit);
-            f.Clamp(cx,cy,z);
+            auto clearance=f;
+            // A new quarter can start closer to its inner divider.
+            // Keep space above the head and clear of all HUD edges,
+            // then ease the extra walking room back in with the lens.
+            if(plan.Count()>=3 && tile.w<1 && tile.h<1 && c.age<transition &&
+               !layout.panels && !layout.placing && !layout.bossCount && Members(mask)==1) {
+                const double amount=1.-Ease(c.age/transition);
+                if(tile.y==0) clearance.bottom-=11.*amount;
+                const double inset=6.*amount/(f.w*z);
+                if(tile.x==0) clearance.x1+=inset;
+                else clearance.x0-=inset;
+            }
+            clearance.Clamp(cx,cy,z);
         }
         const double w=f.w*z,h=f.h*z;
         const double left=cx-w*.5,top=cy-h*.5;
@@ -1358,9 +1410,8 @@ bool DiscoveryCard(CInstance* world) {
 #ifdef COUCH_FOUR
 bool CueHere(int seat) {
     const int view=*At<const int*>(0x01b8e118);
-    if(layout.adaptive && view && party::Valid(seat) && layout.cuePort[seat-1])
-        return layout.cuePort[seat-1]==view;
-    return party::Contains(view,seat);
+    const int port=party::CueView(seat);
+    return party::Joined(seat) && (!view || !port || view==port);
 }
 #endif
 bool HostCueHidden() {
@@ -1436,7 +1487,7 @@ std::string LabView() {
         const auto& p=layout.displayed;
         result+=" shape"+std::to_string(p.shape);
         for(int i=0;i<4;++i) if(party::Joined(i+1)) {
-            for(int j=0;j<p.Count();++j) if(p.members[j]&(1u<<i)) {
+            for(int j=0;j<p.Count();++j) if(layout.lens[j].port==party::CueView(i+1)) {
                 const auto& eye=layout.lens[j];
                 const auto& pos=layout.frame.actor[i];
                 const double x=pos.x-eye.left,y=pos.y-eye.top;

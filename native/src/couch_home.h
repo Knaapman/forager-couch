@@ -66,7 +66,7 @@ inline bool RememberGlyph(double x,double y,int target=-1) {
     const int seat=party::Seat();
     actionGlyphs[seat]=actionGlyph;
     for(int s=2;s<=4;++s) if(s!=seat && party::Joined(s) &&
-        party::roster[s].pane.view==party::roster[seat].pane.view &&
+        party::CueView(s)==party::CueView(seat) &&
         target>0 && actionGlyphs[s].visible && actionGlyphs[s].target==target) return true;
 #endif
     return false;

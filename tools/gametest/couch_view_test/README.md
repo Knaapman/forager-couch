@@ -20,7 +20,7 @@ The first command also runs the longer scenario sweep. To rerun it without compi
 
     tools\gametest\couch_view_test\build\party.exe --routes
 
-It reports the route and tick on failure. The seven sampled party configurations include P1 and any non-empty subset of P2, P3 and P4. The display cases are 1024 × 768 at 30 Hz, 1280 × 720 and 1365 × 767 at 60 Hz, 1920 × 1080 at 60 Hz with a taller base camera, and 2560 × 1080 at 120 Hz. The mixed routes repeat from fixed seeds. Check [the full test matrix](../../../TESTS.md#alpha-4-movement-and-split-screen-tests) for coverage and limits.
+It reports the route and tick on failure. The seven sampled party configurations include P1 and any non-empty subset of P2, P3 and P4. The display cases are 1024 × 768 at 30 Hz, 1280 × 720 and 1365 × 767 at 60 Hz, 1920 × 1080 at 60 Hz with a taller base camera, and 2560 × 1080 at 120 Hz. The mixed routes repeat from fixed seeds. Alpha 5 adds 480 partial reunions and checks which camera owns each interaction prompt while the divider closes. See [the controller replay](../../../TESTS.md#alpha-5-controller-and-camera-replay) and [the earlier route matrix](../../../TESTS.md#alpha-4-movement-and-split-screen-tests) for coverage and limits.
 
 ## Inspect the camera paths
 

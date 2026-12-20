@@ -2,7 +2,7 @@
 
 Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md).
 
-**Offline coverage.** All 23 runs passed with 840 group results. They cover both the older two-player behavior and the new four-seat paths, including simulated game objects, input reports, filesystem recovery and a mock Steam library. Other checks cover 46 numbered regression cases, balance reports, object catalogue validation and package integrity.
+**Offline coverage.** All 23 runs passed with 844 group results. They cover both the older two-player behavior and the new four-seat paths, including simulated game objects, input reports, filesystem recovery and a mock Steam library. Other checks cover 46 numbered regression cases, balance reports, object catalogue validation and package integrity.
 
 - Join two guests on one frame. Disconnect P2 or P4 and keep the remaining seats stable. Rejoin, use different tools and take damage independently.
 - Split north and then east, cross for an extended period, merge and split again. Check panels, cursors and hints against different viewport sizes.
@@ -10,6 +10,23 @@ Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build
 - Block new panels during a recognized boss encounter. Keep movement, rescue and quick meals. Reject stale, cancelled or distant sigil votes. Exercise simultaneous knockdowns, expiry and the handoff to native defeat.
 - Simulate the input picker. Only a neutral first test pad gets Right. The runner must poll Right and a release before receiving one A. Check late connection, loss of focus, no release, manual input and capability queries.
 - Save and restore synthetic party records. Exercise direct upgrade, rollback and removal against temporary files.
+
+## Alpha 5 controller and camera replay
+
+The optional [silent replay](tools/gametest/couch_hidden_test/README.md) passed 2,640 ticks with simulated XInput reports, including 2,500 co-op ticks and 9,720 projected player positions. It checked the controller router, the mod’s guest movement code and the real camera calculations in sequence. P1 stayed still. The test recorded 14 diagrams by reading its own hidden Direct3D render target. It ran with a muted, silent audio session and sampled no foreground process change.
+
+| At 1280 × 720, 60 simulated ticks per second | Earlier code | Alpha 5 |
+| --- | ---: | ---: |
+| P2 enters a third view while following P4 east | 131.04 px | 81.51 px |
+| Largest final step as P2 and P4 share the right view | 64.57 px | 1.12 px |
+
+The figures measure one-frame displacement in this particular route. An 82-pixel step can still be noticeable. The route also exercises a northbound pair splitting left and right, four separate views, focus loss with a held stick, reconnecting with Start already held, P2 leaving first, P3 continuing to move, and all three guests rejoining after solo play.
+
+The wider camera suite now covers **2,976 routes and 1,096,905 frames**. It adds 480 rotated and mirrored partial reunions, including 240 interruptions. It checks the three-to-two, four-to-three and four-to-two transitions. For each merging view, guests pointing at one simulated object must produce exactly one A prompt per receiving camera. The test caught a duplicate prompt when an actor crossed the divider before the view assignment changed.
+
+Separate party tests reproduce the last guest leaving by unplug or View + Start, with and without P1’s backpack open. They check that P1 gets controls back, pinned goals survive, and native menus or rewards keep their camera if P2 stays.
+
+These are simulations. The diagnostic renderer draws player markers on a grid. Steam, Forager, physical pads, game audio and final sprite layering remain outside this check.
 
 ## Alpha 4 movement and split-screen tests
 
@@ -52,7 +69,7 @@ These measurements describe camera geometry at a simulated update rate. They do 
 
 1. On a disposable Classic island, record elapsed time to Controller and title in normal and diagnostic launches. Confirm startup never selects a save.
 2. Join P2, P3 and P4. Compare markers and A prompts near animals and workstations. Inspect split placement, readable menus, rewards and frame rate on a TV/monitor.
-3. Walk the four-person route, cross at speed, turn away during a reunion and open a backpack opposite a builder. Look for clipped prompts, duplicate actors, jumps at the divider and stutter under heavy automation.
+3. Walk the four-person route, cross at speed, turn away during a reunion and open a backpack opposite a builder. Target the same chicken from opposite sides of a closing divider and watch the A glyph as the cameras meet. Look for clipped prompts, duplicate actors, jumps at the divider and stutter under heavy automation.
 4. Craft, build, use food, unplug and rejoin. Save, exit completely and reload. Check the party record against the same island.
 5. Trigger a sigil with everyone present. Test automatic dungeon entry separately. Check boss transitions, damage, quick food, simultaneous rescues and defeat.
 6. Repeat with physical pads, including changing controller order, then load a solo island.

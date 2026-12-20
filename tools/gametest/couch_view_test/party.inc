@@ -2,6 +2,85 @@
 static int routeCase=0,routeTick=0;
 #undef CHECK
 #define CHECK(e) do { if(!(e)) { std::fprintf(stderr,"FAIL line %d %s route %d tick %d: %s\n",__LINE__,__FILE__,routeCase,routeTick,#e);std::exit(1); } } while(false)
+// Shared by the position-driven tests and the routed controller replay.
+static void partyFrames(int count=1) {
+    using namespace sim;
+    using namespace coop;
+    using namespace coop::couch;
+    yyc::CInstance* actors[]={&one,&two,&three,&four};
+    const auto& roster=party::roster;
+    while(count-->0) {
+        labels.clear();edges.clear();
+        SetViews(&one,party::Joined(2)?&two:nullptr,false);
+        EndWorld(&one,&one);
+        WorldGui(&one,&one);
+        if(!layout.active) continue;
+        CHECK(!cameras[0].visible);
+        double area=0;
+        for(int i=1;i<=4;++i) if(cameras[i].visible && cameras[i].surface<0) {
+            const auto& c=cameras[i];
+            CHECK(c.pw>0 && c.ph>0 && c.px>=0 && c.py>=0);
+            CHECK(c.px+c.pw<=cameras[0].pw && c.py+c.ph<=cameras[0].ph);
+            for(int j=1;j<i;++j) if(cameras[j].visible && cameras[j].surface<0) {
+                const auto& other=cameras[j];
+                CHECK(c.px>=other.px+other.pw || c.py>=other.py+other.ph ||
+                      c.px+c.pw<=other.px || c.py+c.ph<=other.py);
+            }
+            area+=c.pw*c.ph;
+            if(room==yyc::kRoomGame) {
+                CHECK(edges[yyc::slot::cameraLeft].real<=c.x && edges[yyc::slot::cameraRight].real>=c.x+c.w);
+                CHECK(edges[yyc::slot::cameraTop].real<=c.y && edges[yyc::slot::cameraBottom].real>=c.y+c.h);
+            }
+        }
+        CHECK(area==cameras[0].pw*cameras[0].ph);
+        unsigned glyphs=0;
+        for(int s=1;s<=4;++s) if(party::Joined(s)) {
+            const auto& pane=roster[s].pane;
+            CHECK(pane.view>=1 && pane.view<=4);
+            const auto& c=cameras[pane.view];
+            CHECK(c.visible && c.surface<0 && c.w>0 && c.h>0);
+            CHECK(std::abs(c.px-pane.x*cameras[0].pw)<.001 && std::abs(c.py-pane.y*cameras[0].ph)<.001);
+            CHECK(std::abs(c.pw-pane.w*cameras[0].pw)<.001 && std::abs(c.ph-pane.h*cameras[0].ph)<.001);
+            auto* a=actors[s-1];
+            const bool visible=a->x>=c.x && a->x<=c.x+c.w && a->y-6>=c.y && a->y-6<=c.y+c.h;
+            const bool placing=layout.adaptive && (layout.placing&party::Bit(s));
+            const int cue=layout.adaptive && layout.cuePort[s-1]?layout.cuePort[s-1]:pane.view;
+            if(cue!=pane.view) {
+                const auto& to=cameras[cue];
+                CHECK(layout.mergeAge>0 && to.visible && a->x>=to.x && a->x<=to.x+to.w &&
+                      a->y-6>=to.y && a->y-6<=to.y+to.h);
+            }
+            CHECK(visible || cue!=pane.view || (placing && pane.view && Parent(layout.displayed,party::Bit(s))>=0));
+            if(placing) {
+                const auto p=layout.cursor[s-1];
+                CHECK(p.x>=c.x && p.x<=c.x+c.w && p.y>=c.y && p.y<=c.y+c.h);
+            }
+            if(layout.adaptive) {
+                const auto* plan=home::vitals::CurrentPanels(s,width,height);
+                CHECK(plan && plan->members==layout.displayed.members[Parent(layout.displayed,party::Bit(s))]);
+                if(!visible && cue==pane.view) CHECK(plan->members==party::Bit(s));
+                const double x=c.px+(a->x-c.x)*c.pw/c.w;
+                if(visible) CHECK(x>=plan->free.x1-.001 && x<=plan->free.x2+.001);
+            }
+            party::Scope scope(s);
+            // A shared target gets one A glyph per receiving camera,
+            // even as one player crosses the seam before it disappears.
+            if(s>1 && layout.mergeAge>0) {
+                const unsigned port=1u<<cue;
+                CHECK(home::RememberGlyph(20,40,811)==bool(glyphs&port));
+                glyphs|=port;
+            }
+            for(int view=1;view<=4;++view) {
+                yyc::viewCurrent=view;
+                if(s==1 && !browsing[0]) CHECK(HostCueHidden()==(view!=cue));
+                if(s>1) CHECK(GuestCueAllowed(a)==(view==cue));
+            }
+        }
+        if(glyphs) home::ClearGlyphs();
+    }
+}
+
+#ifndef COUCH_HIDDEN_TEST
 int main(int argc,char** argv) {
     using namespace sim;
     using namespace coop;
@@ -11,68 +90,7 @@ int main(int argc,char** argv) {
     originalGui=[](yyc::CInstance*,yyc::CInstance*){++originalPasses;};
     yyc::CInstance* actors[]={&one,&two,&three,&four};
     const auto& roster=party::roster;
-    auto frame=[&](int count=1) {
-        while(count-->0) {
-            labels.clear();edges.clear();
-            SetViews(&one,party::Joined(2)?&two:nullptr,false);
-            EndWorld(&one,&one);
-            WorldGui(&one,&one);
-            if(!layout.active) continue;
-            CHECK(!cameras[0].visible);
-            double area=0;
-            for(int i=1;i<=4;++i) if(cameras[i].visible && cameras[i].surface<0) {
-                const auto& c=cameras[i];
-                CHECK(c.pw>0 && c.ph>0 && c.px>=0 && c.py>=0);
-                CHECK(c.px+c.pw<=cameras[0].pw && c.py+c.ph<=cameras[0].ph);
-                for(int j=1;j<i;++j) if(cameras[j].visible && cameras[j].surface<0) {
-                    const auto& other=cameras[j];
-                    CHECK(c.px>=other.px+other.pw || c.py>=other.py+other.ph ||
-                          c.px+c.pw<=other.px || c.py+c.ph<=other.py);
-                }
-                area+=c.pw*c.ph;
-                if(room==yyc::kRoomGame) {
-                    CHECK(edges[yyc::slot::cameraLeft].real<=c.x && edges[yyc::slot::cameraRight].real>=c.x+c.w);
-                    CHECK(edges[yyc::slot::cameraTop].real<=c.y && edges[yyc::slot::cameraBottom].real>=c.y+c.h);
-                }
-            }
-            CHECK(area==cameras[0].pw*cameras[0].ph);
-            for(int s=1;s<=4;++s) if(party::Joined(s)) {
-                const auto& pane=roster[s].pane;
-                CHECK(pane.view>=1 && pane.view<=4);
-                const auto& c=cameras[pane.view];
-                CHECK(c.visible && c.surface<0 && c.w>0 && c.h>0);
-                CHECK(std::abs(c.px-pane.x*cameras[0].pw)<.001 && std::abs(c.py-pane.y*cameras[0].ph)<.001);
-                CHECK(std::abs(c.pw-pane.w*cameras[0].pw)<.001 && std::abs(c.ph-pane.h*cameras[0].ph)<.001);
-                auto* a=actors[s-1];
-                const bool visible=a->x>=c.x && a->x<=c.x+c.w && a->y-6>=c.y && a->y-6<=c.y+c.h;
-                const bool placing=layout.adaptive && (layout.placing&party::Bit(s));
-                const int cue=layout.adaptive && layout.cuePort[s-1]?layout.cuePort[s-1]:pane.view;
-                if(cue!=pane.view) {
-                    const auto& to=cameras[cue];
-                    CHECK(layout.mergeAge>0 && to.visible && a->x>=to.x && a->x<=to.x+to.w &&
-                          a->y-6>=to.y && a->y-6<=to.y+to.h);
-                }
-                CHECK(visible || cue!=pane.view || (placing && pane.view && Parent(layout.displayed,party::Bit(s))>=0));
-                if(placing) {
-                    const auto p=layout.cursor[s-1];
-                    CHECK(p.x>=c.x && p.x<=c.x+c.w && p.y>=c.y && p.y<=c.y+c.h);
-                }
-                if(layout.adaptive) {
-                    const auto* plan=home::vitals::CurrentPanels(s,width,height);
-                    CHECK(plan && plan->members==layout.displayed.members[Parent(layout.displayed,party::Bit(s))]);
-                    if(!visible && cue==pane.view) CHECK(plan->members==party::Bit(s));
-                    const double x=c.px+(a->x-c.x)*c.pw/c.w;
-                    if(visible) CHECK(x>=plan->free.x1-.001 && x<=plan->free.x2+.001);
-                }
-                party::Scope scope(s);
-                for(int view=1;view<=4;++view) {
-                    yyc::viewCurrent=view;
-                    if(s==1 && !browsing[0]) CHECK(HostCueHidden()==(view!=cue));
-                    if(s>1) CHECK(GuestCueAllowed(a)==(view==cue));
-                }
-            }
-        }
-    };
+    const auto frame=[](int count=1) {partyFrames(count);};
     auto panes=[](){return layout.displayed.Count();};
     auto put=[](yyc::CInstance& a,double x,double y){a.x=672+x;a.y=672+y;};
     if(argc==2 && std::string(argv[1])=="--routes") {
@@ -431,3 +449,4 @@ int main(int argc,char** argv) {
     CHECK(!layout.active && cameras[0].visible && !roster[1].pane.view);
     puts("PASS automatic duo spatial orientation, reunion hysteresis and manual legacy camera modes");
 }
+#endif

@@ -1,10 +1,10 @@
-# Forager Couch · 2.0.0-alpha.4-dev
+# Forager Couch · 2.0.0-alpha.5-dev
 
 One Steam instance, one TV/monitor, up to four local XInput controllers. Windows Steam 4.1.9 build 6160665 only. This branch is experimental. See the [controller guide](START.md) and [test status](TESTS.md).
 
 ## Install or remove
 
-Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. An upgrade from the packaged Alpha 3 build creates **Forager-Couch-2.0.0-alpha.3-dev.rollback**. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. An upgrade from the packaged Alpha 4 build creates **Forager-Couch-2.0.0-alpha.4-dev.rollback**. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
 
 The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the new DLL beside Forager.exe and writes an installation receipt in the package folder. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
 
@@ -16,9 +16,9 @@ Every seat has its own controller, view assignment, tool selection, health, ener
 
 Personal crafting and building show a compact filtered catalogue. The filters only work with recipes and structures the running game exposes to the mod. A previously unseen or unsupported recipe may require the native menu. Full-screen inventories, some crafting stations, trade, dialogue, travel, land and story events still have shared paths. Only P1 and P2 can drive the borrowed full menu. New personal and borrowed menu entries are blocked during recognized boss encounters.
 
-## Camera and rescue in Alpha 4
+## Camera and rescue in Alpha 5
 
-Automatic view keeps your side when you cross paths or browse. Quick detours near the boundary usually keep the group together. A split starts with a crop of the old view and settles over about 0.3 seconds. A three-player group can take 60% of the screen when one player splits off. Stay together briefly to merge.
+Automatic view keeps your side when you cross paths or browse. Quick detours near the boundary usually keep the group together. A split starts with a crop of the old view and settles over about 0.3 seconds. A three-player group can take 60% of the screen when one player splits off. Stay together briefly to merge. Neighboring quarters can join while the other views keep their positions. The A prompt and name tag follow the camera where your character is visible.
 
 A dedicated building view follows a distant cursor and points back to your character. In the overworld the camera can shift toward a nearby boss or show an orange **!** for one offscreen. Losing spare cameras can leave a guest offscreen without moving their character. **LT + B** regroups a guest with P1. Indoor movement still follows the original camera.
 
@@ -43,7 +43,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.4-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.5-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 
@@ -57,6 +57,10 @@ Run the offline suites and Python 3.9+ checks from the same directory. The audit
     python -B tools\catalogue\test_audit.py
     python -B tools\audit134\run.py
     python -B tools\gametest\deploy_test\package_test.py
+
+The optional [silent controller replay](tools/gametest/couch_hidden_test/README.md) runs separately. It checks controller routing, movement and camera framing using fake pads and a hidden software renderer.
+
+    tools\gametest\couch_hidden_test\run.cmd
 
 For a read-only check of your installed game’s object IDs, event numbers and parent objects, follow the [object catalogue instructions](tools/catalogue/README.md). This separate check needs the supported Windows game files.
 

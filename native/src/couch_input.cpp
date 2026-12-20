@@ -1457,6 +1457,7 @@ DWORD WINAPI FakeWrite(DWORD device, XINPUT_VIBRATION* out) {
     return ERROR_SUCCESS;
 }
 }
+#ifndef COUCH_HIDDEN_TEST
 int main() {
     using namespace couch_input;
     exeEnd = UINTPTR_MAX;
@@ -2290,4 +2291,5 @@ int main() {
 #include <four.inc>
 #endif
 }
+#endif
 #endif

@@ -390,5 +390,126 @@ for(const auto& d:ways) for(int readersAtCamp:{1,3}) {
 std::printf("Already browsing at camp %d, party split %d, wrong side %d, extra changes %d\n",camp,torn,behind,shuffle);
 CHECK(!torn && !behind && !shuffle);
 puts("PASS leaving a group that is already using its menus keeps the other readers together");
+
+// Start with two distant pairs. Cut either half or both halves in two,
+// then reunite just the adjacent quarters of a T or grid. Mirror/rotate
+// the whole route and put each controller on both sides of a closing seam.
+int partial=0,aborts=0,cueFrames[3]{};
+double lastJump[3]{},parkedDrift=0;
+const int beforePartial=steps;
+for(const auto& screen:screens)
+for(int dir=0;dir<4;++dir) for(int role=0;role<4;++role)
+for(int route=0;route<3;++route) for(bool cross:{false,true}) {
+    const auto d=ways[dir];
+    const int a=role,b=(a+1)%4,c=(a+2)%4,e=(a+3)%4;
+    const unsigned pair=(1u<<a)|(1u<<b),opposite=15u^pair;
+    const bool grid=route!=0,both=route==2;
+    const int from=grid?4:3,to=route==1?3:2;
+    begin(15,screen);
+    const auto spread=[&](double first,double second) {
+        const auto place=[&](int i,double along,double across) {
+            put(*actors[i],d.x*along-d.y*across,d.y*along+d.x*across);
+        };
+        place(a,220,-first);place(b,220,first);
+        place(c,-220,-second);place(e,-220,second);
+    };
+    spread(3,3);
+    sample(2);
+    CHECK(panes()==2 && maskFor(a)==pair && maskFor(c)==opposite);
+    spread(147,grid?147:3);
+    sample(screen.hz/2);
+    CHECK(panes()==from && maskFor(a)==(1u<<a) && maskFor(b)==(1u<<b));
+    CHECK(maskFor(c)==(grid?1u<<c:opposite));
+    const auto split=layout.displayed;
+    const auto anchors=roster;
+    spatial::Position parked[4]{};
+    for(int i=0;i<4;++i) parked[i]=screenPoint(i);
+    const auto checkSplit=[&]() {
+        CHECK(layout.displayed==split);
+        for(int i=0;i<4;++i) CHECK(roster[i+1].pane.view==anchors[i+1].pane.view);
+    };
+    const auto watch=[&]() {
+        // sample() verifies culling, tiling, camera ownership, actor
+        // visibility and the one eligible prompt view for every seat.
+        sample();
+        for(int i=0;i<4;++i) {
+            const bool joining=(pair&(1u<<i))!=0;
+            const auto v=bucket(i);
+            CHECK(v.x*d.x+v.y*d.y==(joining?1:-1));
+            const auto& homePane=roster[i+1].pane;
+            const auto cue=layout.cuePort[i];
+            if(cue) {
+                const int sibling=i==a?b:i==b?a:i==c?e:c;
+                CHECK((joining || both) && cue==roster[sibling+1].pane.view);
+                ++cueFrames[route];
+            }
+            if(!joining && !both) {
+                const auto& old=anchors[i+1].pane;
+                CHECK(homePane.view==old.view && homePane.x==old.x && homePane.y==old.y &&
+                      homePane.w==old.w && homePane.h==old.h);
+                const auto point=screenPoint(i);
+                parkedDrift=(std::max)(parkedDrift,std::hypot(point.x-parked[i].x,point.y-parked[i].y));
+            }
+        }
+    };
+    const auto approach=[&]() {
+        const double gap=cross?-16.:16.;
+        spread(gap,both?gap:grid?147:3);
+    };
+    if(cross) {
+        // Pull the players back apart in the middle of an actual fold.
+        // No ownership or cue may survive in the neighbour's crop.
+        approach();
+        bool interrupted=false;
+        for(int k=0;k<screen.hz*3/2;++k) {
+            if(!interrupted && layout.mergeAge>0 &&
+               (layout.cuePort[a] || layout.cuePort[b] || layout.mergeAge>=.20)) {
+                spread(147,grid?147:3);
+                interrupted=true;
+            }
+            watch();checkSplit();
+            if(interrupted) {
+                CHECK(!layout.mergeAge);
+                for(int port:layout.cuePort) CHECK(!port);
+            }
+        }
+        CHECK(interrupted);
+        ++aborts;
+    }
+    approach();
+    bool folding=false,joined=false;
+    for(int k=0;k<screen.hz*3/2;++k) {
+        spatial::Position prev[4]{};
+        for(int i=0;i<4;++i) prev[i]=screenPoint(i);
+        watch();
+        if(panes()==from) {
+            CHECK(!joined);
+            checkSplit();
+            if(layout.mergeAge>0) folding=true;
+            continue;
+        }
+        CHECK(folding && panes()==to && maskFor(a)==pair);
+        CHECK(maskFor(c)==(to==3?1u<<c:opposite));
+        if(!joined) {
+            for(int i=0;i<4;++i) {
+                const auto point=screenPoint(i);
+                const double jump=std::hypot(point.x-prev[i].x,point.y-prev[i].y);
+                lastJump[route]=(std::max)(lastJump[route],jump);
+            }
+            joined=true;
+        }
+    }
+    CHECK(joined);
+    ++partial;
+}
+std::printf("Partial folds %d routes, %d frames, %d interrupts, %d transferred cue seat-frames, parked drift %.5f, max final jump 3->2 %.5f, 4->3 %.5f, 4->2 %.5f\n",
+    partial,steps-beforePartial,aborts,cueFrames[0]+cueFrames[1]+cueFrames[2],parkedDrift,lastJump[0],lastJump[1],lastJump[2]);
+CHECK(partial==480 && aborts==240);
+// Bound the visual result in normalized screen coordinates, independent
+// of the transition duration and the exact samples of the easing curve.
+CHECK(parkedDrift<.005);
+for(int i=0;i<3;++i) CHECK(cueFrames[i]>0 && lastJump[i]<.03);
+puts("PASS mirrored T and grid folds preserve unrelated cameras, cancel safely and transfer prompts within each pair");
+
 std::printf("Isolated camera scenarios: %d routes, %d simulated frames\n",cases,steps);
 return 0;

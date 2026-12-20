@@ -11,7 +11,9 @@ namespace coop::party {
 constexpr int capacity=4;
 constexpr bool Valid(int seat) {return seat>=1 && seat<=capacity;}
 constexpr unsigned Bit(int seat) {return Valid(seat)?1u<<(seat-1):0u;}
-struct Pane { int view=0; double x=0,y=0,w=1,h=1; };
+// A panel stays on its assigned side until the divider is gone. The
+// actor can already be visible through the adjoining camera during a fold.
+struct Pane { int view=0; double x=0,y=0,w=1,h=1; int cue=0; };
 struct Participant {
     bool present=false;
     int connection=0, device=-1;
@@ -76,8 +78,13 @@ inline void Leave(int seat){
     roster[seat]={}; ++revision;
 }
 inline void Clear(){roster={};++revision;}
-inline void SetPane(int seat,int view,double x,double y,double w,double h){
-    if(Valid(seat)) roster[seat].pane={view,x,y,w,h};
+inline void SetPane(int seat,int view,double x,double y,double w,double h,int cue=0){
+    if(Valid(seat)) roster[seat].pane={view,x,y,w,h,cue};
+}
+inline int CueView(int seat){
+    if(!Valid(seat)) return 0;
+    const auto& pane=roster[seat].pane;
+    return pane.cue?pane.cue:pane.view;
 }
 inline bool Contains(int view,int seat){
     return Joined(seat) && (view==0 || !roster[seat].pane.view || roster[seat].pane.view==view);
