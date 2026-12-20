@@ -1,4 +1,4 @@
-# Forager Couch · 2.0.0-alpha.1-dev
+# Forager Couch · 2.0.0-alpha.2-dev
 
 One Steam instance, one TV/monitor, up to four local XInput controllers. Windows Steam 4.1.9 build 6160665 only. This branch is experimental. See the [controller guide](START.md) and [test status](TESTS.md).
 
@@ -21,6 +21,7 @@ Personal crafting and building show a compact filtered catalogue. The filters on
 - `party_seats.h` distinguishes a participant, controller slot, local camera and connection. Game-thread scopes select guest state, including nested callbacks. A roster revision invalidates pending confirmations. The four seats are the total party limit.
 - `party_layout.h` groups nearby actors and assigns screen edges by their positions when they split. It keeps existing panes stable while separated. `couch_views.cpp` uses available GameMaker views and restores the original camera on exit.
 - `party_rules.h` handles separate revival windows and group approval for sigils. `couch.cpp` samples the active boss objects, handles reconnects and runs one host update per game step. The game still owns its defeat, boss events and world transactions.
+- `couch_bag.cpp` checks stock, connection, avatar and recipient vitals before using an item on another player. Normal food and Healing Potion 88 use the existing single-serving payment and meal logic. The private picker requires a visible, current selection. The boss shortcut checks distance, line of sight and target stability during a separate hold.
 - `couch_sample.h` flushes intervals on roster changes. [Local measurements](MEASURE.md) distinguish group sizes and participants without uploading play data.
 - The connection field is preparation for a possible future host with several participants per computer. There is no remote transport, player authentication, replication, prediction or online crossplay in this build. A future host must validate incoming commands and synchronize results. Local actor and camera identifiers must stay local.
 
@@ -34,7 +35,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.1-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.2-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 

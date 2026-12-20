@@ -18,8 +18,7 @@
 
 namespace coop::home {
 namespace {
-constexpr int colors[] = {gui::Rgb(255,244,206),gui::Rgb(113,233,251),gui::Rgb(255,169,196),
-                          gui::Rgb(151,245,156),gui::Rgb(255,202,99),gui::Rgb(206,171,255)};
+constexpr auto& colors=gui::seatColors;
 constexpr int navy=gui::Rgb(18,30,51), blue=gui::Rgb(37,71,96), white=gui::kWhite;
 constexpr const char* names[] = {"cream","sky","rose","mint","gold","lilac"};
 constexpr const char* views[]={"auto","shared","side by side","top and bottom"};

@@ -30,6 +30,10 @@ double mealHp=1,mealEnergy=30;
 int mealXp=0;
 bool invalidMeal=false;
 bool nestedFairy=false;
+#ifdef COUCH_FOUR
+int rejoinDuringDebit=0,absentSeat=0;
+bool aidActors=false;
+#endif
 bool namedEnergy=true;
 bool directEnergy=false;
 int selected=0;
@@ -576,6 +580,13 @@ RValue* __cdecl Remove(CInstance* first,CInstance*,RValue* result,int argc,RValu
     CHECK(argc==1 || argc==2);
     ++fake::debits;
     if(fake::nestedFairy) CHECK(!coop::couch_items::TryFairy(first));
+#ifdef COUCH_FOUR
+    if(const int seat=fake::rejoinDuringDebit) {
+        fake::rejoinDuringDebit=0;
+        coop::party::Leave(seat);
+        coop::party::Bind(seat,seat-1);
+    }
+#endif
     for (auto& cell:fake::grid) {
         if (cell.id!=args[0]->real || cell.amount<1) continue;
         if (!fake::rejectRemoval && fake::rejectId!=cell.id) cell.amount-=argc==1?1:int(args[1]->real);
@@ -764,7 +775,15 @@ bool HostCueHidden(){return fake::guestView;}
 bool GuestCueAllowed(yyc::CInstance*) {return true;}
 }
 namespace coop::puppet {
-yyc::CInstance* Instance(net::PeerId id) { CHECK(id==couch::GuestPeer()); return fake::guest; }
+yyc::CInstance* Instance(net::PeerId id) {
+#ifdef COUCH_FOUR
+    if(fake::aidActors) {
+        CHECK(id>=1 && id<=3);
+        return int(id)+1==fake::absentSeat?nullptr:fake::guest;
+    }
+#endif
+    CHECK(id==couch::GuestPeer()); return fake::guest;
+}
 void BeginActing(net::PeerId peer) { CHECK(peer==couch::kPeer && !fake::acting);fake::acting=true; }
 void EndActing() { CHECK(fake::acting);fake::acting=false; }
 }

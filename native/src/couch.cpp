@@ -565,25 +565,46 @@ static void ParkRescue() {
 // enabled and can persist this value. Never transfer an old fatal hit to a
 // new world or avatar. Fresh world joins recover saved zero HP in Tick.
 #ifdef COUCH_FOUR
+// Only bind to the current boss sample. The menu lock survives short
+// phase gaps, but spending a potion must not outlive the actual boss.
+struct PotionHold {
+    int target=0;
+    int64_t start=0;
+    bool armed=false;
+};
+static struct PotionInput {
+    PotionHold hold[5]{};
+    unsigned roster=0,focus=0;
+    int64_t last=0;
+    bool ready=false;
+} potion;
 static void EndCombat(){
+    potion={};
     party::combat={};
     couch_input::CombatLock(false);
+}
+static bool BossPresent(CInstance* first){
+    // parBoss covers the dungeon bosses. Slime King and Toxic Guardian
+    // inherit directly from parEnemy on the supported Steam build.
+    return CallReal(first,"instance_exists",{24.})>0 ||
+           CallReal(first,"instance_exists",{27.})>0 ||
+           CallReal(first,"instance_exists",{45.})>0;
 }
 static void CombatFrame(CInstance* first){
     if(!first || !Active() || NativeDeathActive()){EndCombat();return;}
     const int room=int(GetBuiltinReal(first,yyc::va::YYVar_room));
     if(!IsPartyRoom(room) || WorldSlot()!=g.world){EndCombat();return;}
-    // parBoss covers the dungeon bosses. Slime King and Toxic Guardian
-    // inherit directly from parEnemy on the supported Steam build.
-    const bool boss=CallReal(first,"instance_exists",{24.})>0 ||
-                    CallReal(first,"instance_exists",{27.})>0 ||
-                    CallReal(first,"instance_exists",{45.})>0;
+    const bool boss=BossPresent(first);
     const bool was=party::Fighting();
     party::combat.Sample(room,boss);
     const bool locked=party::Fighting();
     // Existing native screens, dialogue, rewards and fades must always
     // be dismissible. The lock only prevents opening a new screen.
     const bool native=locked && RescuePaused(first);
+    // A previous sample still marked ready means its End Step was
+    // skipped (a transition, reward, roster change or interrupted tick).
+    if(potion.ready || !boss || native) potion={};
+    potion.ready=boss && !native;
     couch_input::CombatLock(locked && !native);
     if(was==locked) return;
     Log("party: combat menus %s",locked?"blocked":"restored");
@@ -908,6 +929,94 @@ static void IdlePartner(CInstance* p1,float px,float py) {
 
 #ifdef COUCH_FOUR
 using Controllers=std::array<couch_input::Pad,5>;
+// Choose by distance first. A full-health friend must never silently
+// redirect a potion to somebody behind them. Reject near ties too.
+static int PotionTarget(CInstance* first,int player,int sender){
+    const float x=float(GetBuiltinReal(first,YYVar_x)),y=float(GetBuiltinReal(first,YYVar_y));
+    const float sx=sender==1?x:home::Data(sender).x,sy=sender==1?y:home::Data(sender).y;
+    int target=0;
+    float best=100,next=100;
+    for(int i=1;i<=4;++i) if(i!=sender && party::Joined(i)){
+        const float tx=i==1?x:home::Data(i).x,ty=i==1?y:home::Data(i).y;
+        const float distance=std::hypot(tx-sx,ty-sy);
+        if(!(distance<=48) || !Unobstructed(first,sx,sy,tx,ty)) continue;
+        if(distance<best){next=best;best=distance;target=i;}
+        else if(distance<next) next=distance;
+    }
+    if(!target || next-best<4) return 0;
+    const auto hp=target==1?PlayerStat(player,yyc::slot::hp,0):home::Data(target).hp;
+    const auto maxHp=target==1?PlayerStat(player,kHealthMax,0):home::Data(target).hpMax;
+    return hp>=1 && hp<maxHp ? target : 0;
+}
+// Read the same raw reports as rescue. CombatShortcut and rescue only
+// eat on an unmodified Down press, never the chord or its release.
+static bool PotionStep(CInstance* first,int player,int room,int world,const Controllers& pads,bool blocked){
+    if(!potion.ready) return true;
+    potion.ready=false;
+    const auto now=RescueNow();
+    const unsigned focus=couch_input::FocusEpoch();
+    if(potion.focus!=focus || potion.roster!=party::revision ||
+       now<potion.last || now-potion.last>kSecond/5) potion={};
+    potion.last=now;potion.focus=focus;potion.roster=party::revision;
+    constexpr unsigned trigger=couch_input::kLT,down=XINPUT_GAMEPAD_DPAD_DOWN;
+    bool any=false;
+    for(int i=1;i<=4;++i) if(party::Joined(i) && (pads[i].down&trigger)) any=true;
+    if(!any || blocked || !party::Fighting() || party::game.online!=party::Mask() ||
+       party::Count()<2 || Reviving() || NativeDeathActive() || party::Voting() ||
+       home::nativeOverlayHidden || home::SettingsOpen() || !home::Config().enabled ||
+       couch_input::SharedMenu() || couch_items::BagOpen(1) || yyc::IsDeactivated(first) ||
+       PlayerStat(player,yyc::slot::hp,0)<1){
+        potion={};return true;
+    }
+    bool busy[5]{};
+    busy[1]=PlayerStat(player,0x443,0)>0; // native freeze timer, if present
+    for(int i=1;i<=4;++i) if(party::Joined(i)){
+        if(!pads[i].connected || pads[i].slot<0 || pads[i].slot!=party::roster[i].device){
+            potion={};return true;
+        }
+        if(i==1) continue;
+        party::Scope select(i);
+        auto* avatar=puppet::Instance(GuestPeer());
+        if(!g.joined || g.returnAfterDeath || !avatar || yyc::IsDeactivated(avatar) ||
+           g.slot!=pads[i].slot || g.player!=player || g.room!=room || g.world!=world ||
+           !(home::Data().hp>=1) || couch_items::BagOpen(2)){potion={};return true;}
+        busy[i]=g.iced || g.dodge.frames || g.recall;
+    }
+    for(int i=1;i<=4;++i) if(party::Joined(i)){
+        const auto& pad=pads[i];
+        auto& hold=potion.hold[i];
+        if(busy[i]){hold={};continue;}
+        if(pad.down==trigger && pad.pressed==trigger){hold={0,0,true};continue;}
+        if(!hold.armed || (pad.down==trigger && !hold.target && !pad.pressed)) continue;
+        if(pad.down!=(trigger|down) || pad.pressed!=(hold.target?0u:down)){
+            hold={};continue;
+        }
+        const int target=PotionTarget(first,player,i);
+        if(!target || (hold.target && target!=hold.target)){
+            home::Notify(hold.target?"heal cancelled":"move near one hurt ally",i);
+            hold={};continue;
+        }
+        if(!hold.target){
+            hold.target=target;hold.start=now;
+            home::Notify("hold to heal player "+std::to_string(target),i);
+        } else if(now-hold.start>=3*kSecond/4){
+            // Only one overlapping hold can spend on this wound. Another
+            // pair can still help each other using the updated stock.
+            for(int j=1;j<=4;++j) if(potion.hold[j].target==target){
+                potion.hold[j]={};
+                if(j!=i) home::Notify("heal cancelled",j);
+            }
+            if(!BossPresent(first)){potion={};return true;}
+            couch_items::GivePotion(first,i,target);
+            if(yyc::FindInstance(player)!=first || yyc::IsDeactivated(first) ||
+               int(GetBuiltinReal(first,yyc::va::YYVar_room))!=room || WorldSlot()!=world ||
+               party::revision!=potion.roster || RescuePaused(first)){
+                potion={};return false;
+            }
+        }
+    }
+    return true;
+}
 static void TeamAction(CInstance* first,int player,float x,float y,Controllers& pads,bool blocked){
     float px[5]={0,x},py[5]={0,y};
     unsigned here=0,confirm=0,online=0;
@@ -1092,7 +1201,9 @@ static void PartyTick(CInstance* first,couch_input::Pad second,int room,int play
     const float x=float(GetBuiltinReal(first,YYVar_x)),y=float(GetBuiltinReal(first,YYVar_y));
     const auto view=Screen(first,x,y);
     const bool votingAtStart=party::Voting();
+    const bool assisting=Reviving();
     TeamAction(first,player,x,y,pads,native);
+    if(!PotionStep(first,player,room,world,pads,native || votingAtStart || assisting || added)) return;
     const bool justCancelled=votingAtStart && !party::Voting();
     couch_input::PanelButtons(pads[2],!native && couch_items::BagOpen(1),!native && couch_items::BagOpen(2));
     const bool reserved=Reviving() || party::Voting() || justCancelled || party::Fighting();
@@ -1135,6 +1246,9 @@ static void TickPair(CInstance* p1) {
                                g.joined || party::Extended() || returning.pad>=0,native);
 #ifdef COUCH_FOUR
     party::Bind(1,couch_input::Primary().slot);
+    // The pair path has no TeamAction pass. Publish both raw connections
+    // before either bag runs, including the first frame of an unplug.
+    if(!party::Extended()) party::game.online=(couch_input::Primary().connected?1u:0u)|(pad.connected?2u:0u);
     const bool recruit=(couch_input::Extra(3).pressed|couch_input::Extra(4).pressed)&XINPUT_GAMEPAD_START;
     if(party::Extended() || (recruit && inWorld && world>=0 && home::Config().enabled && !native &&
         !home::SettingsOpen() && !Reviving() && !g.rescue.failed && !couch_input::SharedMenu() &&
@@ -1266,6 +1380,10 @@ static void TickPair(CInstance* p1) {
     couch_input::Reward(0);
     if (g.rescue.failed) return;
     if (Reviving() && native) {SetViews(nullptr,nullptr,false);return;}
+#ifdef COUCH_FOUR
+    if(potion.ready && !PotionStep(p1,player,room,world,Controllers{{{},couch_input::Primary(),pad}},
+                                   native || arriving || !g.joined)) return;
+#endif
     const bool frozen=g.iced>0 && !native && home::Data().hp>0;
     if(frozen && g.joined) --g.iced;
     if (!Reviving() && !party::Fighting() && home::Handle(p1,pad)) {

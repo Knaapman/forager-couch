@@ -231,3 +231,141 @@ for(bool cancel:{false,true}){
     CHECK(debits==1 && sigils::calls==1 && !party::Voting());
 }
 std::puts("PASS a cancelled or expired vote requires a new A hold before another boss request");
+
+{
+    constexpr auto up=XINPUT_GAMEPAD_DPAD_UP,down=XINPUT_GAMEPAD_DPAD_DOWN;
+    constexpr auto a=XINPUT_GAMEPAD_A,x=XINPUT_GAMEPAD_X,back=XINPUT_GAMEPAD_B;
+    auto prepareAid=[&](int item=88,int count=2) {
+        closePacks();
+        party::game={};party::combat={};party::Clear();
+        for(int s=1;s<=4;++s){
+            party::Bind(s,s-1);
+            if(s==1)continue;
+            home::Data(s)={};home::Data(s).hp=1;home::Data(s).energy=20;
+        }
+        party::game.online=15;
+        hostHp=1;hostMax=3;hostEnergy=20;hostLimit=100;namedEnergy=true;
+        aidActors=true;absentSeat=0;
+        grid={};grid[0]={item,count};debits=mealXp=0;mealHp=2;mealEnergy=90;
+        tree={};dispatch=available=true;fallen=rejectRemoval=invalidMeal=menu=shared=false;
+        home::nativeOverlayHidden=false;area=yyc::kRoomGame;changing=0;
+        home::requireDecisionDraw=true;noticesFor=0;
+    };
+    auto button=[&](int s,unsigned edge=0,bool draw=true,int slot=-1,float y=0.f) {
+        party::Scope scope(s);
+        auto lane=party::Lane(s);
+        couch_input::Pad report{true,slot<0?s-1:slot};
+        report.pressed=report.down=edge;
+        report.y=y;
+        ci::BagStep(host,report,1,lane);
+        if(draw) ci::DrawBag(host,false,lane);
+        return ci::PackFor(lane).aid.target;
+    };
+    auto openPicker=[&](int s,int via=0) {
+        button(s,up);
+        if(via==1) button(s,XINPUT_GAMEPAD_START);
+        if(via==2){button(s,XINPUT_GAMEPAD_LEFT_THUMB);button(s,XINPUT_GAMEPAD_DPAD_LEFT);}
+        button(s,x);
+        return button(s);
+    };
+    for(int from=1;from<=4;++from) for(int to=1;to<=4;++to) if(from!=to){
+        prepareAid();
+        int target=openPicker(from,(from+to)%3);
+        CHECK(target>0 && target!=from && !debits);
+        for(int i=0;target!=to && i<3;++i){
+            button(from,down);
+            target=button(from);
+        }
+        CHECK(target==to && !debits);
+        button(from,a);
+        CHECK(debits==1 && grid[0].amount==1 && !mealXp && noticesFor==to);
+        CHECK(hostHp==(to==1?3:1) && hostEnergy==(to==1?100:20));
+        for(int s=2;s<=4;++s) {
+            CHECK(home::Data(s).hp==(to==s?3:1));
+            CHECK(home::Data(s).energy==(to==s?100:20));
+        }
+    }
+    puts("PASS all 12 teammate directions through the grid, details and supplies consume one Healing Potion and cap only the target");
+    prepareAid(54);
+    mealHp=0;mealEnergy=15;tree[45]=2;hostEnergy=100;
+    CHECK(openPicker(4)==2); // skip the full host
+    button(4,0,true,-1,.88f);
+    CHECK(button(4)==3);
+    button(4,a);
+    CHECK(debits==1 && mealXp==6 && home::Data(3).energy==38 && home::Data(2).energy==20 && home::Data(4).energy==20);
+    puts("PASS energy food skips a full host and Gluttony pays one shared award after stick selection");
+    for(int item:{1,16,31,53,61,63,78,79,80,81,84,89,90,91,92,93,94,95,96,237}) {
+        prepareAid(item);
+        tree[42]=2;
+        CHECK(!openPicker(3) && !debits);
+    }
+    puts("PASS protected meals, minerals, fairies, timed potions, ammunition and sigils have no ally shortcut");
+    for(int fault=0;fault<18;++fault) {
+        prepareAid();
+        CHECK(openPicker(1)==2);
+        switch(fault){
+        case 0:party::Leave(2);party::Bind(2,1);break;
+        case 1:home::Data(2).hp=3;break; // energy missing, still protect a potion
+        case 2:home::Data(2).hp=0;break;
+        case 3:party::game.online&=~2u;break;
+        case 4:++epoch;break;
+        case 5:area=18;break;
+        case 6:grid[0].amount=1;break;
+        case 7:grid[0]={54,1};break;
+        case 8:mealHp=1;break;
+        case 9:button(1,0,false);break;
+        case 10:home::nativeOverlayHidden=true;break;
+        case 11:party::combat.engaged=true;break;
+        case 12:party::Knock(3);break;
+        case 13:changing=324;break;
+        case 14:party::game.vote.caller=4;break;
+        case 15:fallen=true;break;
+        case 16:break;
+        case 17:absentSeat=2;break;
+        }
+        button(1,a,true,fault==16?3:0);
+        CHECK(!debits && hostHp==1 && home::Data(3).hp==1 && home::Data(4).hp==1);
+    }
+    puts("PASS changed roster, vitals, connection, seat, avatar, focus, room, stock, effect, visibility, boss, rescue, travel and vote never redirect A");
+    prepareAid();
+    CHECK(openPicker(1,2)==2);
+    button(1,back);
+    CHECK(!debits && ci::BookmarkBag(1).supplies);
+    button(1,x);
+    button(1,a); // no release
+    CHECK(!debits);
+    button(1);
+    button(1,a|x);
+    CHECK(!debits);
+    button(1);
+    rejectRemoval=true;
+    button(1,a);
+    CHECK(debits==1 && grid[0].amount==2 && !mealXp && hostHp==1 && home::Data(2).hp==1);
+    puts("PASS cancel returns to Supplies, chords and missing releases are inert and a refused debit cannot heal");
+    prepareAid(88,1);
+    CHECK(openPicker(3)==1 && openPicker(4)==1);
+    button(3,a);button(4,a);
+    CHECK(debits==1 && !grid[0].amount && hostHp==3 && home::Data(3).hp==1 && home::Data(4).hp==1);
+    puts("PASS simultaneous attempts at the last potion cannot charge twice or use the next stack");
+    prepareAid();
+    CHECK(openPicker(1)==2);
+    rejoinDuringDebit=2;
+    button(1,a);
+    CHECK(!rejoinDuringDebit && debits==1 && grid[0].amount==1);
+    CHECK(home::Data(2).hp==1 && home::Data(2).energy==20 && !mealXp);
+    puts("PASS a replacement seat inside the native debit cannot inherit healing or earn XP");
+    prepareAid(88,1);party::Leave(3);party::Leave(4);
+    CHECK(!ci::GivePotion(host,1,2));
+    party::combat.engaged=true;
+    CHECK(!ci::GivePotion(host,2,2));
+    CHECK(ci::GivePotion(host,2,1));
+    CHECK(!ci::GivePotion(host,1,2) && hostHp==3 && home::Data(2).hp==1 && debits==1);
+    prepareAid(88,1);party::combat.engaged=true;
+    home::Data(2).hp=3;
+    CHECK(!ci::GivePotion(host,4,2) && !debits);
+    home::Data(2).hp=1;
+    CHECK(ci::GivePotion(host,4,2) && debits==1 && home::Data(2).hp==3 && home::Data(4).hp==1);
+    puts("PASS boss shortcut spends potion 88 on the injured other seat only, in a pair and in a party");
+    aidActors=false;
+    closePacks();
+}

@@ -4,6 +4,7 @@
 #include "couch_shares.h"
 #ifdef COUCH_FOUR
 #include "party_rules.h"
+#include "puppet.h"
 #endif
 #include "couch_buffs.h"
 #include "couch_hold.h"
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <cstring>
 
 namespace coop::couch_items {
 namespace {
@@ -61,6 +63,20 @@ struct Detail {
     std::string message;
     std::vector<std::string> lines;
 };
+struct AidRow {
+    int seat=0;
+    double hp=0,maxHp=0,energy=0,maxEnergy=0,gainHp=0,gainEnergy=0;
+    const char* reason="unavailable";
+};
+struct AidCard {
+    int item=-1,total=0,sender=0,slot=-1,actor=-1,room=-1;
+    unsigned epoch=0,roster=0;
+    MealEffect effect;
+    AidRow rows[3]{};
+    int count=0,target=0,shownTarget=0;
+    ULONGLONG shownAt=0;
+    bool armed=false;
+};
 struct Pack {
     bool open=false;
     int selected=0, axis=0, hold=0;
@@ -70,6 +86,7 @@ struct Pack {
     TransferHold repeat;
     Detail detail;
     StackView view;
+    AidCard aid;
 };
 Pack packs[2];
 struct SidePack {
@@ -370,7 +387,18 @@ bool PayForMeal(CInstance* first,int owner,int chosen,double missingHp,double mi
         if(!Food(first,item,&meal)) return false;
         return (meal.hearts>0 && missingHp>0) || (meal.energy>0 && missingEnergy>0);
     };
-    if(chosen>=0) return tryOne(chosen) && Consume(first,{chosen},owner);
+    if(chosen>=0) {
+        // RemoveItem can enter other scripts. A replacement character must
+        // never inherit the effect of an earlier player's selected meal.
+        const auto roster=party::revision;
+        const int recipient=party::Owner(owner);
+        if(!tryOne(chosen) || !Consume(first,{chosen},owner)) return false;
+        if(roster!=party::revision || recipient!=party::Owner(owner)) return false;
+#ifdef COUCH_FOUR
+        if(party::Down(recipient)) return false;
+#endif
+        return true;
+    }
     // At low health, a berry for a fraction of missing energy should
     // not hide a heart-restoring meal in the same player's share.
     if(missingHp>0) {
@@ -508,6 +536,168 @@ const char* SupplyAction(CInstance* first,int owner,int item,int total,int secon
     home::Notify("p"+std::to_string(party::Owner(owner))+" sent "+Label(first,item),owner==1?pair.seat:1);
     return owner==2?"sent to p1":pair.seat==3?"sent to p3":pair.seat==4?"sent to p4":"sent to p2";
 }
+#ifdef COUCH_FOUR
+namespace {
+// A selection never reserves a stack. Actions always read the live party
+// and real backpack again, including when another panel ran this frame.
+bool AidItem(int id) {
+    return id==88 || (id>=54 && id<=77 && id!=61 && id!=63) || id==82 || id==83;
+}
+bool AidEffect(CInstance* first,int item,MealEffect& effect) {
+    return AidItem(item) && Food(first,item,&effect) && !effect.ConfirmTwice() &&
+        (item!=88 || effect.hearts>0);
+}
+bool AidAvatar(CInstance* first,int seat) {
+    if(seat==1) return true;
+    // A seat can be bound before its GameMaker actor has been created.
+    auto* avatar=puppet::Instance(net::PeerId(seat-1));
+    return avatar && !IsDeactivated(avatar) && avatar!=first &&
+        GetBuiltinReal(avatar,va::YYVar_object_index)==obj::player &&
+        GetBuiltinReal(avatar,va::YYVar_room)==GetBuiltinReal(first,va::YYVar_room);
+}
+bool AidWorld(CInstance* first,int sender,bool boss) {
+    if(!first || !couch::Active() || IsDeactivated(first) || !party::Joined(sender) ||
+       !(party::game.online&party::Bit(sender)) || party::Fighting()!=boss ||
+       party::Voting() || party::Fallen() || party::game.failed || home::nativeOverlayHidden ||
+       couch::P1Down() || (sender!=1 && !(home::Data(sender).hp>0))) return false;
+    const int room=int(GetBuiltinReal(first,va::YYVar_room));
+    return couch::IsPartyRoom(room) && AidAvatar(first,sender) &&
+        FindInstance(int(GetBuiltinReal(first,va::YYVar_id)))==first &&
+        !CallReal(first,"instance_exists",{287.}) && !CallReal(first,"instance_exists",{324.});
+}
+AidRow Recipient(CInstance* first,int seat,int item,const MealEffect& effect) {
+    AidRow r{};
+    r.seat=seat;
+    if(!party::Joined(seat) || !(party::game.online&party::Bit(seat)) || !AidAvatar(first,seat)) return r;
+    if(party::Down(seat)) {r.reason="revive first";return r;}
+    if(seat==1) {
+        HostStats stats;
+        if(!ReadStats(first,stats)) return r;
+        r.hp=stats.hp;r.maxHp=stats.maxHp;
+        if(stats.hasEnergy) {r.energy=stats.energy;r.maxEnergy=stats.maxEnergy;}
+    } else {
+        const auto& p=home::Data(seat);
+        r.hp=p.hp;r.maxHp=p.hpMax;r.energy=p.energy;r.maxEnergy=p.energyMax;
+    }
+    if(!(r.hp>0 && r.hp<=r.maxHp && r.maxHp<=10000 &&
+         r.energy>=0 && r.energy<=r.maxEnergy && r.maxEnergy<=100000)) return AidRow{seat};
+    r.gainHp=(std::min)(effect.hearts,r.maxHp-r.hp);
+    r.gainEnergy=(std::min)(effect.energy,r.maxEnergy-r.energy);
+    if(item==88 && r.gainHp<=0) {r.reason="full hearts";r.gainEnergy=0;}
+    else if(r.gainHp<=0 && r.gainEnergy<=0) r.reason=effect.hearts==0?"energy full":"already full";
+    else r.reason=nullptr;
+    return r;
+}
+bool AidUse(CInstance* first,int sender,int target,int item,int total,bool boss) {
+    static bool busy=false;
+    if(busy || sender==target || !party::Valid(target) || !AidWorld(first,sender,boss)) return false;
+    struct Busy {bool& flag; ~Busy(){flag=false;}} guard{busy};
+    busy=true;
+    party::Scope donor(sender);
+    const int lane=party::Lane(sender);
+    MealEffect effect;
+    if(total<=0){home::Notify(item==88?"no healing potion":"stock changed",lane);return false;}
+    if(!AidEffect(first,item,effect)) return false;
+    const auto row=Recipient(first,target,item,effect);
+    if(row.reason){home::Notify(row.reason,lane);return false;}
+    // Work on scalars across the guest scope switch. Panel and picker state
+    // are swapped back before any reference to the sender's UI is used.
+    const char* result=nullptr;
+    {
+        party::Scope recipient(target);
+        result=SupplyAction(first,party::Lane(target),item,total,0,couch_input::kLT);
+    }
+    if(!result || (std::strcmp(result,"ate food") && std::strcmp(result,"healed"))){
+        home::Notify("check stock or vitals",lane);
+        return false;
+    }
+    Log("couch: assist P%d -> P%d item=%d",sender,target,item);
+    const auto helped=row.gainHp>0?"healed":"fed";
+    home::Notify(std::string(helped)+" player "+std::to_string(target),lane);
+    {
+        party::Scope recipient(target);
+        home::Notify("player "+std::to_string(sender)+" "+helped+" you",target);
+    }
+    return true;
+}
+bool AidStart(CInstance* first,int owner,const couch_input::Pad& pad,Pack& pack) {
+    const auto& tools=panels[owner-1];
+    if(!pack.open || pack.tips || (tools.open && !tools.supplies.open) ||
+       !pad.connected || pad.pressed!=XINPUT_GAMEPAD_X || pad.down!=pad.pressed ||
+       std::abs(pad.x)>.35f || std::abs(pad.y)>.35f) return false;
+    int item=pack.view.item,total=pack.view.total;
+    if(tools.supplies.open) {
+        const auto& ui=tools.supplies;
+        if(ui.pos<0 || ui.pos>=int(ui.rows.size())) return false;
+        item=ui.rows[ui.pos].item;total=ui.rows[ui.pos].total;
+    } else if(pack.detail.item>=0) {
+        item=pack.detail.item;total=pack.detail.total;
+    }
+    const int sender=party::Owner(owner);
+    if(!AidItem(item) || !AidWorld(first,sender,false) || party::Count()<2) return false;
+    auto& a=pack.aid;
+    a={};
+    if(!AidEffect(first,item,a.effect)) return false;
+    a.sender=sender;a.item=item;a.total=total;a.slot=pad.slot;
+    a.actor=int(GetBuiltinReal(first,va::YYVar_id));
+    a.room=int(GetBuiltinReal(first,va::YYVar_room));
+    a.epoch=couch_input::FocusEpoch();a.roster=party::revision;
+    pack.repeat={};pack.hold=pack.axis=0;
+    return true;
+}
+void AidStep(CInstance* first,int owner,const couch_input::Pad& pad,Pack& pack) {
+    auto& a=pack.aid;
+    if(pad.pressed&(XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_START|XINPUT_GAMEPAD_Y)) {a={};return;}
+    if(!pad.connected || pad.slot!=a.slot || party::Owner(owner)!=a.sender ||
+       a.roster!=party::revision || a.epoch!=couch_input::FocusEpoch() ||
+       !AidWorld(first,a.sender,false) || GetBuiltinReal(first,va::YYVar_id)!=a.actor ||
+       GetBuiltinReal(first,va::YYVar_room)!=a.room){a={};return;}
+    Counts live;
+    MealEffect now;
+    if(!Snapshot(first,live) || Amount(live,a.item)!=a.total || !AidEffect(first,a.item,now) ||
+       a.effect.hearts!=now.hearts || a.effect.energy!=now.energy || a.effect.xp!=now.xp) {
+        a={};home::Notify("stock changed",owner);return;
+    }
+    a.count=0;
+    for(int seat=1;seat<=4;++seat) if(seat!=a.sender && party::Joined(seat)) {
+        auto& row=a.rows[a.count++];
+        row=Recipient(first,seat,a.item,a.effect);
+        // Prefer a useful initial selection. Never redirect a later A if
+        // this player fills up, disconnects or changes state.
+        if(!a.target && !row.reason) a.target=seat;
+    }
+    if(!a.count){a={};return;}
+    if(!a.target) a.target=a.rows[0].seat;
+    int pos=0;
+    for(int i=1;i<a.count;++i) if(a.rows[i].seat==a.target) pos=i;
+    const bool shown=a.shownAt && GetTickCount64()-a.shownAt<=250 && a.shownTarget==a.target;
+    a.shownAt=0;
+    if(!pad.down && std::abs(pad.y)<.35f && std::abs(pad.x)<.35f) a.armed=true;
+    if(!a.armed) return;
+    const int stick=pad.y>.6f?1:pad.y<-.6f?-1:0;
+    const int move=pad.pressed==XINPUT_GAMEPAD_DPAD_DOWN?1:
+        pad.pressed==XINPUT_GAMEPAD_DPAD_UP?-1:!pad.down?stick:0;
+    if(move){
+        a.target=a.rows[(pos+move+a.count)%a.count].seat;
+        a.armed=false;return;
+    }
+    if(pad.pressed!=XINPUT_GAMEPAD_A || pad.down!=pad.pressed ||
+       std::abs(pad.x)>.35f || std::abs(pad.y)>.35f) return;
+    a.armed=false;
+    if(!shown || a.rows[pos].reason) return;
+    const int actor=a.actor;
+    AidUse(first,a.sender,a.target,a.item,a.total,false);
+    a={};
+    if(!pack.open || FindInstance(actor)!=first || IsDeactivated(first)) CloseBag(owner);
+}
+}
+bool GivePotion(CInstance* first,int sender,int target) {
+    if(!AidWorld(first,sender,true)) return false;
+    Counts stock;
+    if(!Snapshot(first,stock)) return false;
+    return AidUse(first,sender,target,88,Amount(stock,88),true);
+}
+#endif
 bool ConsumeArrow(CInstance* first) { return Consume(first,{84}); }
 
 void Pickup(CInstance* drop, CInstance* owner, EventFn collect) {
@@ -530,6 +720,7 @@ bool BagOpen(int owner) { return PackFor(owner).open || couch_craft::Active(owne
 #ifdef COUCH_INPUT_TEST
 std::string LabPack(int owner) {
     const auto& ui=PackFor(owner);
+    if(ui.aid.item>=0) return "aid"+std::to_string(ui.aid.target);
     if(SideOpen(owner)) return "side";
     if(couch_land::Active(owner)) return "land";
     if(couch_place::Active(owner)) return "place";
@@ -786,9 +977,19 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
 }
 }
 static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned frames,int owner) {
-    auto& [open,selected,bagAxis,bagHold,totals,tips,filter,repeat,detail,view]=PackFor(owner);
+    auto& [open,selected,bagAxis,bagHold,totals,tips,filter,repeat,detail,view,aid]=PackFor(owner);
     const auto pressed = pad.pressed;
     constexpr unsigned horizontal=XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT;
+#ifdef COUCH_FOUR
+    auto& pack=PackFor(owner);
+    if(aid.item>=0 || AidStart(first,owner,pad,pack)) {
+        AidStep(first,owner,pad,pack);
+        // Consume the entire edge, even if stock vanished or B closed the
+        // picker. Refresh its parent without forwarding A to self-use.
+        if(open && aid.item<0) UpdateBag(first,{},frames,owner);
+        return true;
+    }
+#endif
     if(pressed || pad.down!=repeat.direction || tips || !pad.connected) repeat={};
     const bool opening = !open && (pressed & (XINPUT_GAMEPAD_DPAD_UP | (owner==1?XINPUT_GAMEPAD_B:0)));
     if (!opening && !open) {
@@ -1148,7 +1349,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     if (couch_build::Active(owner)) { couch_build::Draw(world,owner,bottom); return; }
     if (couch_trade::Active(owner)) { couch_trade::Draw(world,bottom,owner); return; }
     if (couch_craft::Active(owner)) { couch_craft::Draw(world,bottom,owner); return; }
-    auto& [open,selected,axis,hold,totals,tips,filter,repeat,detail,view]=PackFor(owner);
+    auto& [open,selected,axis,hold,totals,tips,filter,repeat,detail,view,aid]=PackFor(owner);
     if (!open) return;
     const bool bags = shares::Split();
     const bool extended=party::Extended(),extra=party::Owner(owner)>2;
@@ -1165,6 +1366,72 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         gui::Fill({x+10*s,y+dy*s,x+418*s,y+(dy+height)*s},colour,.96);
     };
     gui::PersonalPanel({x,y,x+428*s,y+414*s},s);
+#ifdef COUCH_FOUR
+    if(aid.item>=0) {
+        const auto& config=home::Config();
+        const int slate=gui::Rgb(46,66,92);
+        const int soft=gui::Rgb(171,190,205);
+        text(18,27,"use on teammate",.89,aqua);
+        text(408,27,"b back",.76,white,gui::kAlignRight);
+        bar(49,2,slate);
+        DrawIcon(world,aid.item,x+44*s,y+85*s,46*s);
+        auto label=Label(world,aid.item);
+        text(83,85,label,(std::min)(.84,14./(std::max)(size_t(1),label.size())),white);
+        text(408,85,"x "+std::to_string(aid.total),.7,gold,gui::kAlignRight);
+        auto number=[](double value) {
+            const int n=int(std::round(value*10));
+            return std::to_string(n/10)+(n%10?"."+std::to_string(n%10):"");
+        };
+        auto stat=[&](double l,double r,double dy,double value,double maximum,double gain,int c) {
+            auto band=[&](double start,double end,int shade){
+                if(end>start) gui::Fill({x+start*s,y+(dy+10)*s,x+end*s,y+(dy+16)*s},shade);
+            };
+            band(l,r,slate);
+            if(!(maximum>0)) return;
+            const double scale=(r-l)/maximum;
+            band(l,l+value*scale,c);
+            band(l+value*scale,l+(value+gain)*scale,gold);
+            const auto digits=number(value)+" / "+number(maximum);
+            text((l+r)*.5,dy-5,digits,(std::min)(.68,7./digits.size()),white,gui::kAlignCenter);
+        };
+        text(199,131,"hearts",.68,soft,gui::kAlignCenter);
+        text(339,131,"energy",.68,soft,gui::kAlignCenter);
+        std::string action;
+        bool enabled=false;
+        for(int i=0;i<aid.count;++i) {
+            const auto& row=aid.rows[i];
+            const bool focus=row.seat==aid.target;
+            const int tint=gui::seatColors[std::clamp(party::ColorIndex(row.seat,config.color1,config.color2),0,5)];
+            const double dy=170+i*55;
+            if(focus){
+                bar(dy-24,48,gui::Rgb(34,81,104));
+                gui::Fill({x+10*s,y+(dy-24)*s,x+15*s,y+(dy+24)*s},gold);
+                if(row.reason) action=row.reason;
+                else {
+                    enabled=true;
+                    action="a use";
+                    if(row.gainHp>0) action+="  +"+number(row.gainHp)+" hp";
+                    if(row.gainEnergy>0) action+="  +"+number(row.gainEnergy)+" energy";
+                }
+            }
+            // Use explicit player numbers here. The guest-panel translator
+            // otherwise rewrites "p2" to the viewer's seat.
+            text(23,dy,"player "+std::to_string(row.seat),.68,tint);
+            if(!row.maxHp || !row.hp) text(264,dy,row.reason?row.reason:"unavailable",.67,soft,gui::kAlignCenter);
+            else {
+                stat(144,254,dy,row.hp,row.maxHp,row.gainHp,gui::Rgb(244,106,122));
+                stat(281,397,dy,row.energy,row.maxEnergy,row.gainEnergy,gui::Rgb(126,196,118));
+            }
+        }
+        bar(321,2,slate);
+        text(18,350,action,(std::min)(.8,21./(std::max)(size_t(1),action.size())),enabled?gold:soft);
+        text(18,387,aid.count>1?"up down   choose player":"one shared bag",.72,white);
+        if(enabled && world && s>0 && !home::nativeOverlayHidden){
+            aid.shownAt=GetTickCount64();aid.shownTarget=aid.target;
+        }
+        return;
+    }
+#endif
     if(panels[owner-1].open) {
         couch_loadout::Draw(panels[owner-1],world,owner,x,y,s,aqua,bar,text);
         return;
@@ -1189,7 +1456,11 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
             text(18,277,"p1 "+std::to_string(pair.host),.8,home::Color(c.color1));
             text(408,277,"p"+std::to_string(pair.seat)+" "+std::to_string(pair.guest),.8,
                  home::Color(party::ColorIndex(pair.seat,c.color1,c.color2)),gui::kAlignRight);
-        } else text(18,277,"one shared bag",.79,white);
+        }
+#ifdef COUCH_FOUR
+        else if(d.food && AidItem(d.item)) text(18,277,"x use on teammate",.79,aqua);
+#endif
+        else text(18,277,"one shared bag",.79,white);
         if(BossSigil(d.item)) {
             text(18,310,"summons a boss near p1",.74,gold);
         } else if(couch_buffs::TimedPotion(d.item)) {
@@ -1225,7 +1496,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const char* quick1[]={"b or up   personal pack","x tool   a interact","down eat   right build","left skills   lt+a craft","hold a 1.5s   revive p2","hold y in pack   full menu","rb to flag   save and exit"};
         const char* quick2[]={"b or up   personal pack","x or rt tool   left skills","hold a 1.5s   revive p1","lt+x dodge   lt+b regroup","down eat   right build","a use   twice talk or chest","view   co-op settings"};
         const char* packHelp[]={"l3   tools   a equip","rt in tools   skills","right in tools   requests","left in tools   supplies",
-            bags?"lt   filter stacks":"one shared bag",bags?"rt   split evenly":"x in tools   eat",
+            bags?"lt   filter stacks":"x use on teammate",bags?"rt   split evenly":"x in tools   eat",
             bags?"x give all   a take all":fullMenu};
         const char* buildHelp[]={"right   open build","lb rb   change category","a   aim   a to place","x in build   land map",
             "r3   pin for the team","a   review current price","hold a 1s   buy land"};
@@ -1244,8 +1515,10 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         text(18,335,"lb   "+std::to_string(tips)+" / 4   rb",.81,aqua);
         text(18,364,tips>=3?"rs   all / ready / missing":
              tips==2 && bags?"hold left give   right take":
+             tips==2 && !shares::track?"boss   heal nearby ally":
              tips==1 && !extended?"in play hold both l3 to swap":"personal menus stay live",.73,aqua);
         text(18,391,tips==1?(extended?"start   join on a free pad":"repeat to swap back"):
+             tips==2 && !shares::track?"lt then hold down   potion":
              tips==2?"lt in supplies   eat":
              extended?"full menus pause all":"full menus pause both",.74,gold);
         return;
@@ -1311,6 +1584,10 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const int total=n>kPage?(n+kPage-1)/kPage:n;
         text(408,328,std::to_string(current)+" / "+std::to_string(total),.75,white,gui::kAlignRight);
     }
+#ifdef COUCH_FOUR
+    if(n && AidItem(view.item)) text(18,359,"x use on teammate",.75,aqua);
+    else
+#endif
     text(18,359,bags?"dpad l/r  x give  a take  rt split":"one shared bag",.64,aqua);
     text(18,388,extra?"l3 tools   p1 opens full menu":extended?"l3 tools  hold y pauses all":"l3 tools  hold y pauses both",.68,gold);
 }

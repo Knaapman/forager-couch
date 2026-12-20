@@ -49,6 +49,43 @@ int main(){
     constexpr unsigned start=XINPUT_GAMEPAD_START,a=XINPUT_GAMEPAD_A;
     step();step(1,start);
     CHECK(live && party::Count()==2);
+    constexpr unsigned lt=couch_input::kLT,heal=lt|XINPUT_GAMEPAD_DPAD_DOWN;
+    trackHeld=true;
+    home::Data().hp=2;one.hp=2;
+    lead(1,lt);lead(50,heal);CHECK(!gives);step();
+    activeBoss=27;
+    lead(55,heal);CHECK(!gives);step(); // simultaneous buttons
+    lead(1,lt);lead(45,heal);
+    CHECK(!gives && previewFor==1 && preview=="hold to heal player 2");
+    lead(1,heal);CHECK(gives==1 && giver==1 && recipient==2);
+    lead(80,heal);lead(3,XINPUT_GAMEPAD_DPAD_DOWN);step();CHECK(gives==1);
+    fps=30;step(1,lt);step(23,heal);
+    CHECK(gives==1 && previewFor==2 && preview=="hold to heal player 1");
+    step(1,heal);CHECK(gives==2 && giver==2 && recipient==1);
+    fps=60;step();
+    for(int fault=0;fault<12;++fault){
+        step(1,lt);step(44,heal);
+        switch(fault){
+            case 0:++focusEpoch;break;
+            case 1:offlineClock+=kSecond;break;
+            case 2:barrier=(two.x+one.x)/2;break;
+            case 3:rewardId=220;break;
+            case 4:menu=true;break;
+            case 5:home::nativeOverlayHidden=true;break;
+            case 6:g.iced=1;break;
+            case 7:one.hp=3;break;
+            case 8:activeBoss=0;break; // lock retained across phase gaps
+            case 9:settings=true;break;
+            case 10:break; // host disconnected
+            case 11:break; // stray button
+        }
+        step(1,fault==11?heal|a:heal,0,0,true,0,0,0,fault!=10);
+        barrier=0;rewardId=0;menu=settings=home::nativeOverlayHidden=false;
+        one.hp=2;activeBoss=27;
+        step(50,heal);step();CHECK(gives==2);
+    }
+    activeBoss=0;one.hp=3;home::Data().hp=3;step(15);trackHeld=false;
+    puts("PASS boss-only ally potion chord at 30/60 FPS, preview and single use, blocked holds require a fresh press");
     for(int i:{3,4})guestPad[i]={true,i-1,0,0,0,0,start,start,0};
     step();
     CHECK(party::Mask()==15 && created[3] && created[4]);
@@ -73,6 +110,50 @@ int main(){
         step();CHECK(!combatLock && !party::Fighting());
     }
     puts("PASS boss parent and standalone boss locks close private panels, allow mandatory screens and span phase gaps");
+    {
+        auto moveTo=[](int seat,float dx){
+            party::As(seat,[&]{
+                home::Data().x=g.x=float(one.x)+dx;home::Data().y=g.y=float(one.y);
+            });
+        };
+        auto hold3=[](int n,unsigned key){guestPad[3].down=key;step(n);};
+        activeBoss=45;trackHeld=true;
+        moveTo(2,70);moveTo(3,-30);moveTo(4,-40);
+        one.hp=2;home::Data(4).hp=2;step();
+        hold3(1,lt);hold3(46,heal);
+        CHECK(gives==3 && giver==3 && recipient==4 && previewFor==3 && preview=="hold to heal player 4");
+        hold3(1,0);
+        home::Data(4).hp=3; // healthy nearest may not redirect to wounded P1
+        const int beforeMiss=notes;
+        hold3(1,lt);hold3(50,heal);hold3(1,0);CHECK(gives==3);
+        CHECK(previewFor==3 && preview=="move near one hurt ally" && notes==beforeMiss+1);
+        home::Data(4).hp=2;
+        for(float offset:{-62.f,-72.f,-90.f}){
+            hold3(1,lt);hold3(45,heal);moveTo(4,offset);
+            const int beforeCancel=notes;
+            hold3(50,heal);hold3(1,0);CHECK(gives==3);
+            CHECK(previewFor==3 && preview=="heal cancelled" && notes==beforeCancel+1);
+            moveTo(4,-40);
+        }
+        hold3(1,lt);hold3(45,heal);guestPad[4].connected=false;
+        hold3(55,heal);CHECK(gives==3 && !party::Joined(4));
+        guestPad[4]={true,3,0,0,0,0,start};hold3(1,0);guestPad[4]={true,3};
+        CHECK(party::Joined(4));
+        puts("PASS P3 can target P4, never redirects on full health, tie, distance changes or disconnect");
+        auto together=[&](){
+            guestPad[3].down=lt;lead(1,lt);
+            guestPad[3].down=heal;lead(75,heal);
+            guestPad[3].down=0;step();
+        };
+        home::Data(2).hp=2;home::Data(4).hp=2;
+        moveTo(2,16);moveTo(3,-30);moveTo(4,-40);
+        together();CHECK(gives==5 && giver==3 && recipient==4);
+        moveTo(2,-17);moveTo(4,-80);
+        together();CHECK(gives==6 && giver==1 && recipient==2);
+        one.hp=3;home::Data(2).hp=3;home::Data(4).hp=3;
+        activeBoss=0;step(15);trackHeld=false;
+        puts("PASS concurrent holds can heal different allies, two senders targeting the same wound spend only once");
+    }
     const float prior2=home::Data(2).energy,prior3=home::Data(3).energy,prior4=home::Data(4).energy;
     guestPad[3].down=guestPad[4].down=couch_input::kRT;
     step();

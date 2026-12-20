@@ -14,6 +14,8 @@ constexpr int kAlignCenter = 1;
 constexpr int kAlignRight = 2;
 
 constexpr int Rgb(int r, int g, int b) { return r | (g << 8) | (b << 16); }  // GML colours are BGR
+inline constexpr int seatColors[] = {Rgb(255,244,206),Rgb(113,233,251),Rgb(255,169,196),
+                          Rgb(151,245,156),Rgb(255,202,99),Rgb(206,171,255)};
 
 struct Rect {
     double x1, y1, x2, y2;

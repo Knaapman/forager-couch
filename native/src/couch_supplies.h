@@ -186,11 +186,15 @@ void Draw(Page& ui,yyc::CInstance* world,int owner,double x,double y,double s,
     if(n) text(406,305,std::to_string(ui.pos+1)+" / "+std::to_string(n),.7,white,gui::kAlignRight);
     const bool food=n && ui.rows[ui.pos].item!=84;
     const char* action=food && ui.rows[ui.pos].effect.ConfirmTwice()?"lt twice to eat":
-                      food?"a or lt eat":"up down select";
+                      food?(ui.rows[ui.pos].item==88?"a or lt drink":"a or lt eat"):"up down select";
     text(18,346,ui.flash?ui.message:action,.78,white);
     if(ui.flash && food && ui.owner==owner && ui.confirm==ui.rows[ui.pos].item &&
        world && s>0 && !home::nativeOverlayHidden)
         ui.shownAt=GetTickCount64();
+#ifdef COUCH_FOUR
+    if(food && !ui.rows[ui.pos].effect.ConfirmTwice()) text(18,385,"x use on teammate",.73,gold);
+    else
+#endif
     text(18,385,split?"x give one   rt split":"one shared bag",.73,gold);
 }
 }

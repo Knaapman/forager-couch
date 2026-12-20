@@ -32,6 +32,18 @@ The party keeps the same numbers when someone leaves. Hold **View** and tap **St
 
 **In the backpack**, navigate with the stick or D-pad. Use LB/RB for pages, Start for details, L3 for tools, R3 for help and B to go back. Some rare foods require the Supplies panel. Timed potions that depend on the native character still require P1.
 
+## Help a teammate
+
+Highlight a **Healing Potion** or regular food in the shared backpack and press **X**. This works from the grid, item details and Supplies. Use **Up / Down** or flick the left stick to choose a teammate. Gold shows what they will gain. Press **A** to use one serving or **B** to go back. The picker works across split views while the others keep playing.
+
+- A Healing Potion requires missing health. Food can restore energy even at full health. Only the chosen player benefits. Items use the game's own restoration values and respect the recipient's limits.
+- If someone spends the stack, changes controllers or leaves, check the selection again. Confirmation never switches to a different player.
+- Rare foods, edible minerals, automatic fairies and timed potions stay out of the picker. Use the usual rescue action for a fallen teammate.
+
+**During a boss fight**, stand close to one injured teammate with a clear path between you. Hold **LT first**, then hold **D-pad Down** for **0.75 seconds** while keeping LT pressed. Check the player number in the prompt. Release early to cancel. A successful hold uses one Healing Potion. The shortcut cancels if two players are equally close or the target changes. Move closer and release both controls before trying again. Plain **Down** still feeds your own character.
+
+## Craft and build
+
 **At a station or in Build**, flick the right stick sideways between **All**, **Ready** and **Missing**. Center it between changes. All keeps the available catalogue in game order. Missing shows the material counts and any shortfall the game can verify. The game can also withhold a recipe due to a lock or unknown cost. If the selection disappears when a teammate spends materials, check the new row and press A again.
 
 | Panel | Shortcuts |

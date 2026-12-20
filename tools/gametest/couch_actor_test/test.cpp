@@ -58,6 +58,15 @@ yyc::CInstance third{31,0,0,3},fourth{41,0,0,3};
 bool created[5]{};
 bool protectedA=false,combatLock=false;
 int activeBoss=0;
+unsigned focusEpoch=0,held[5]{};
+bool trackHeld=false;
+int gives=0,giver=0,recipient=0,previewFor=0,notes=0;
+std::string preview;
+void edges(couch_input::Pad& pad,int seat){
+    pad.pressed=pad.down & ~held[seat];
+    pad.released=held[seat] & ~pad.down;
+    held[seat]=pad.connected?pad.down:0;
+}
 int hostSteps=0,steps[5]{};
 yyc::CInstance* actorAt(int seat){return seat==3?&third:seat==4?&fourth:&two;}
 #endif
@@ -74,6 +83,12 @@ void step(int n=1,unsigned buttons=0,float x=0,float y=0,bool connected=true,flo
         report={};report.slot=1;report.connected=connected;report.x=x;report.y=y;
         report.rx=rx;report.ry=ry;
         report.down=buttons;report.pressed=i==0?buttons:0;
+#ifdef COUCH_FOUR
+        if(trackHeld){
+            edges(primary,1);edges(report,2);
+            for(int j:{3,4}) edges(guestPad[j],j);
+        }
+#endif
         using namespace coop::couch;
         offlineClock+=(sampleFrame+1)*kSecond/fps-sampleFrame*kSecond/fps;
         ++sampleFrame;
@@ -302,6 +317,7 @@ namespace couch_input {
 const Pad& Extra(int seat){return sim::guestPad[seat];}
 void BlockConfirm(bool active){sim::protectedA=active;}
 void CombatLock(bool active){sim::combatLock=active;}
+unsigned FocusEpoch(){return sim::focusEpoch;}
 #endif
 void Reward(int instance){sim::rewardSeen=instance;}
 Pad Poll(bool,bool,bool){return sim::report;}
@@ -379,7 +395,14 @@ Partner& Data(){return Data(party::Seat());}
 Partner& Data(){static Partner p;return p;}
 #endif
 Settings& Config(){static Settings c;return c;}
-void Notify(const std::string& msg,int){if(msg.find("arrow")!=std::string::npos)++sim::warningCount;}
+void Notify(const std::string& msg,int owner){
+    if(msg.find("arrow")!=std::string::npos) ++sim::warningCount;
+#ifdef COUCH_FOUR
+    ++sim::notes;sim::previewFor=owner;sim::preview=msg;
+#else
+    (void)owner;
+#endif
+}
 void Dirty(){++sim::dirty;}
 int Color(int){return 0;}
 void Joined(){++sim::folks;}
@@ -438,6 +461,14 @@ void Harvest(double,double){++sim::harvested;}
 bool ConsumeArrow(yyc::CInstance*){++sim::checks;if(!sim::ammo)return false;--sim::ammo;return true;}
 #ifdef COUCH_FOUR
 int guestMeals[5]{};
+bool GivePotion(yyc::CInstance* first,int sender,int target){
+    CHECK(first==&sim::one && party::Fighting() && sim::activeBoss && sim::combatLock);
+    CHECK(sender!=target && party::Joined(sender) && party::Joined(target));
+    CHECK(!couch::Reviving() && !home::nativeOverlayHidden && !sim::menu && !sim::settings);
+    CHECK(party::game.online==party::Mask());
+    ++sim::gives;sim::giver=sender;sim::recipient=target;
+    return true; // Keep HP low to detect accidental repeats.
+}
 #endif
 const char* Meal(yyc::CInstance*){
 #ifdef COUCH_FOUR

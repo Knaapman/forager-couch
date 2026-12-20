@@ -17,6 +17,7 @@
 | Walk north from the party | Gives your group the top half. Head northeast from that group and the top can split again. Views keep their sides until the groups reunite. |
 | Check a recipe | Shows **All**, **Ready** and **Missing** on a right-stick flick. Counts and shortages sit beside the selected recipe. A shorter list takes up less space. |
 | Pick up the last berry | Puts it in one shared backpack. Whoever eats it gets the benefit. The others keep their own health and energy. |
+| Help a teammate | Press **X** on food or a Healing Potion, preview the effect and use **A** to confirm. During a boss fight, [hold LT, then Down](START.md#help-a-teammate) beside one injured teammate. |
 | Start a boss encounter | Blocks new disruptive menus and keeps quick food and rescues available. With P3 or P4 present, everyone must approve a sigil summon before the item is spent. |
 | Get knocked out | Gives teammates a default 12 seconds to reach you and hold A. |
 | Reconnect | Keeps the other players in their seats. Guest progress is stored in a local party profile. |

@@ -95,6 +95,10 @@ inline bool BossSigil(int item) {
 bool Food(yyc::CInstance* first,int item,MealEffect* effect=nullptr);
 bool TryFairy(yyc::CInstance* first);
 const char* SupplyAction(yyc::CInstance* first,int owner,int item,int total,int second,unsigned action);
+#ifdef COUCH_FOUR
+// Confirmed boss assist. Sender and target are actual seats, never panel lanes.
+bool GivePotion(yyc::CInstance* first,int sender,int target);
+#endif
 bool ConsumeArrow(yyc::CInstance* first);
 std::string Label(yyc::CInstance* first, int item);
 void DrawIcon(yyc::CInstance* world,int item,double x,double y,double size);

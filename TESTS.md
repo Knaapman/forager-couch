@@ -11,6 +11,12 @@ Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build
 - Simulate the input picker. Only a neutral first test pad gets Right. The runner must poll Right and a release before receiving one A. Check late connection, loss of focus, no release, manual input and capability queries.
 - Save and restore synthetic party records. Exercise direct upgrade, rollback and removal against temporary files.
 
+## Alpha 2 teammate healing
+
+- The item tests cover all 12 sender and recipient combinations with four seats. They execute the production picker and payment code using simulated controllers, GameMaker calls and inventory. They cover capped healing and energy, shared Gluttony XP, the final serving, failed removal, cancellation, stale selection and an unspawned character.
+- The combat tests run the gesture against simulated characters and a substitute payment handler. They check interrupted holds, ties, full health, disconnects, one target receiving overlapping requests and two separate pairs healing at once. The item tests exercise the real mod payment handler separately with simulated inventory.
+- The two test paths still need a live check together. On a disposable world, test both directions with two pads, then a group of four. Record the stock and all four sets of vitals before and after each use. Verify that split panels show the intended seat, an early release cancels, and Down alone still eats.
+
 **In-game status.** An early diagnostic DLL reached startup on Steam. It was closed before choosing a world. The final startup shortcut, four-player gameplay and physical controller behavior have not been verified live. The results below are from earlier two-player builds.
 
 ## Pending in-game checks
