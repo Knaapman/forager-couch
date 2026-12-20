@@ -1,6 +1,6 @@
 # Forager Couch 1.3.4-dev
 
-**Private test build.** The 1.3.1-dev screenshots show the original cursor problem. The checks below distinguish controller simulations from Steam gameplay.
+**Development build.** Read the [follow-up audit](https://github.com/Knaapman/forager-couch/blob/dev/balance-1.3/docs/AUDIT-1.3.4.md) for additional failure cases. The checks below distinguish controller simulations from Steam gameplay.
 
 The packaged DLL has SHA-256 `010B5DD76B89240B2FC9C4DAAE4FA5132002E63BEBF8CF0EA3981A66DD7A2EAA`. It targets Steam Forager 4.1.9, build 6160665. See [controller guide](START.md), [rebuild instructions](COUCH.md#rebuild) and [rollback](tools/gametest/deploy_test/README.md).
 

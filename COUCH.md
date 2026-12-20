@@ -1,6 +1,6 @@
 # Forager Couch 1.3.4-dev
 
-**Private development build.** See [combat presets and current scope](BALANCE.md), [live checks and limits](TESTS.md) and [controls for the public 1.2.0 release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
+**Development build.** See [combat presets and current scope](BALANCE.md), [live checks and limits](TESTS.md) and [controls for the public 1.2.0 release](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md).
 
 A Windows community mod for **one Steam instance, two XInput controllers and one TV/monitor**. Start with the [TV/monitor guide](Quick%20start.html) or [full controls](START.md). See [test results](TESTS.md) for what has run in Steam Forager 4.1.9, what uses simulated game objects and what still needs physical controllers.
 
