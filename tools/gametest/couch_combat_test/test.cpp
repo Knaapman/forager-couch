@@ -94,6 +94,8 @@ CInstance* FindInstance(int id) {
     return nullptr;
 }
 bool IsDeactivated(const CInstance* who) {CHECK(who);return who->asleep;}
+RValue world=Real(1);
+RValue* GlobalVar(int key){CHECK(key==slot::saveFile);return &world;}
 double GetBuiltinReal(CInstance* who,uint32_t key) {
     CHECK(who);
     if(key==va::YYVar_room) return sim::s.room;
@@ -283,6 +285,42 @@ void Rooms() {
     }
     puts("PASS room, player, rules, downed state and partner loss invalidate recent joint hits");
 }
+void Mining() {
+    using namespace coop::mining;
+    Setup();s.config.combat={};s.config.measure=0;s.config.xpPace=2;Frame(&s.host);
+    CHECK(!fight.enabled && !meter.running && tags.pace==2);
+    s.enemy.kind=85;s.box.kind=119;
+    auto strike=[](){s.leaf.name="gml_Script_HandleMiningRods";event(&s.enemy,&s.box,0);};
+    auto match=[](){s.leaf.name="gml_Object_parObject_Destroy_0";return tags.Consume(&s.enemy,2);};
+    s.hp=0;strike();Frame(&s.host);
+    CHECK(match() && !match() && s.calls==1 && !s.writes);
+    s.hp=5;strike();CHECK(!match());
+    s.hp=-1;s.box.kind=22;strike();CHECK(!match());
+    s.box.kind=119;s.leaf.name="gml_Script_DustSpawn";event(&s.enemy,&s.box,0);CHECK(!match());
+    s.badHp=true;strike();s.badHp=false;CHECK(!match());
+    puts("PASS only a confirmed lethal mining-rod event marks the resource with combat and logging disabled");
+    for(int i=0;i<8;i++){
+        Setup();s.hp=-1;s.box.kind=119;strike();
+        switch(i){
+            case 0: Frame(&s.host);Frame(&s.host);break;
+            case 1: ++s.enemy.id;break;
+            case 2: ++s.enemy.kind;break;
+            case 3: world=Real(2);break;
+            case 4: s.room=14;break;
+            case 5: s.active=false;Frame(&s.host);break;
+            case 6: s.zone=1;Frame(&s.host);break;
+            case 7: s.config.xpPace=1;Frame(&s.host);break;
+        }
+        CHECK(!match());world=Real(1);
+    }
+    puts("PASS slot, target, room, party and pace boundaries invalidate stale mining credits");
+    Setup();
+    CInstance trees[64]{};
+    for(auto& tree:trees){tree.id=401+int(&tree-trees);tree.kind=85;tags.Mark(&tree,tree.id,85);}
+    s.leaf.name="gml_Object_parObject_Destroy_0";Frame(&s.host);
+    for(auto& tree:trees)CHECK(tags.Consume(&tree,2) && !tags.Consume(&tree,2));
+    puts("PASS 64 concurrent rod kills stay separate and each award is consumed once");
+}
 void Combat() {
     Setup();
     s.damage.kind=kInt32;s.damage.i32=15;s.damage.flags=41;
@@ -421,7 +459,7 @@ void Measurement() {
     CHECK(std::strstr(s.last,"p1Hits=1 p1Damage=15.0000"));
     Setup();s.config.measure=0;Frame(&s.host);Swing();
     CHECK(!meter.running && s.records==1 && s.seen==10);
-    s.config.combat={};Frame(&s.host);Swing();
+    s.config.combat={};s.config.xpPace=0;Frame(&s.host);Swing();
     CHECK(!hostId && !meter.running && !fight.enabled && s.seen==15 && s.records==1);
     puts("PASS switching to solo flushes the co-op interval, measuring is optional and disabling both tears down");
 }
@@ -432,6 +470,6 @@ int main() {
     s.config.measure=1;Frame(&s.host);CHECK(!meter.running && !hostId);
     reject=false;CHECK(Install() && event);
     puts("PASS failed installation keeps measurement inactive and a fake hook captures production event_user");
-    Guards();Rooms();Combat();Team();Measurement();Growth();
+    Guards();Rooms();Mining();Combat();Team();Measurement();Growth();
     return 0;
 }

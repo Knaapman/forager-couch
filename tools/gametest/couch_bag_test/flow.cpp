@@ -491,12 +491,12 @@ int main(){
     CHECK(home::SettingsOpen() && gui::Has("team xp pace",true) && gui::Has("80% more effort",true));
     auto key=[](unsigned button){Frame(0,button);Frame();};
     key(Down);
-    CHECK(home::Config().xpPace==2 && gui::Has("5/9 team xp   solo unchanged",true));
-    CHECK(gui::Has("two at solo pace   11% faster",true));
+    CHECK(home::Config().xpPace==2 && gui::Has("5/9 team xp   full rod harvest",true));
+    CHECK(gui::Has("manual work   11% faster for two",true));
     key(Right);
     CHECK(home::Config().xpPace==0 && gui::Has("full team xp   solo unchanged",true));
     key(Right);
-    CHECK(home::Config().xpPace==1 && gui::Has("2/3 team xp   solo unchanged",true));
+    CHECK(home::Config().xpPace==1 && gui::Has("2/3 team xp   full rod harvest",true));
     key(Right);
     CHECK(home::Config().xpPace==2 && home::Config().view==0 && home::Config().progression==1);
     for(auto dim:{std::pair<int,int>{960,540},{1024,768},{1280,720},{1920,1080},{3840,2160}}) {

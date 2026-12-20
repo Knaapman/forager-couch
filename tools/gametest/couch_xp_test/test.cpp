@@ -92,7 +92,7 @@ double ToReal(const RValue& v) {
 }
 void Free(RValue* v) {*v={};}
 CInstance* FindInstance(int id) {return id==101?&sim::owner:id==202?&sim::guest:nullptr;}
-RValue* GlobalVar(int) {CHECK(false);return nullptr;}
+RValue* GlobalVar(int key) {static RValue world=Real(1);CHECK(key==slot::saveFile);return &world;}
 double CallReal(CInstance*,const char*,std::initializer_list<double>) {CHECK(false);return 0;}
 bool CallBuiltin(const char* name,CInstance* who,int n,RValue* values,RValue* out) {
     CHECK(std::strcmp(name,"object_is_ancestor")==0 && n==2);
@@ -101,7 +101,10 @@ bool CallBuiltin(const char* name,CInstance* who,int n,RValue* values,RValue* ou
     return true;
 }
 double GetBuiltinReal(CInstance* who,uint32_t key) {
+    if(key==va::YYVar_room)return kRoomGame;
+    if(key==va::YYVar_id)return who->id;
     if(key==va::YYVar_object_index) {
+        if(who==&sim::owner)return 85;
         CHECK(who==&sim::enemy || who==&sim::drop);
         return who==&sim::enemy?sim::enemyKind:281;
     }
@@ -199,6 +202,17 @@ void Combat() {
     StackFrame frame{};
     StackFrame* top=&frame;
     g_imageDelta=reinterpret_cast<uintptr_t>(&top)-va::StackTraceTop;
+    frame.name="gml_Object_parObject_Destroy_0";
+    auto& tags=coop::mining::tags;tags.Begin(2);
+    Fire(Real(1),1);const double carry=coop::couch_xp::team.carry;
+    tags.Mark(&owner,owner.id,85);tags.Begin(2);
+    Fire(Real(9),9,false,true);
+    CHECK(coop::couch_xp::team.carry==carry);
+    Fire(Real(1),0);
+    tags.Mark(&owner,owner.id,85);frame.name="gml_Script_UsePickaxe";
+    Fire(Real(9),5);
+    tags.Clear();Reset(2);
+    puts("PASS rod XP is paid in full without spending manual fractions or exempting an unrelated caller");
     puppet::Puppet puppet2{};
     puppet2.player=coop::couch::kPeer;puppet2.id=guest.id;puppet2.instance=&guest;
     puppet::g_puppets.push_back(puppet2);

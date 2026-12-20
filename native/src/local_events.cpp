@@ -61,7 +61,10 @@ yyc::RValue* __cdecl GainXpHook(yyc::CInstance* self, yyc::CInstance* other, yyc
     if(!args || argc<1 || !args[0] || !yyc::IsNumber(*args[0]))
         return puppet::GainSharedXp(gainXp,self,other,result,argc,args);
     const auto amount=yyc::ToReal(*args[0]);
-    const auto scaled=couch_xp::team.Take(amount,home::Config().xpPace);
+    const int pace=home::Config().xpPace;
+    const bool mined=amount>0 && std::isfinite(amount) && mining::tags.Consume(self,pace);
+    // Keep both the native bonus path and the separate manual rounding carry.
+    const auto scaled=mined?amount:couch_xp::team.Take(amount,pace);
     if(balance::meter.joined) balance::meter.XP(amount,scaled);
     if(amount>0 && scaled==0) return result;
     if(amount==scaled || !std::isfinite(scaled))

@@ -21,8 +21,8 @@ constexpr const char* views[]={"auto","shared","side by side","top and bottom"};
 constexpr const char* levels[]={"easy","normal","hard"};
 constexpr const char* outfits[]={"none","crown","halo","sparks"};
 constexpr const char* paces[]={"normal","50% more effort","80% more effort"};
-constexpr const char* earnings[]={"full team xp   solo unchanged","2/3 team xp   solo unchanged","5/9 team xp   solo unchanged"};
-constexpr const char* together[]={"two at solo pace   twice as fast","two at solo pace   33% faster","two at solo pace   11% faster"};
+constexpr const char* earnings[]={"full team xp   solo unchanged","2/3 team xp   full rod harvest","5/9 team xp   full rod harvest"};
+constexpr const char* together[]={"two at solo pace   twice as fast","manual work   33% faster for two","manual work   11% faster for two"};
 enum SettingRow {
     Enabled,TeamPace,Camera,Inventory,ColorOne,ColorTwo,Decoration,Friendly,
     Damage,Level,Hud,Controllers,Rumble,Backups,Language,
@@ -197,7 +197,7 @@ void SettingsPanel(double w,double h,double left=0,double top=0) {
     band(455,2,blue);
     if(!ui.help && ui.row==TeamPace) center(485,together[Config().xpPace],colors[4],.82);
     else if(!ui.help && ui.row>=Preset) {
-        const auto hint=!balance::ready && ui.row!=Window?"melee and logging unavailable":
+        const auto hint=!balance::ready && ui.row!=Window?"melee, rod xp and logs unavailable":
             (ui.row==Focus && !Config().combat.together)?"while both players are standing":hints[ui.row-Preset];
         center(485,hint,colors[4],.8);
     }

@@ -1,4 +1,4 @@
-> **Local development branch.** [1.3.0-dev combat settings and test plan](BALANCE.md) have had offline checks only. The screenshots and download below are for the published 1.2.0 release.
+> **Local development branch.** [1.3.0-dev combat settings and test plan](BALANCE.md) have [early Steam test results](TESTS.md) with two virtual Xbox controllers and an instrumented build. The screenshots and download below are for the published 1.2.0 release.
 
 <h1 align="center"><img src="docs/forager-couch.svg" width="960" alt="Forager Couch"></h1>
 

@@ -1,6 +1,6 @@
 # Forager Couch 1.3.0-dev • Quick start
 
-**Test build.** The new [combat presets](BALANCE.md) still need a live test. On controller 2 tap **View**, select **3 / 3** with LB or RB and use the D-pad. Save with A or B.
+**Test build.** See [combat presets and mining XP](BALANCE.md) and [test results](TESTS.md) before playing. On controller 2 tap **View**, select **3 / 3** with LB or RB and use the D-pad. Save with A or B.
 
 **Install or upgrade from 1.2.0.** Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the ZIP to a new writable folder and run **Install.cmd** once. Keep the folder for **Uninstall.cmd** or, after an eligible upgrade, **Rollback.cmd** to restore the 1.2.0 mod. These scripts leave your saves in place.
 

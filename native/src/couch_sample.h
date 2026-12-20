@@ -1,5 +1,6 @@
 #pragma once
 #include "couch_balance.h"
+#include "couch_mining.h"
 #include "log.h"
 #include <cstdio>
 
@@ -65,6 +66,7 @@ inline int hostId=0;
 inline uint64_t generation=1;
 inline bool ready=false;
 inline void End() {
+    if(mining::tags.pace) mining::tags.Clear();
     if(hostId) ++generation;
     if(meter.running) meter.Flush();
     if(fight.enabled) fight.Clear();

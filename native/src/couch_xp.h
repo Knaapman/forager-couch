@@ -12,8 +12,9 @@ inline double Award(double value,int pace) {
 struct Bank {
     double carry=0;
     int last=0;
+    void Pace(int pace) {if(pace!=last) {last=pace;carry=0;}}
     double Take(double amount,int pace) {
-        if(pace!=last) {last=pace;carry=0;}
+        Pace(pace);
         if(!std::isfinite(amount) || amount<=0 || (pace!=1 && pace!=2)) return amount;
         const double due=Award(amount,pace)+carry;
         const double paid=std::floor(due+.5);

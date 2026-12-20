@@ -1,14 +1,38 @@
-# Forager Couch 1.3.0-dev offline results
+# Forager Couch 1.3.0-dev test results
 
-**Pending live tests.** No 1.3.0-dev test has used a running copy of Forager, a Steam session or a physical controller. See [the playtest plan](BALANCE.md#next-live-checks) and [build instructions](COUCH.md#rebuild).
+Steam Forager 4.1.9 on Windows, build 6160665. Two sets of tests ran in one game process at a time. We used Windows virtual controllers on the installed build and simulated input on a separate instrumented build. Physical controllers and the full campaign remain untested. See the [settings](BALANCE.md) and [build instructions](COUCH.md#rebuild).
 
-The 16 offline suites passed **382 simulated groups**. Input 12, backpack and menus 124, actor 59, camera 16, crafting 35, placement 11, saving 23, backup 4, skills 10, XP 14, digging 10, meals 14, combat 20, timed potions 10, spawn scheduler 8 and installer 12. The partner recovery self-test and 13 report reader tests passed separately.
+## Installed build with two virtual Xbox 360 controllers
+
+The packaged DLL had SHA-256 `561D3EC25E393A5E030EA02D9AC0AC4A00D6E9259BB7B4E37762E6167A49BD24`. We launched through Steam, chose Controller and created a disposable Classic island with cheats off.
+
+- Start on controller 2 joined the second player. Disconnecting the second Windows device left P1 in control. Reconnecting and pressing Start brought P2 back. Walking apart switched to two cameras.
+- P2 felled a tree while P1 browsed a personal backpack. P1 finished mining ore while P2 viewed a berry card. We split four berries evenly. P2 ate one and P1 ate one, leaving one each. Both players independently browsed the shared skill tree. P2 could review land while P1 played. There were no coins or skill points for a purchase.
+- Two Normal harvest intervals passed 9/9 and 10/10 XP. Two +80% intervals passed 4/8 and 5/9. A solo rock passed 5/5. These intervals were short and involved different starting resources.
+- The world reloaded with P1 holding three wood and P2 holding seven. With 12 stone, the two players confirmed furnaces on different tiles in the same step. One was built and two stone remained. P2 spent ten wood on five coal. We saved with all five in progress. After reload, P2 monitored the furnace while P1 chopped a tree. P2 collected four coal and then the fifth. The final save contained one idle furnace and five coal.
+
+## Instrumented build with simulated input
+
+| Check | Result and limits |
+| --- | --- |
+| Mining rods | Before the fix, six identified kills on the +80% setting passed 8 of 15 base XP. After the fix, two groups of five trees per mode passed 23/23 solo, 23/23 together on Normal and 24/24 together at +80%. Each destruction matched a lethal hit one step earlier. We excluded one extra tree. We increased rod power and shortened the cooldown to check attribution. These are per-resource checks, not production rates. |
+| Manual XP | Five groups of nine single-point test awards plus five nine-point awards moved the team total by 50 at +80%. A pickaxe tree passed 2 of 4 and carried the fraction. Interleaving nine test points with rod kills passed another 5 and left that carry intact. |
+| Furnaces | Two simultaneous queues, competing for one station, cancelling, disconnecting and racing on the last affordable stack accounted for 18 wood and 9 coal. A remaining open preview required closing before the next test. The island reloaded with two furnaces and nine coal. The final stack came from the backpack. Vault contention is unverified. |
+| Slime King | Starter pickaxes took 1 HP per hit from either seat on Original. Balanced applied 2/3 HP on qualifying team hits from both seats. Challenging applied 4/7 before P1 fell. These were short samples, with periodic healing. We saw P1 rescue P2, then a later wipe showed four attempts left. |
+| Boss finish | In a second attempt we raised attack speed and damage and used periodic healing. P2 landed the last hit. One Slime King XP award, Slime Regicide, one Legendary Gem and four chests followed. After restoring attack settings, saving and reloading, both players were present with team level 8, seven skill points, one gem and all four chests. This checks reward handling. The boosted fight says little about difficulty. |
+| Timed potions | P1 consumed one Ana's Delight per use. The effect appeared after the card and the second drink refreshed the timer. The revised delayed observer has offline coverage only. P2 timed potions remain unsupported. |
+
+A separate disposable copy of a level-65 island from 4.1.6 produced a missing-content warning. All five factories advanced during the mixed solo, nearby and split-screen session. The three electronics, two plastic and one fiberglass added to vaults agreed with the decrease in queued jobs. This does not establish exact throughput per mode. Older saves can trigger Steam achievement unlocks on the active account. Use a fresh world when testing with another profile.
+
+## Offline checks for this build
+
+The 16 offline suites passed **391 simulated groups**. Input 12, backpack and menus 124, actor 59, camera 16, crafting 35, placement 11, saving 23, backup 4, skills 10, XP 15, digging 10, meals 14, combat 23, timed potions 15, spawn scheduler 8 and installer 12. The partner recovery self-test and 13 report reader tests passed separately.
 
 The combat tests exercise the production event handler with a mock game, including a simulated exception, a replaced target and an immune phase. One group varies attack speeds, attack powers and the modifier across 1,296 combinations. This checks the arithmetic with direct damage and no game bonuses. The potion and spawn fixtures use invented data. The installer uses temporary files and fixture hashes.
 
 # Forager Couch 1.2.0 test results
 
-Steam Forager 4.1.9 on Windows, build 6160665. One game process, English, 1280 × 720, a disposable Classic island and **two virtual Xbox 360 controllers** through Windows XInput. No physical controllers or full campaign were tested. These runs test specific mechanics. They do not measure boss difficulty.
+Steam Forager 4.1.9 on Windows, build 6160665. One game process, English, 1280 Ã— 720, a disposable Classic island and **two virtual Xbox 360 controllers** through Windows XInput. No physical controllers or full campaign were tested. These runs test specific mechanics. They do not measure boss difficulty.
 
 ## Installed Windows builds
 
@@ -37,7 +61,7 @@ We used separate, instrumented builds of the mod in the Steam game. We positione
 | Fire Temple | P2 picked up red and white keys. The gate used the white key and left the red key following P1. Both players fought the 700 HP Great Demon. One P2 swing hit the boss and a minion. P2 opened the chest. P1 advanced the Fire Seal and P2 advanced the Spirit Orb. |
 | Skull Maze | P2 saw the blue chest confirmation. We did not claim this prize. |
 | Galaxy rooms | After direct placement in each of the four rooms, P2 confirmed the exit with A twice. This checks return trips only. |
-| Save and reload | After the Ancient Tomb and Fire Temple runs we saved and reloaded. Two Spirit Orbs, five unspent skill points, level eight, 19 coins and P2’s item shares persisted. |
+| Save and reload | After the Ancient Tomb and Fire Temple runs we saved and reloaded. Two Spirit Orbs, five unspent skill points, level eight, 19 coins and P2â€™s item shares persisted. |
 
 The full route through each dungeon, the four tower entry puzzles, the Void, live Beet and Toxic Sigil fights and every projectile or rod interaction still need playtesting. A prepared world can unlock Steam achievements. Keep that in mind when choosing a test account.
 
@@ -55,6 +79,6 @@ Previous live reports cover [backpacks, rods and crafting in 1.1.0](https://gith
 ## What stays shared
 
 - Each player can use a personal panel while the other plays. Hunger and enemies stay active. Full menus, reward screens, dialogue and the original skill tree can pause play or move the camera. Both characters travel in the same room.
-- P1 approaches the gate with the key and handles unusual transitions, the original toolbar and some special tools, potions and interactions. Some P2 effects differ from P1’s.
+- P1 approaches the gate with the key and handles unusual transitions, the original toolbar and some special tools, potions and interactions. Some P2 effects differ from P1â€™s.
 - Item shares divide one stock. A station handles one active job. Stay in reach with the panel open for a follow-up batch.
 - Back up the world and partner profile together. The P2 record is local. Power loss, recovery across PCs, other mods and long campaigns remain unverified. When reporting issues include the Steam build, controller models, resolution, steps and which player opened the menu. Keep personal files and account information private.

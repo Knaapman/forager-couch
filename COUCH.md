@@ -1,6 +1,6 @@
 # Forager Couch 1.3.0-dev
 
-**Local testing only.** See [combat presets and current scope](BALANCE.md). The new code has not been run in Forager. All previous live results below are for earlier releases.
+**Local testing only.** See [combat presets and current scope](BALANCE.md). See [live checks and limits](TESTS.md) for results with virtual Xbox controllers and an instrumented Steam session.
 
 A Windows community mod for **one Steam instance, two XInput controllers and one TV/monitor**. Start with the [TV guide](Quick%20start.html) or [full controls](START.md). See [test results](TESTS.md) for what has run in Steam Forager 4.1.9, what uses simulated game objects and what still needs physical controllers.
 
@@ -67,7 +67,9 @@ In diagnostic Steam worlds with two virtual Xbox controllers, P2 tapped A briefl
 
 On controller 2 tap **View**. Find **Team XP pace** on the first page, one row below **Co-op**. Use Left or Right and save with A or B. **Normal** credits the full amount. **50% more effort** credits two thirds, and **80% more effort** credits five ninths. The last option is the default unless you previously saved another pace.
 
-If each player does as much work as a solo player, the default credits 10/9 as much XP in the same time, about 11% faster than solo. The pace changes future team gains. The mod carries fractional XP between awards at the same pace. Forager still applies bonuses. The optional cyan P2 bar is controlled separately under **P2 level** on page two.
+On islands, recognized mining rod kills keep full base XP at every pace. The mod must observe the lethal rod hit and match the resource to its destruction in the same or following player step. The mod can track up to 64 pending kills. Unidentified awards, including other automation, follow the selected pace. Solo XP is unchanged.
+
+If each player does as much manual work as a solo player, the default credits 10/9 as much XP in the same time, about 11% faster than solo. The pace changes future team gains. The mod carries fractional XP between awards at the same pace. Forager still applies bonuses. The optional cyan P2 bar is controlled separately under **P2 level** on page two.
 
 ## Rooms and rescues
 

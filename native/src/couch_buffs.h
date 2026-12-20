@@ -11,8 +11,8 @@ constexpr int kFirstPotion=89, kLastPotion=96, kRowLimit=64;
 constexpr bool TimedPotion(int item) { return item>=kFirstPotion && item<=kLastPotion; }
 constexpr bool ValidRow(int row) { return row>=0 && row<kRowLimit; }
 
-// Upstream ReadBuffs reads at most 64 rows. Only HasBuff's active flag in
-// column zero has a known meaning here. No assumption about timer columns.
+// Upstream ReadBuffs reads at most 64 rows. HasBuff checks column zero.
+// It can contain a decreasing positive number, not just a Boolean.
 struct Sample {
     std::array<double,kRowLimit> flag{};
     int rows=0;
@@ -25,13 +25,50 @@ inline int NewlyActive(const Sample& before,const Sample& after) {
     int found=-1;
     for(int row=0;row<before.rows;++row) {
         const double a=before.flag[row],b=after.flag[row];
-        if(!std::isfinite(a) || !std::isfinite(b)) return -1;
+        if(!std::isfinite(a) || !std::isfinite(b) || a<0 || b<0 || (a>0 && b>a)) return -1;
         if((a!=0)==(b!=0)) continue;
         if(found!=-1 || a!=0) return -1;
         found=row;
     }
     return found;
 }
+
+// Some native drinks open a confirmation screen before the effect appears.
+// Only wait on an entirely empty, stable baseline. A refresh or a pre-existing
+// effect could otherwise be mistaken for an unrelated row appearing later.
+struct DelayedActivation {
+    static constexpr int interval=6, limit=300, pending=-2, ambiguous=-1;
+    std::uint64_t generation=0;
+    int item=0,rows=0,first=-1,step=0;
+    double previous=0;
+    static bool Empty(const Sample& s) {
+        if(s.rows<=0 || s.rows>kRowLimit) return false;
+        for(int i=0;i<s.rows;++i) if(s.flag[i]!=0) return false;
+        return true;
+    }
+    bool Start(int drink,std::uint64_t current,const Sample& before,const Sample& after) {
+        *this={};
+        if(!TimedPotion(drink) || !current || before.rows!=after.rows ||
+           !Empty(before) || !Empty(after)) return false;
+        item=drink;generation=current;rows=before.rows;
+        return true;
+    }
+    int Poll(const Sample& s,int elapsed,std::uint64_t current) {
+        if(!item || generation!=current || s.rows!=rows || elapsed!=step+interval || elapsed>limit)
+            return Finish(ambiguous);
+        step=elapsed;
+        Sample baseline{};
+        baseline.rows=rows;
+        const int row=NewlyActive(baseline,s);
+        if(first>=0)
+            return Finish(row==first && s.flag[row]<=previous ? row : ambiguous);
+        if(elapsed==limit || (row<0 && !Empty(s))) return Finish(ambiguous);
+        if(row>=0) {first=row;previous=s.flag[row];}
+        return pending;
+    }
+private:
+    int Finish(int result) { *this={};return result; }
+};
 
 // Enter measured durations in gameplay steps. Spellbind is a separate
 // observation so missing data or rounding never causes a guessed lifetime.
