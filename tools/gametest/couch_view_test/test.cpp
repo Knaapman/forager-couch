@@ -1,3 +1,4 @@
+#define COUCH_HOLD_FIXTURE
 // Exercise the real camera controller, land panels and marker projections
 // against in-memory views. No hook installation or game assets.
 #include "yyc.h"
@@ -439,8 +440,24 @@ int main() {
             CHECK(Resume(&one,1,23) && Resume(&one,2,23));
             CHECK(!islands.receiver && islands.signs.empty() && islands.generated==2);
         };
+        auto maintain=[&](int owner,int ticks){
+            couch_input::Pad p{};p.connected=true;p.down=accept;
+            while(ticks-->0) CHECK(!couch_land::Step(&one,p,owner));
+        };
+        fresh();
+        CHECK(!press(1,accept));maintain(1,70);
+        CHECK(!islands.debits);
+        couch_land::Draw(1,false);
+        CHECK(!press(1,0) && !press(1,accept));maintain(1,58);
+        CHECK(!islands.debits && panels[0].quote.held==59);
+        CHECK(!press(1,0));maintain(1,70);CHECK(!islands.debits);
+        CHECK(!press(1,accept));maintain(1,59);
+        CHECK(islands.debits==1 && islands.saves==1);
+        puts("PASS island quote needs a visible continuous 60-step hold, interruption never spends");
         auto tap=[&](int owner,unsigned b=XINPUT_GAMEPAD_A){
+            const auto prior=panels[owner-1].quote;
             CHECK(!press(owner,b));
+            if(b==accept && prior.shown && prior.epoch==epoch && couch_land::Active(owner)) maintain(owner,59);
             CHECK(!islands.receiver && islands.signs.empty());
             if(b) couch_land::Draw(owner,false);
         };
@@ -456,7 +473,7 @@ int main() {
             tap(owner,XINPUT_GAMEPAD_RIGHT_THUMB|accept);tap(owner);
             CHECK(!islands.debits);
             fresh(); tap(owner);
-            CHECK(shows(owner,"a buy c4") && shows(owner,"left 70"));
+            CHECK(shows(owner,"hold a buy c4") && shows(owner,"left 70"));
             CHECK(shows(3-owner,"a review c4") && !islands.debits);
             tap(owner,back);
             CHECK(Selection(owner)==23 && shows(owner,"a review c4"));

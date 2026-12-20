@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <cmath>
 #include <locale>
+#include <memory>
 #ifndef COUCH_PROFILE_TEST
 #pragma comment(lib,"Advapi32.lib")
 #endif
@@ -119,21 +120,22 @@ constexpr DWORD maxRecord=128*1024; // 4096 item pairs plus stats, with room for
 fs::path Previous(){ return fs::path(path).concat(L".previous"); }
 // Guard the check and staging against edits. Windows requires closing
 // the destination handle immediately before the atomic rename.
-struct ProfileRead {
+struct ReadHandle {
     HANDLE handle=INVALID_HANDLE_VALUE;
-    std::string bytes;
-    ProfileRead()=default;
-    ProfileRead(const ProfileRead&)=delete;
-    ProfileRead& operator=(const ProfileRead&)=delete;
+    ReadHandle()=default;
+    ReadHandle(const ReadHandle&)=delete;
+    ReadHandle& operator=(const ReadHandle&)=delete;
     void Close() {
         if(handle!=INVALID_HANDLE_VALUE) CloseHandle(handle);
         handle=INVALID_HANDLE_VALUE;
     }
-    ~ProfileRead(){Close();}
-    bool Open(const fs::path& target,bool world=false) {
+    ~ReadHandle(){Close();}
+};
+struct ProfileRead:ReadHandle {
+    std::string bytes;
+    bool Open(const fs::path& target) {
         if(!Safe(target.parent_path().parent_path()) || !Safe(target.parent_path())) return false;
-        const DWORD share=FILE_SHARE_READ | (world ? FILE_SHARE_WRITE|FILE_SHARE_DELETE : 0);
-        handle=CreateFileW(target.c_str(),GENERIC_READ,share,nullptr,
+        handle=CreateFileW(target.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,
                            OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(handle==INVALID_HANDLE_VALUE) {
             const auto code=GetLastError();
@@ -142,30 +144,94 @@ struct ProfileRead {
         BY_HANDLE_FILE_INFORMATION info{};
         if(!GetFileInformationByHandle(handle,&info) ||
            (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)) ||
-           info.nFileSizeHigh || !info.nFileSizeLow || info.nFileSizeLow>(world ? 8*1024*1024 : maxRecord)) return false;
+           info.nFileSizeHigh || !info.nFileSizeLow || info.nFileSizeLow>maxRecord) return false;
         bytes.resize(info.nFileSizeLow);
         DWORD got=0;
         if(!ReadFile(handle,bytes.data(),info.nFileSizeLow,&got,nullptr) || got!=info.nFileSizeLow) return false;
-        if(!world) return true;
-        WIN32_FILE_ATTRIBUTE_DATA latest{};
-        return GetFileAttributesExW(target.c_str(),GetFileExInfoStandard,&latest) &&
-               latest.nFileSizeLow==got && !latest.nFileSizeHigh &&
-               !CompareFileTime(&info.ftLastWriteTime,&latest.ftLastWriteTime) &&
-               !CompareFileTime(&info.ftCreationTime,&latest.ftCreationTime);
+        return true;
     }
 };
 // Data.cin has no guaranteed immutable world ID. Match its last observed
 // contents on entry, then follow normal in-session saves until menu return.
-// This FNV-1a checksum is a local change detector, not authentication.
-uint64_t WorldStamp(){
-    if(!account || slot<0 || Account()!=account) return 0;
-    ProfileRead file;
-    if(!file.Open(Local()/L"Forager"/(L"saveData"+std::to_wstring(slot))/L"Data.cin",true)
-       || file.bytes.empty()) return 0;
-    if(!files::IsCompleteCinder(reinterpret_cast<const uint8_t*>(file.bytes.data()),file.bytes.size())) return 0;
-    uint64_t value=14695981039346656037ull;
-    for(unsigned char c:file.bytes) { value^=c; value*=1099511628211ull; }
-    return value ? value : 1;
+enum class WorldIssue { None, Waiting, Busy, Incomplete, Oversize };
+WorldIssue issue=WorldIssue::Waiting, reported=WorldIssue::None;
+struct Revision {
+    BY_HANDLE_FILE_INFORMATION info{};
+    LONGLONG changed=0;
+    bool operator==(const Revision& other) const {
+        const auto& b=other.info;
+        return changed==other.changed && info.nFileSizeLow==b.nFileSizeLow &&
+            info.dwVolumeSerialNumber==b.dwVolumeSerialNumber &&
+            info.nFileIndexHigh==b.nFileIndexHigh && info.nFileIndexLow==b.nFileIndexLow &&
+            !CompareFileTime(&info.ftLastWriteTime,&b.ftLastWriteTime) &&
+            !CompareFileTime(&info.ftCreationTime,&b.ftCreationTime);
+    }
+};
+struct WorldRead:ReadHandle {
+    Revision revision;
+    WorldIssue Open(const fs::path& file){
+        // Never block a native autosave or atomic rename.
+        handle=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+            nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+        if(handle==INVALID_HANDLE_VALUE){
+            const auto code=GetLastError();
+            return (code==ERROR_FILE_NOT_FOUND || code==ERROR_PATH_NOT_FOUND) ? WorldIssue::Waiting : WorldIssue::Busy;
+        }
+        auto& i=revision.info;
+        if(!GetFileInformationByHandle(handle,&i) ||
+           (i.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))) return WorldIssue::Busy;
+        if(i.nFileSizeHigh || i.nFileSizeLow>worldLimit) return WorldIssue::Oversize;
+        if(!i.nFileSizeLow) return WorldIssue::Incomplete;
+        FILE_BASIC_INFO basic{};
+        if(GetFileInformationByHandleEx(handle,FileBasicInfo,&basic,sizeof(basic)))
+            revision.changed=basic.ChangeTime.QuadPart;
+        return WorldIssue::None;
+    }
+};
+struct ObservedWorld {
+    Revision revision;
+    uint64_t digest=0;
+    ULONGLONG until=0;
+} observed;
+uint64_t Unavailable(WorldIssue why){
+    issue=why;
+    observed={};
+    return 0;
+}
+uint64_t WorldStamp(bool fresh=false){
+    if(!account || slot<0 || Account()!=account) return Unavailable(WorldIssue::Busy);
+    const auto target=Local()/L"Forager"/(L"saveData"+std::to_wstring(slot))/L"Data.cin";
+    if(!Safe(target.parent_path().parent_path()) || !Safe(target.parent_path())) return Unavailable(WorldIssue::Busy);
+    WorldRead input;
+    issue=input.Open(target);
+    if(issue!=WorldIssue::None) return Unavailable(issue);
+    const auto& r=input.revision;
+    const auto& info=r.info;
+    // Reopen every time so a missing, locked or replaced file is detected.
+    // Reuse a large digest only inside this session with an unchanged file
+    // ID and Windows change time. Recompute on entry, exit and periodically.
+    const auto now=GetTickCount64();
+    constexpr DWORD chunk=1024u*1024; // fits the maximum 65535-entry Cinder table
+    if(!fresh && info.nFileSizeLow>=chunk && r.changed && (info.nFileIndexHigh || info.nFileIndexLow) &&
+       observed.digest && now<observed.until && observed.revision==r) return observed.digest;
+    DWORD left=info.nFileSizeLow;
+    std::unique_ptr<uint8_t[]> buffer(new(std::nothrow) uint8_t[left<chunk ? left : chunk]);
+    if(!buffer) return Unavailable(WorldIssue::Busy);
+    WorldDigest digest;
+    while(left){
+        const DWORD n=left<chunk ? left : chunk;
+        DWORD got=0;
+        if(!ReadFile(input.handle,buffer.get(),n,&got,nullptr) || got!=n) return Unavailable(WorldIssue::Busy);
+        if(left==info.nFileSizeLow && !files::IsCompleteCinderHeader(buffer.get(),n,left))
+            return Unavailable(WorldIssue::Incomplete);
+        digest.Add(buffer.get(),n);
+        left-=n;
+    }
+    // Check the path as well as the original handle in case of replacement.
+    WorldRead latest;
+    if(latest.Open(target)!=WorldIssue::None || !(latest.revision==r)) return Unavailable(WorldIssue::Busy);
+    observed={r,digest.Finish(),now+60000};
+    return observed.digest;
 }
 // Keep the v2 controls file readable after rolling back to 0.7. Pace is
 // a machine preference, independent of the world and partner save format.
@@ -259,9 +325,12 @@ bool ParsePartner(const std::string& bytes,Partner& p,uint64_t* world=nullptr){
         if(!(in>>p.personalLevel>>p.personalXP>>tag) || p.personalLevel<1 || p.personalLevel>10000 ||
            !Valid(p.personalXP,10*p.personalLevel)) return false;
     }
-    uint64_t observed=0;
-    if(tag=="world" && (!(in>>observed>>tag) || !observed)) return false;
-    if(world) *world=observed;
+    uint64_t worldId=0;
+    if(tag=="world"){
+        in>>std::ws;
+        if(in.peek()<'0' || in.peek()>'9' || !(in>>worldId>>tag) || !worldId) return false;
+    }
+    if(world) *world=worldId;
     if(tag!="end") return false;
     in>>std::ws;
     return in.eof();
@@ -329,7 +398,7 @@ bool Load(){
 }
 void Bind(){
     basePath=Identity(slot);
-    stamp=basePath.empty()?0:WorldStamp();
+    stamp=basePath.empty()?Unavailable(WorldIssue::Waiting):WorldStamp(true);
     if(!stamp) return;
     path=basePath;
     if(!Load()){
@@ -436,21 +505,34 @@ bool Rescue(){
     FILETIME now{};
     GetSystemTimeAsFileTime(&now);
     const auto time=(ULONGLONG(now.dwHighDateTime)<<32) | now.dwLowDateTime;
-    const auto filename=L"recovery-"+std::to_wstring(account)+L"-"+std::to_wstring(slot)+L"-"+
-                        std::to_wstring(time)+L"-"+std::to_wstring(GetCurrentProcessId())+L".txt";
-    ProfileRead absent;
-    return Publish(folder/filename,bytes,absent,true);
+    // Two quick failures can fall in one clock tick. Never replace the first
+    // recovery or change the filename format expected by the recovery tool.
+    for(unsigned attempt=0;attempt<16;++attempt){
+        const auto filename=L"recovery-"+std::to_wstring(account)+L"-"+std::to_wstring(slot)+L"-"+
+                            std::to_wstring(time+attempt)+L"-"+std::to_wstring(GetCurrentProcessId())+L".txt";
+        const auto target=folder/filename;
+        if(GetFileAttributesW(target.c_str())!=INVALID_FILE_ATTRIBUTES) continue;
+        ProfileRead absent;
+        if(Publish(target,bytes,absent,true)) return true;
+        if(GetFileAttributesW(target.c_str())==INVALID_FILE_ATTRIBUTES) break;
+    }
+    return false;
 }
 void Waiting(){
     const auto now=GetTickCount64();
-    if(!pendingWarned || now>=pendingReminder) {
-        Notify("P2 profile waiting for world save");
-        Log("couch: P2 profile waiting for save directory and Data.cin in slot %d",slot);
+    if(!pendingWarned || reported!=issue || now>=pendingReminder) {
+        const char* message="P2 profile waiting for world save";
+        if(issue==WorldIssue::Oversize) message="P2 save off - Data.cin over 64 MiB";
+        if(issue==WorldIssue::Incomplete) message="P2 save pending - incomplete file";
+        if(issue==WorldIssue::Busy) message="P2 save pending - file busy";
+        Notify(message);
+        Log("couch: %s in slot %d",message,slot);
+        reported=issue;
         pendingReminder=now+60000;
     }
     pendingWarned=true;
 }
-void Flush(){
+void Flush(bool final=false){
     if(blocked || (!dirty && committed.empty())) return;
     if(path.empty()) { if(account && Account()==account) Waiting(); return; }
     if(Identity(slot)!=basePath) {
@@ -462,9 +544,13 @@ void Flush(){
         return;
     }
     identityWarned=false;
-    const auto current=WorldStamp();
+    const auto current=WorldStamp(final);
     if(!current) { Waiting(); return; }
-    if(!dirty && stamp==current) return;
+    if(!dirty && stamp==current) {
+        if(pendingWarned) Notify("P2 profile saved");
+        pendingWarned=false;
+        return;
+    }
     // Keep an already-loaded partner associated during solo saves and
     // after they leave. Do not change their stats or rotate .previous.
     std::string bytes;
@@ -517,14 +603,26 @@ void BeforeJoin(){
         return;
     }
     if(separateWorld && !blocked && !couch::Active()) Notify("New P2 profile - old copy kept");
-    if(blocked || !Config().backups || slot<0 || GetTickCount64()<backupAt) return;
-    if(Identity(slot)==basePath && Snapshot(slot,path)){
+    if(blocked || !Config().backups || slot<0 || GetTickCount64()<backupAt || couch::Reviving()) return;
+    // Validate the on-disk pair, not the current in-memory character. During
+    // an autosave the world may advance before its matching P2 commit.
+    Partner check;
+    uint64_t bound=0;
+    auto result=BackupResult::Changed;
+    if(Identity(slot)==basePath && (committed.empty() || (ParsePartner(committed,check,&bound) && bound==stamp)))
+        result=Snapshot(slot,path,stamp,committed);
+    if(result==BackupResult::Saved){
         backupAt=GetTickCount64()+20*60*1000;
         backupWarned=false;
     } else {
-        backupAt=GetTickCount64()+60*1000;
-        Log("couch: backup deferred slot %d",slot);
-        if(!backupWarned) Notify("check backup folder");
+        backupAt=GetTickCount64()+(result==BackupResult::Changed?10000:60000);
+        const char* message="check backup folder";
+        if(result==BackupResult::Changed) message="P2 backup waiting for matching save";
+        if(result==BackupResult::Oversize) message="backup off - world over 64 MiB";
+        if(result==BackupResult::Budget) message="backup folder at 512 MiB limit";
+        if(result==BackupResult::Space) message="backup paused - low disk space";
+        Log("couch: backup deferred slot %d - %s",slot,message);
+        if(!backupWarned) Notify(message);
         backupWarned=true;
     }
 }
@@ -558,7 +656,7 @@ void BeginFrame(yyc::CInstance* p){
 void EndSession(){
     if(slot<0) return;
     if(path.empty() && dirty) Bind();
-    Flush();
+    Flush(true);
     if(dirty){
         const bool kept=Rescue();
         Log("couch: P2 final write failed for slot %d, manual recovery copy %s",slot,kept?"saved":"unavailable");
@@ -568,7 +666,8 @@ void EndSession(){
             failedSaved=kept;
         }
     }
-    stamp=0; basePath.clear(); pendingReminder=0; pendingWarned=separateWorld=false;
+    stamp=0; observed={}; issue=WorldIssue::Waiting; reported=WorldIssue::None;
+    basePath.clear(); pendingReminder=0; pendingWarned=separateWorld=false;
     Log("couch: closed p2 slot %d dirty %d",slot,int(dirty));
     backupAt=0;backupWarned=identityWarned=writeWarned=previousWarned=false;
     inDungeon=false;

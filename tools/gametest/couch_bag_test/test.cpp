@@ -1,3 +1,4 @@
+#define COUCH_HOLD_FIXTURE
 // Standalone host doubles around the production bag code. Never enter a GML runtime.
 #include "yyc.h"
 #include "couch.h"
@@ -107,6 +108,7 @@ CInstance puzzle{16};
 CInstance display;
 CInstance cursors[2];
 CInstance* FindInstance(int id) {
+    if(id==43) return fake::guest;
     if(id==8888) return &display;
     if(id==888) return &npc;
     if(id==778 && fake::piece) return &puzzle;
@@ -546,6 +548,16 @@ template<> ScriptFn At<ScriptFn>(uint32_t address) {
 }
 
 #include "couch_bag.cpp"
+namespace coop::couch_trade {
+int Bookmark(int) {return -1;}
+bool Resume(yyc::CInstance*,yyc::CInstance*,int,int) {CHECK(false);return false;}
+bool Supports(yyc::CInstance*) {return false;}
+bool Inspect(yyc::CInstance*,yyc::CInstance*,int) {CHECK(false);return false;}
+bool Active(int) {return false;}
+void Close(int) {}
+bool Step(yyc::CInstance*,yyc::CInstance*,const couch_input::Pad&,int) {CHECK(false);return false;}
+void Draw(yyc::CInstance*,bool,int) { CHECK(false); }
+}
 namespace coop::couch_skills {
 bool Purchase(yyc::CInstance* first,int skill,int owner) {
     CHECK(first && first==fake::host);
@@ -644,6 +656,7 @@ bool Active() { return fake::dispatch; }
 bool P1Down() { return fake::fallen; }
 RescueMeter RescueState() {return {};}
 bool NativeDeathActive() {return false;}
+bool GuestCueAllowed(yyc::CInstance*) {return true;}
 }
 namespace coop::puppet {
 yyc::CInstance* Instance(net::PeerId id) { CHECK(id==couch::kPeer); return fake::guest; }
@@ -723,34 +736,34 @@ void TestSkillBrowser(yyc::CInstance* first) {
     puts("PASS missing, truncated and invalid trees, locked and learned skills, unavailable or empty points");
 
     fresh();
-    steps(q,2,a,74);CHECK(q.charge==74 && !fake::skillCalls);
+    steps(q,2,a,59);CHECK(q.charge==59 && !fake::skillCalls);
     steps(q,2,0);steps(q,2,a,34);steps(q,2,a|right);
     CHECK(q.skill==16 && !q.charge && q.release);
     steps(q,2,a,80,false);CHECK(!fake::skillCalls);
     steps(q,2,0);steps(q,2,a,35);steps(q,2,0,1,false,false);
     steps(q,2,a,90,false);CHECK(!q.charge && !fake::skillCalls);
-    steps(q,2,0);steps(q,2,a,74);CHECK(q.charge==74 && !fake::skillCalls);
+    steps(q,2,0);steps(q,2,a,59);CHECK(q.charge==59 && !fake::skillCalls);
     steps(q,2,a,1,false);CHECK(!q.charge && q.release && q.tree.states[16]==2 && q.tree.points==1);
     steps(q,2,a,150,false);
     CHECK(fake::skillCalls==1 && fake::skillOwner==2 && fake::purchases==1 && fake::points==1);
-    puts("PASS skill purchase on step 75 only, release, movement and disconnect interrupt the hold without repeating");
+    puts("PASS skill purchase on step 60 only, release, movement and disconnect interrupt the hold without repeating");
 
     for(bool priceChanged:{false,true}) {
-        fresh();steps(p,1,a,74);
+        fresh();steps(p,1,a,59);
         if(priceChanged) --fake::points;
         else fake::tree[63]=1;
         steps(p,1,a,1,false);
         CHECK(!fake::skillCalls && !p.charge && p.release && p.notice);
         steps(p,1,a,100,false);CHECK(!fake::skillCalls);
-        steps(p,1,0);steps(p,1,a,75);
+        steps(p,1,0);steps(p,1,a,60);
         CHECK(fake::skillCalls==1 && fake::skillOwner==1 && fake::tree[0]==2);
     }
-    puts("PASS changed points or another unlock on step 75 cancels purchase until release and re-confirmation");
+    puts("PASS changed points or another unlock on step 60 cancels purchase until release and re-confirmation");
 
     for(int lead:{1,2}) for(bool same:{false,true}) {
         fresh();fake::points=1;
         Open(p,first);Open(q,first,same?0:16);
-        steps(p,1,a,74);steps(q,2,a,74);
+        steps(p,1,a,59);steps(q,2,a,59);
         steps(lead==1?p:q,lead,a,1,false);
         steps(lead==1?q:p,3-lead,a,1,false);
         CHECK(fake::points==0 && fake::skillCalls==1 && fake::purchases==1 && fake::skillOwner==lead);
@@ -762,8 +775,8 @@ void TestSkillBrowser(yyc::CInstance* first) {
     fresh();fake::rejectSkill=true;
     steps(q,2,a,150);
     CHECK(q.fallback && q.release && !fake::purchases && fake::points==2 && fake::skillCalls==1);
-    fake::rejectSkill=false;steps(q,2,a,75,false);CHECK(!fake::purchases);
-    steps(q,2,0);steps(q,2,a,75);
+    fake::rejectSkill=false;steps(q,2,a,60,false);CHECK(!fake::purchases);
+    steps(q,2,0);steps(q,2,a,60);
     CHECK(!q.fallback && fake::purchases==1 && fake::points==1);
     puts("PASS rejected native skill attempt preserves points, offers fallback and waits for a new hold");
     fake::host=previous;
@@ -837,6 +850,7 @@ int main() {
     std::puts("PASS stale metadata clamp, missing grid and invalid dimensions");
     namespace craft=coop::couch_craft;
     yyc::CInstance second;
+    fake::guest=&second;
     couch_input::Pad pad{};
     fake::job=23;
     CHECK(!craft::Open(&first,&yyc::furnace) && !BagOpen());
@@ -1142,7 +1156,9 @@ int main() {
     fake::mealHp=0;fake::mealEnergy=5;
     grid[3]={54,5};share[54]=3;
     diner.hp=1;diner.energy=100;
-    Meal(&first);CHECK(!fake::debits && diner.hp==1);
+    CHECK(std::string(Meal(&first))=="energy full   need healing food" && !fake::debits && diner.hp==1);
+    fake::hostHp=2;
+    CHECK(std::string(HostMeal(&first))=="energy full   need healing food" && !fake::debits);
     diner.energy=10;
     Meal(&first);CHECK(diner.energy==15 && diner.hp==1 && share.at(54)==2);
     fake::hostHp=2;fake::hostEnergy=20;
@@ -1370,7 +1386,6 @@ int main() {
     // Personal's host suppression and Tick's movement result separately. No fake
     // input queue is advanced until both consumers have seen the same frame.
     fake::host=&first;
-    fake::guest=&second;
     fake::dispatch=true;
     auto report=[](unsigned buttons) {
         couch_input::Pad p{};
@@ -1412,6 +1427,14 @@ int main() {
         fake::primary=report(p1);
         HostStep(&first);
         return Tick(&first,&second,report(p2));
+    };
+    auto holdTravel=[&](int count) {
+        auto held=report(confirm); held.pressed=0;
+        for(int i=0;i<count;++i) {
+            fake::primary=report(0);
+            HostStep(&first);
+            Tick(&first,&second,held);
+        }
     };
     auto begin=[&]() {
         Reset();
@@ -1987,6 +2010,50 @@ int main() {
         fake::chestKind=0;
     }
     std::puts("PASS only a tower small chest or an identified museum reward is offered, always through native confirmation");
+    for(int hz:{30,38,60,120}) {
+        coop::ConfirmHold meter{};
+        int n=meter.Sample(0,0);
+        for(int i=1;i<hz;++i) {
+            n=meter.Sample(n,60000*i/hz);
+            CHECK(n>0 && n<60);
+        }
+        CHECK(meter.Sample(n,60000)==60);
+        CHECK(meter.Sample(59,610000)==1);
+    }
+    std::puts("PASS one-second shared holds at 30, 38, 60 and 120 Hz, with no free progress through a stall");
+    for(int owner:{1,2}) {
+        begin();fake::area=8;fake::stationX=149;fake::piece=165;
+        fake::guestY=28;yyc::puzzle.x=owner==1?first.x:second.x;
+        const int beforeTrip=fake::trips;
+        fake::usable=true;
+        auto start=[&]() {
+            frame(owner==1?confirm:0,owner==2?confirm:0);
+            if(owner==1) CHECK(HostStation(&yyc::puzzle));
+            CHECK(Confirmation().find(owner==1?"p1  hold a":"p2  hold a")!=std::string::npos);
+        };
+        auto hold=[&](int count) {
+            auto h=report(confirm);h.pressed=0;
+            while(count-->0) {
+                fake::primary=owner==1?h:report(0);
+                HostStep(&first);
+                Tick(&first,&second,owner==2?h:report(0));
+            }
+        };
+        if(owner==1) {
+            fake::primary=report(confirm);fake::primary.pressed=0;
+            CHECK(HostStation(&yyc::puzzle) && !TravelProgress());
+            frame(0,0);
+        }
+        start();hold(29);frame(0,0);CHECK(!TravelProgress() && fake::trips==beforeTrip);
+        start();hold(35);fake::blocker=333;hold(1);CHECK(!TravelProgress() && fake::trips==beforeTrip);
+        fake::blocker=-4;frame(0,0);
+        start();hold(29);++yyc::puzzle.x;hold(1);CHECK(!TravelProgress() && fake::trips==beforeTrip);
+        --yyc::puzzle.x;frame(0,0);
+        start();hold(58);CHECK(fake::trips==beforeTrip);
+        hold(1);CHECK(fake::trips==beforeTrip+1 && !TravelProgress() && !fake::shared && !fake::debits);
+        fake::changing=0;fake::piece=0;
+    }
+    std::puts("PASS both initiators must hold on the same visible travel target without releasing");
     for(int object:{165,171,185,192,197,198,203}) {
         begin();fake::area=8;fake::stationX=149;fake::piece=object;
         fake::guestY=28;yyc::puzzle.x=second.x;
@@ -1995,8 +2062,8 @@ int main() {
         fake::usable=true;fake::guestY=-9;frame(0,confirm);CHECK(Confirmation().empty());
         fake::guestY=28;fake::blocker=333;frame(0,confirm);CHECK(Confirmation().empty());
         fake::blocker=-4;frame(0,confirm);frame(0,confirm);
-        CHECK(fake::trips==beforeTrip && Confirmation()=="a again   enter together");
-        frame(0,confirm);frame(0,confirm);
+        CHECK(fake::trips==beforeTrip && Confirmation().find("hold a")!=std::string::npos);
+        holdTravel(58);CHECK(fake::trips==beforeTrip);holdTravel(1);
         CHECK(fake::trips==beforeTrip+1 && !fake::shared && !fake::debits && Confirmation().empty());
         fake::changing=0;fake::piece=0;
     }
@@ -2008,15 +2075,15 @@ int main() {
         frame(0,confirm);CHECK(Confirmation().empty());
         fake::guestY=-16;
         fake::barrier=123;frame(0,confirm);CHECK(Confirmation().empty());
-        fake::barrier=-4;frame(0,confirm);CHECK(Confirmation()=="a again   leave together");
+        fake::barrier=-4;frame(0,confirm);CHECK(Confirmation().find("hold a")!=std::string::npos);
         fake::changing=324;frame(0,confirm);CHECK(Confirmation().empty());
-        fake::changing=0;frame(0,confirm);CHECK(Confirmation()=="a again   leave together");
+        fake::changing=0;frame(0,confirm);CHECK(Confirmation().find("hold a")!=std::string::npos);
         frame(confirm,confirm);CHECK(Confirmation().empty());
         frame(up,confirm);CHECK(BagOpen(1) && Confirmation().empty());
         frame(cancel,0);frame(0,confirm);CHECK(!Confirmation().empty());
         fake::changing=287;frame(0,confirm);CHECK(Confirmation().empty() && fake::trips==beforeTrip);
         fake::changing=0;frame(0,confirm);CHECK(!Confirmation().empty());
-        frame(0,confirm);CHECK(fake::trips==beforeTrip+1 && !fake::shared && !fake::debits);
+        holdTravel(59);CHECK(fake::trips==beforeTrip+1 && !fake::shared && !fake::debits);
         fake::changing=0;fake::piece=0;
     }
     std::puts("PASS P2 leads back from four dungeons and three interiors while respecting range, barriers, P1 actions and fades");
@@ -2099,11 +2166,11 @@ int main() {
         fake::towerGear=0;fake::towerOffset=1;frame(0,confirm);CHECK(Confirmation().empty());
         fake::towerOffset=0;fake::towerSolved=true;frame(0,confirm);CHECK(Confirmation().empty());
         fake::towerSolved=false;fake::towerRoom=-4;frame(0,confirm);CHECK(Confirmation().empty());
-        fake::towerRoom=room;frame(0,confirm);CHECK(Confirmation()=="a again   enter together");
+        fake::towerRoom=room;frame(0,confirm);CHECK(Confirmation().find("hold a")!=std::string::npos);
         fake::towerRoom=room==21?18:room+1;
         frame(0,confirm);CHECK(!Confirmation().empty() && fake::trips==beforeTrip);
         fake::towerRoom=room;frame(0,confirm);CHECK(!Confirmation().empty() && fake::trips==beforeTrip);
-        frame(0,confirm);CHECK(fake::trips==beforeTrip+1 && !fake::debits);
+        holdTravel(59);CHECK(fake::trips==beforeTrip+1 && !fake::debits);
         fake::piece=fake::changing=0;
     }
     std::puts("PASS four Galaxy tower destinations respect native gear, route and reward checks and re-confirm changes");
@@ -2112,10 +2179,10 @@ int main() {
         const int beforeTrip=fake::trips;
         frame(0,confirm);CHECK(Confirmation().empty());
         fake::guestY=16;fake::usable=false;frame(0,confirm);CHECK(Confirmation().empty());
-        fake::usable=true;frame(0,confirm);CHECK(Confirmation()=="a again   leave together");
+        fake::usable=true;frame(0,confirm);CHECK(Confirmation().find("hold a")!=std::string::npos);
         fake::galaxyReward=true;frame(0,confirm);CHECK(Confirmation().empty() && fake::trips==beforeTrip);
         fake::galaxyReward=false;frame(0,confirm);CHECK(!Confirmation().empty());
-        frame(0,confirm);CHECK(fake::trips==beforeTrip+1 && !fake::debits);
+        holdTravel(59);CHECK(fake::trips==beforeTrip+1 && !fake::debits);
         fake::piece=fake::changing=0;
     }
     fake::guestY=0;

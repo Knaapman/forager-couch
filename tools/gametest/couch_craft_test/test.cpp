@@ -1,6 +1,7 @@
 // Standalone doubles. Synthetic game objects and a few representative item
 // rows. No Steam, game assets, saves, hooks or controller API calls.
 #include "yyc.h"
+#include "couch_craft.h"
 #include "couch_home.h"
 #include "couch_items.h"
 #include "gui.h"
@@ -23,6 +24,7 @@ namespace sim {
 using namespace yyc;
 CInstance p1{1,22,0},p2{2,22,100},station{100,501,0},other{101,501,100};
 std::map<int,int> bag;
+std::map<int,int> stockQueries;
 std::map<int,int> spent;
 std::vector<double> cost;
 // Most scenarios need a single mutable price. Mixed recipe books also
@@ -36,6 +38,7 @@ const std::vector<double>& Price(int id) {
 std::string note;
 std::map<int,std::string> labels;
 bool missingSlot=false,menu=false,locked=false,failedWrite=false,brokenBag=false;
+bool replaced=false;
 int fresh=0;
 int debits=0,gains=0,reads=0,time=90,limit=10,failItem=-1,jobSize=2,rowSize=7,fault=0,recipient=0;
 std::set<std::string> text;
@@ -46,12 +49,14 @@ double originX=0,originY=0,panelScale=1,previousEnd=0;
 
 namespace yyc {
 CInstance* FindInstance(int id) {
-    if(id==1) return &sim::p1;
+    static CInstance replacement{1,22,0};
+    if(id==1) return sim::replaced?&replacement:&sim::p1;
     if(id==2) return &sim::p2;
     return id==100?&sim::station:id==101?&sim::other:nullptr;
 }
 bool IsDeactivated(const CInstance* actor) { return actor->asleep; }
 double GetBuiltinReal(CInstance* actor,uint32_t key) {
+    CHECK(actor!=&sim::p1 || !sim::replaced);
     if(key==va::YYVar_id) return actor->id;
     if(key==va::YYVar_object_index) return actor->kind;
     if(key==va::YYVar_x) return actor->x;
@@ -154,13 +159,16 @@ RValue* __cdecl Item(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
     *out=Real(args[1]->real==7?sim::time:unlocked);return out;
 }
 RValue* __cdecl Stock(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
+    CHECK(!sim::replaced && !sim::p1.asleep);
     CHECK(argc==1);const auto it=sim::bag.find(int(args[0]->real));
+    ++sim::stockQueries[int(args[0]->real)];
     *out=Real(it==sim::bag.end()?0:it->second);return out;
 }
 RValue* __cdecl Max(CInstance*,CInstance*,RValue* out,int argc,RValue**) {
     CHECK(argc==1);*out=Real(sim::limit);return out;
 }
 RValue* __cdecl Remove(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
+    CHECK(!sim::replaced && !sim::p1.asleep);
     CHECK(argc==2); ++sim::debits;
     const int id=int(args[0]->real);
     if(id!=sim::failItem) {
@@ -169,6 +177,7 @@ RValue* __cdecl Remove(CInstance*,CInstance*,RValue* out,int argc,RValue** args)
         CHECK(qty>=0);
         if(!qty) sim::bag.erase(id);
     }
+    if(sim::fault==13 && sim::debits==1) sim::replaced=true;
     if(sim::debits==4) {
         switch(sim::fault) {
         case 1: sim::station.x+=1; break;
@@ -183,13 +192,19 @@ RValue* __cdecl Remove(CInstance*,CInstance*,RValue* out,int argc,RValue** args)
         case 10: sim::jobSize=3; break;
         case 11: sim::time=10; break;
         case 12: sim::missingSlot=true; break;
+        case 14: sim::p1.asleep=true; break;
+        case 15: sim::station.x+=1;sim::other.x+=1;break;
+        case 16: coop::couch_craft::Close(2);break;
+        case 17: sim::p2.asleep=true;break;
         }
     }
     return out;
 }
 RValue* __cdecl Gain(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
+    CHECK(!sim::replaced && !sim::p1.asleep);
     CHECK(argc==2); ++sim::gains;
     sim::bag[int(args[0]->real)]+=int(args[1]->real);
+    if(sim::fault==15) sim::replaced=true;
     return out;
 }
 template<> ScriptFn At<ScriptFn>(uint32_t key) {
@@ -213,7 +228,7 @@ bool Backpack(yyc::CInstance* first,std::map<int,int>& counts) {
     counts=sim::bag;return !sim::brokenBag;
 }
 void ReconcileSpend(yyc::CInstance* first,const std::map<int,int>& before) {
-    CHECK(first==&sim::p1);
+    CHECK(first==&sim::p1 && !sim::replaced && !sim::p1.asleep);
     for(auto [id,n]:before) {
         const auto it=sim::bag.find(id);
         const int used=n-(it==sim::bag.end()?0:it->second);
@@ -258,7 +273,7 @@ using namespace coop::couch_craft;
 void Ready() {
     p1={1,22,0};p2={2,22,100};station={100,501,0};other={101,501,100};
     bag={{0,24},{1,20},{3,8},{4,10}}; cost={0,3,1,1,3,1,4,2};
-    missingSlot=menu=locked=failedWrite=brokenBag=false;
+    missingSlot=menu=locked=failedWrite=brokenBag=replaced=false;
     fresh=0;
     debits=gains=reads=0;time=90;limit=10;failItem=-1;jobSize=2;
     rowSize=7;fault=recipient=0;
@@ -533,6 +548,117 @@ void RecipeBooks() {
     Reset();Ready();
 }
 
+void IngredientBooks() {
+    constexpr unsigned start=XINPUT_GAMEPAD_START, pin=XINPUT_GAMEPAD_RIGHT_THUMB,
+        list=XINPUT_GAMEPAD_LEFT_THUMB, rt=couch_input::kRT, right=XINPUT_GAMEPAD_DPAD_RIGHT,
+        a=XINPUT_GAMEPAD_A,b=XINPUT_GAMEPAD_B,x=XINPUT_GAMEPAD_X,rb=XINPUT_GAMEPAD_RIGHT_SHOULDER;
+    auto refresh=[] {for(int i=0;i<20;++i) Observe(&p1,&p2,false);};
+    auto bottle=[] {
+        Reset();Ready();rowSize=13;cost.clear();
+        prices={{112,{30,2,20,4}},{30,{22,2,4,1}},{4,{0,2}},{20,{7,3}}};
+        labels={{112,"bottle"},{30,"glass"},{4,"coal"},{0,"wood"},
+                {22,"sand"},{20,"thread"},{7,"fiber"}};
+        bag={{30,6},{20,12},{0,1},{4,3}};
+        lockedItems={30};
+    };
+    for(int who:{1,2}) {
+        bottle();
+        auto* target=who==1?&station:&other;
+        const auto initial=bag;
+        CHECK(Inspect(&p1,target,who));
+        Press(who,right);Press(who,start);Frame(who);
+        CHECK(Shows("forge") && Shows("bottle") && Shows("x next") && Shows("rt open"));
+        Press(who,rt);Frame(who);
+        CHECK(Shows("furnace") && Shows("glass") && Shows("sand") && Shows("locked"));
+        Press(who,rt);Frame(who);
+        CHECK(Shows("coal") && Shows("wood") && !Shows("rt open"));
+        Press(who,right);Press(who,pin);Press(who,a);
+        CHECK(Progress(who).find("need 3 wood")!=std::string::npos);
+        Press(who,b);Frame(who);CHECK(Shows("glass") && !Shows("wood"));
+        Press(who,b);Frame(who);CHECK(Shows("bottle") && Shows("x2"));
+        Press(who,x);Press(who,rt);Frame(who);
+        CHECK(Shows("sewing station") && Shows("thread") && Shows("fiber"));
+        Press(who,start);Frame(who);
+        CHECK(ForOwner(who).quantity==2 && !ForOwner(who).book.open && !menu);
+        CHECK(!debits && !gains && initial==bag && !target->runs);
+    }
+    std::puts("PASS either pad browses verified cross-station chains, pins a component and returns to the unchanged unpaid order");
+
+    bottle();CHECK(Inspect(&p1,&station,1));Press(1,start);
+    labels[30]="glass shard";Press(1,rt);Frame(1);
+    CHECK(Shows("bottle") && !Shows("sand") && !Shows("x next"));
+    prices[20]={7,3,7,5};Press(1,rt);Frame(1);
+    CHECK(Shows("bottle") && !Shows("rt open"));
+    Press(1,rt|a);Press(1,pin|a);CHECK(Progress(1).empty() && !debits && !menu);
+    Press(1,b);prices[20]={7,3};labels[30]="glass";
+    Press(1,start);Press(1,rt);prices[30]={22,1};Press(1,rt);Frame(1);
+    CHECK(Shows("recipe changed") && !Shows("rt open") && !Shows("wood") && !debits);
+    std::puts("PASS changed labels, malformed ingredient prices and stale parent recipes cannot create misleading links or purchases");
+
+    std::array<coop::couch_skills::Copy,64> skills{};
+    skills[4]={"Example",{"- Unlocks Royal Steel.","- Allows you to craft","Glass."}};
+    CHECK(UnlockHint(skills,"GLASS")=="Example");
+    CHECK(UnlockHint(skills,"royal steel")=="Example");
+    CHECK(UnlockHint(skills,"steel").empty());
+    skills[8]={"Other",{"- Unlocks Glass."}};
+    CHECK(UnlockHint(skills,"glass").empty());
+    skills[9]={"Wrong",{"- Makes steel cheaper.","- Unlocks Steel if you buy two."}};
+    CHECK(UnlockHint(skills,"steel").empty() && UnlockHint(skills,"coal").empty());
+    std::puts("PASS only a unique explicit local skill benefit produces an unlock hint, with ambiguous and partial matches omitted");
+
+    Reset();Ready();rowSize=13;station.kind=other.kind=kFurnace;cost={0,2};
+    labels={{0,"wood"},{4,"coal"}};bag={{0,10}};
+    CHECK(Inspect(&p1,&station,1) && Inspect(&p1,&other,2));
+    for(int who:{1,2}) {
+        Press(who,start);
+        for(int i=0;i<3;++i) Press(who,right);
+        Press(who,pin);Press(who,list);Frame(who);
+        CHECK(Shows("my list") && Shows("10 / 8") && Progress(who).find("ready")!=std::string::npos);
+    }
+    Press(2,x);Frame(2);
+    CHECK(Shows("team list") && Shows("10 / 16") && text.count("6") && Shows("no items reserved"));
+    CHECK(Progress(2)=="team   need 6 wood" && Progress(1).find("ready")!=std::string::npos);
+    stockQueries.clear();bag[0]=16;refresh();
+    CHECK(stockQueries.size()==1 && stockQueries.at(0)==1 && Progress(2)=="team   materials ready");
+    bag[0]=-1;refresh();Frame(2);
+    CHECK(Shows("? / 16") && Progress(2)=="team   check stock");
+    bag[0]=10;Press(1,b);Press(1,pin);Frame(2);
+    CHECK(Shows("10 / 8") && Progress(1).empty() && Progress(2)=="team   materials ready");
+    Press(2,a);Press(2,rt);Press(2,pin);Press(2,b);Press(2,b);Press(2,b);
+    CHECK(Progress(2)=="team   materials ready" && !debits && !gains && !menu);
+    Reset();CHECK(!combined[0] && !combined[1] && Progress(2).empty());
+    std::puts("PASS opt-in team lists add both requested quantities before one shared stock read and preserve each pad's display preference");
+
+    Ready();rowSize=13;cost.clear();station.kind=kFurnace;other.kind=510;
+    prices={{39,{28,1,31,2,32,3,33,4,34,5,4,6}},{85,{10,4,24,2,4,1}}};
+    labels={{39,"royal steel"},{85,"bomb"},{10,"ore"},{24,"iron"},{4,"coal"}};
+    screenW=640;screenH=480;bag.clear();
+    CHECK(Inspect(&p1,&station,1) && Inspect(&p1,&other,2));
+    for(int who:{1,2}) {Press(who,start);Press(who,pin);Press(who,list);Press(who,x);}
+    for(int who:{1,2}) {
+        Frame(who);
+        CHECK(Shows("1/2") && Shows("0 / 7") && Shows("royal steel") && Shows("bomb"));
+        Press(who,rb);Frame(who);CHECK(Shows("2/2") && Shows("iron") && Shows("ore"));
+    }
+    prices[39].clear();refresh();Frame(2);
+    CHECK(!Shows("1/2") && Shows("0 / 1") && !Shows("royal steel") && !debits && !gains);
+    screenW=1280;screenH=720;
+    std::puts("PASS two-page team plans combine common materials and collapse safely after one pin expires on small split views");
+
+    bottle();CHECK(Inspect(&p1,&station,1));Press(1,start);Press(1,pin);Press(1,b);Press(1,b);
+    Busy(station,1);Press(1,x);Press(1,b);refresh();
+    CHECK(note.empty() && Progress(1,0).find("bottle")!=std::string::npos);
+    CHECK(Progress(1,1).find("2 left   50%")!=std::string::npos && Progress(2).empty());
+    station.asleep=true;refresh();CHECK(Progress(1,1)==Progress(1,0) && note.empty());
+    station.asleep=false;station.runs=1;station.goal=0;refresh();
+    CHECK(Progress(1,1).find("1 left")!=std::string::npos && Progress(1,1).find("%")==std::string::npos);
+    Finish(station);refresh();
+    CHECK(recipient==1 && note=="item 54   station free" && Progress(1,1)==Progress(1,0));
+    note.clear();refresh();CHECK(note.empty() && !menu && !debits && !gains);
+    Reset();Ready();
+    std::puts("PASS watched jobs rotate with pin shortages without repeated popups and report only a verified idle station");
+}
+
 void FurnaceBatches() {
     constexpr unsigned X=XINPUT_GAMEPAD_X, A=XINPUT_GAMEPAD_A, RT=couch_input::kRT;
     constexpr unsigned big=RT|X;
@@ -663,9 +789,9 @@ void FurnaceBatches() {
     auto r=hostPanel.recipes.front();
     bool uncertain=false;
     for(int count:{-1,0,101,(std::numeric_limits<int>::max)()})
-        CHECK(!Start(&p1,&p1,hostPanel.target,r,count,uncertain,1) && !debits);
+        CHECK(!Start(&p1,p1.id,&p1,hostPanel.target,r,count,uncertain,1) && !debits);
     r.recognized=true;
-    CHECK(!Start(&p1,&p1,hostPanel.target,r,100,uncertain,1) && !debits);
+    CHECK(!Start(&p1,p1.id,&p1,hostPanel.target,r,100,uncertain,1) && !debits);
     CHECK(TotalCost((std::numeric_limits<int>::max)(),100)<0 && TotalCost(21474836,100)==2147483600);
     CHECK(TotalCost(21474837,100)<0 && TotalCost(1,0)<0 && TotalCost(-1,5)<0);
     std::puts("PASS learned and secondary furnace recipes retain normal limits, oversized inputs and product overflow are rejected");
@@ -693,6 +819,7 @@ int main() {
         Right=XINPUT_GAMEPAD_DPAD_RIGHT,RB=XINPUT_GAMEPAD_RIGHT_SHOULDER;
     FurnaceBatches();
     RecipeBooks();
+    IngredientBooks();
     Ready();
     for(int k=0;k<200;++k) Observe(&p1,&p2,false);
     CHECK(reads==0);
@@ -938,14 +1065,28 @@ int main() {
     std::puts("PASS large native demonstration deduplicates recognized recipes and retains quick batch limit");
 
     for(int i=1;i<=12;++i) {
-        Teach();CHECK(Inspect(&p1,&station,1));const auto initial=bag;
+        Teach();CHECK(Inspect(&p1,&station,1));auto initial=bag;
         fault=i;
         Press(1,A);
+        if(i==9) {
+            --initial.at(4); // unrelated consumption is not part of this refund
+            CHECK(note=="check station and materials");
+        }
         CHECK(!Active(1) && bag==initial && debits==4);
         CHECK(station.item==(i==4?72:-4) && station.runs==(i==4?3:0));
         CHECK(gains==(i==8?3:4));
     }
     std::puts("PASS station and payment revalidation after the final charge prevents double refunds and queue replacement");
+    for(int i=13;i<=17;++i) {
+        Teach();CHECK(Inspect(&p1,&other,2));const auto initial=bag;
+        fault=i;
+        Press(2,A);
+        CHECK(!Active(2) && other.item==-4 && other.runs==0 && spent.empty());
+        CHECK(debits==(i==13?1:4));
+        if(i<=15) CHECK(note=="check station and materials" && gains==(i==15?1:0));
+        else CHECK(gains==4 && bag==initial);
+    }
+    std::puts("PASS debit and refund callbacks stop on a replaced or deactivated host and safely handle panel or guest loss");
 
     Teach();
     CHECK(Inspect(&p1,&other,2));Press(2,Right);

@@ -8,7 +8,9 @@ namespace coop::couch_craft {
 bool Supports(yyc::CInstance* station);
 void Observe(yyc::CInstance* first,yyc::CInstance* second,bool menu);
 void Reset();
-// Session-only shopping list. The HUD reads a cached string, never game state.
+// Each pad has one recipe pin, an independent personal/team display
+// preference and one optional job watch. The HUD cycles cached lines.
+// The book and its ingredient pages never submit a crafting order.
 std::string Progress(int owner,unsigned page=0);
 // Both panels run on the game thread. The first player holds the shared materials.
 bool Open(yyc::CInstance* first, yyc::CInstance* station, int owner=2);

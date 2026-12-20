@@ -6,6 +6,8 @@
 #include "couch_perks.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
@@ -35,7 +37,21 @@ constexpr uint32_t kRoomWidth = 0x01AD8748, kRoomHeight = 0x01AD88E8; // skillta
 constexpr int kGameMode = 0x527;
 constexpr uint32_t kIsMenuOpen = 0x00835040;
 constexpr int kInvulFrames = 0x5A7; // session.cpp RespawnIfDead
-constexpr int kRescueWindow = 720, kAssistFrames = 90;
+// Rescue prompts show real seconds even if the runner drops below 60 FPS.
+// Use a high-resolution monotonic timestamp; a nominal 60 Hz frame is 1000
+// units and a 30 Hz frame is 2000. All other combat logic stays step-based.
+constexpr int kSecond=60000, kRescueWindow=12*kSecond, kAssistTime=3*kSecond/2;
+#ifdef COUCH_ACTOR_SELFTEST
+int64_t offlineClock=0;
+int64_t RescueNow() { return offlineClock; }
+#else
+int64_t RescueNow() {
+    using Stamp=std::chrono::duration<int64_t,std::ratio<1,kSecond>>;
+    return std::chrono::duration_cast<Stamp>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+#endif
+constexpr int kReviveProtection=120;
+constexpr int kHealthMax=0x576, kEnergy=0x1DF, kEnergyMax=0x1E2;
 constexpr int kDodgeCooldown = 45;
 constexpr float kDodgeCost = 4;
 struct Dodge {
@@ -44,11 +60,11 @@ struct Dodge {
     bool consumeX=false;
 };
 struct Rescue {
-    int player = -1;
+    int player = -1, down = 0;
     int remaining = 0, window = kRescueWindow;
-    int progress = 0;
-    int cooldown = 0;
-    bool abort = false, missing = false, distant = false;
+    int progress = 0, delta = 0;
+    int64_t previous = 0;
+    bool abort = false, missing = false, distant = false, armed = false, paused = false;
     bool failed = false;
     double fatalHp = 0;
 };
@@ -57,7 +73,7 @@ struct Local {
     int slot = -1, room = -1, world = -1, player = -1;
     float x = 0, y = 0, aimX = 1, aimY = 0;
     float facing = 1, stride = 0;
-    int revive = 0, exhaust = 0, recoil = 0;
+    int exhaust = 0, recoil = 0;
     int cooldown = 0, invulnerable = 0;
     double previousHp=-1;
     unsigned frames = 0;
@@ -70,6 +86,7 @@ struct Local {
     Rescue rescue;
 };
 Local g;
+std::atomic<bool> rescueInput{false};
 // Some builds step the skill tree's temporary avatar. Never attach a
 // companion to it. Only resume in the room and save we actually left.
 struct ReturnSeat {int slot=-1, pad=-1, wait=0, room=-1;} returning;
@@ -135,7 +152,8 @@ bool Unobstructed(CInstance* p1,float x,float y,float tx,float ty) {
     return !IsInterior(g.room) || CallReal(p1,"collision_line",{x,y-2.,tx,ty-2.,kInteriorExit,1,1})<=0;
 }
 void Regroup(CInstance* p1, float x, float y, const Limits& view) {
-    g.dodge.frames=g.revive=g.recall=0;
+    g.dodge.frames=g.rescue.progress=g.recall=0;
+    g.rescue.armed=false;
     g.x = x;
     g.y = y;
     // Try all eight neighbouring directions before accepting an overlap.
@@ -160,10 +178,10 @@ bool DodgeStep(CInstance* p2,const couch_input::Pad& pad,const Limits& view) {
     if(d.cooldown>0) --d.cooldown;
     if(d.frames>0) --d.frames;
     if(!(pad.down&XINPUT_GAMEPAD_X)) d.consumeX=false;
-    if(P1Down()) d.frames=0;
     if((pad.down&couch_input::kLT) && (pad.pressed&XINPUT_GAMEPAD_X)) {
         d.consumeX=true;
-        if(!d.cooldown && !P1Down() && !(pad.down&XINPUT_GAMEPAD_B)) {
+        const bool assisting=P1Down() && (pad.down&XINPUT_GAMEPAD_A);
+        if(!d.cooldown && !assisting && !(pad.down&XINPUT_GAMEPAD_B)) {
             if(home::Data().energy<kDodgeCost) {
                 home::Notify("too tired to dodge");
                 return false;
@@ -369,75 +387,121 @@ bool Reachable(CInstance* p1,float px,float py,float range) {
 }
 // Either survivor can be stranded on the wrong side of an obstacle.
 // Charging gets P2 back beside the lead player. It neither heals anyone
-// nor contributes frames to the separate nearby revive.
+// nor contributes time to the separate nearby revive.
 bool HoldRegroup(CInstance* p1,float px,float py,const couch_input::Pad& pad,const Limits& view) {
     constexpr unsigned chord=couch_input::kLT|XINPUT_GAMEPAD_B;
     if((pad.down&chord)!=chord) {g.recall=0;return false;}
-    if(++g.recall>=kAssistFrames) {
+    g.recall+=g.rescue.delta;
+    if(g.recall>=kAssistTime) {
         Regroup(p1,px,py,view);
         home::Dirty();
-        if(!P1Down()) home::Notify("p1 stay close to revive");
+        if(P2Down()) home::Notify("p1 hold a nearby",1);
     }
     return true;
 }
-void Downed(CInstance* p1,float px,float py,const couch_input::Pad& pad,const Limits& view) {
-    auto& p = home::Data();
-    if(!Reachable(p1,px,py,27)) {
-        g.revive=0;
-        HoldRegroup(p1,px,py,pad,view);
-        return;
-    }
-    g.recall=0;
-    if (++g.revive >= kAssistFrames) {
-        p.hp = (std::max)(1.f,std::ceil(p.hpMax/2));
-        p.energy = (std::max)(p.energy,30.f);
-        g.invulnerable = 120;
-        g.revive = g.exhaust = 0;
-        puppet::SetEnemiesSeeAll(true);
-        home::Dirty();
-        home::Notify("p2 revived");
-        if(balance::meter.running) ++balance::meter.sample.revives;
-        Log("couch: P1 revived P2");
-    }
+void InterruptAssist() {
+    g.rescue.progress=g.recall=0;
+    g.rescue.armed=false;
+}
+
+double HalfHearts(double capacity) {
+    return (std::max)(1.,std::ceil(capacity*.5));
+}
+double ReviveEnergy(double current,double cap) {
+    return std::clamp(current,(std::min)(cap,30.),cap);
+}
+void RestorePartner(bool respawn=false) {
+    auto& p=home::Data();
+    // A native party defeat returns the host at one heart. Only an
+    // uninterrupted assist earns the more generous half-heart-bar heal.
+    p.hp=respawn?1.f:float(HalfHearts(p.hpMax));
+    p.energy=float(ReviveEnergy(p.energy,p.energyMax));
+    g.invulnerable=kReviveProtection;
+    g.exhaust=0;
+    puppet::SetEnemiesSeeAll(true);
+    home::Dirty();
 }
 void WritePlayerStat(int id, int slot, double n) {
     auto value=yyc::Real(n);
     yyc::SetVar(id,slot,&value);
 }
 
-void HelpP1(CInstance* p1, const couch_input::Pad& pad, float px, float py) {
+double PlayerStat(int id,int key,double fallback) {
+    yyc::RValue v{};
+    const auto n=yyc::GetVar(id,key,&v) && yyc::IsNumber(v)?yyc::ToReal(v):fallback;
+    yyc::Free(&v);
+    return std::isfinite(n)?n:fallback;
+}
+
+void RestoreHost(int id) {
+    // Match the native stat slots used by HostMeal. Never copy P2's
+    // individual capacity or invent energy if the host fields are absent.
+    const auto cap=couch_perks::Capacity(PlayerStat(id,kHealthMax,0),0,1,1,20);
+    const auto energy=PlayerStat(id,kEnergy,-1),limit=PlayerStat(id,kEnergyMax,-1);
+    WritePlayerStat(id,yyc::slot::hp,HalfHearts(cap));
+    if(energy>=0 && energy<30 && energy<=limit && limit>=10 && limit<=100000)
+        WritePlayerStat(id,kEnergy,ReviveEnergy(energy,limit));
+    WritePlayerStat(id,kInvulFrames,kReviveProtection);
+}
+
+// Require a release after knockdown, transfer, regroup or disconnection.
+// The first deliberate A starts the hold. Walking away or changing rooms
+// cannot carry progress over to a different target.
+void Assist(CInstance* p1,const couch_input::Pad& survivor,float px,float py) {
     auto& r=g.rescue;
-    if (!P1Down() || r.abort || home::Data().hp<=0) return;
-    if ((pad.down & XINPUT_GAMEPAD_A) && Reachable(p1,px,py,26)) {
-        if (++r.progress >= kAssistFrames) {
-            WritePlayerStat(r.player,yyc::slot::hp,1);
-            WritePlayerStat(r.player,kInvulFrames,120);
-            r={};
-            r.cooldown=600;
-            home::Notify("p1 revived",1);
-            if(balance::meter.running) ++balance::meter.sample.revives;
-            Log("couch: P2 revived P1");
-        }
-    } else r.progress=0;
+    if(!Reviving() || r.abort || r.missing || !survivor.connected) return;
+    r.distant=!Reachable(p1,px,py,26);
+    if(!(survivor.down&XINPUT_GAMEPAD_A)) {
+        r.progress=0;
+        r.armed=true;
+        return;
+    }
+    if(!r.armed || r.distant || (!r.progress && !(survivor.pressed&XINPUT_GAMEPAD_A))) {
+        r.progress=0;
+        r.armed=false;
+        return;
+    }
+    r.progress+=r.delta;
+    if(r.progress<kAssistTime) return;
+    const int down=r.down;
+    if(down==1) {
+        if(home::Data().hp<=0) return; // the helper fell on this very step
+        RestoreHost(r.player);
+    } else {
+        // Host damage may have arrived after Begin Step on the last hold.
+        if(PlayerStat(r.player,yyc::slot::hp,0)<1) return;
+        RestorePartner();
+    }
+    r={};
+    rescueInput=false;
+    g.recall=0;
+    couch_input::GuardGuestExit();
+    home::Notify(down==1?"p1 revived":"p2 revived",down);
+    if(balance::meter.running) ++balance::meter.sample.revives;
+    Log("couch: P%d revived P%d",3-down,down);
 }
 } // namespace
 
 bool Active() { return g.joined; }
-bool P1Down() { return g.joined && g.rescue.remaining>0; }
+bool Reviving() { return g.joined && g.rescue.remaining>0; }
+bool P1Down() { return Reviving() && g.rescue.down==1; }
+bool P2Down() { return Reviving() && g.rescue.down==2; }
+bool BlockRescueA() { return rescueInput.load(); }
 RescueMeter RescueState() {
     const auto& r=g.rescue;
-    const bool first=P1Down();
-    const bool distant=first?r.distant:!g.revive;
-    const int progress=distant?g.recall:(first?r.progress:g.revive);
-    return {r.missing,distant,(r.remaining+59)/60,double(r.remaining)/r.window,
-            double(progress)/kAssistFrames};
+    return {r.missing,r.distant,(r.remaining+kSecond-1)/kSecond,double(r.remaining)/r.window,
+            double(r.distant?g.recall:r.progress)/kAssistTime};
 }
 bool NativeDeathActive() {return g.joined && g.rescue.failed;}
 
 // Do this once, before the original death screen polls its controller.
 // The ordinary Tick path is suspended while the game resolves a death.
 static void NativeDeath(CInstance* first) {
+    if(g.rescue.failed) return;
+    rescueInput=false;
+    g.rescue={};
     g.rescue.failed=true;
+    g.recall=0;
     home::ResetPanel();
     couch_items::Reset();
     StopViews(first);
@@ -459,69 +523,93 @@ struct PartyCheck {
     }
 };
 
-// Begin Step is the original game's death check. A rescue only suspends an
-// observed fatal state. Keep one valid heart while waiting, including for any
-// autosave. On failure replay the original HP just before native Begin Step.
+// Begin Step owns the native defeat check. A fallen host temporarily keeps
+// one heart so the engine still has a live avatar. Regular game saves stay
+// enabled and can persist this value. Never transfer an old fatal hit to a
+// new world or avatar. Fresh world joins recover saved zero HP in Tick.
 void BeforeP1Step(CInstance* p1) {
     auto& r=g.rescue;
-    if (!g.joined || !p1) return;
+    if(!g.joined || !p1) return;
     const int room=int(GetBuiltinReal(p1,yyc::va::YYVar_room));
-    if (!IsPartyRoom(room)) { r={}; return; }
     const int world=WorldSlot();
-    if (g.world>=0 && world>=0 && world!=g.world) { r={}; return; }
     const int id=int(GetBuiltinReal(p1,yyc::va::YYVar_id));
-    const bool arriving=g.room!=room || g.player!=id;
-    // Never replay the old avatar's fatal hit on its replacement. A move
-    // between playable rooms keeps the party's rescue cooldown. A pending
-    // rescue can follow only the original avatar, with a fresh hold.
-    if (P1Down() && r.player!=id) { r={}; return; }
-    if (arriving) {
-        g.previousHp=-1;
-        r.progress=0;
-    }
-    if (!P1Down()) {
-        yyc::RValue hp{};
-        const bool valid=yyc::GetVar(id,yyc::slot::hp,&hp) && yyc::IsNumber(hp)
-                         && std::isfinite(yyc::ToReal(hp));
-        const double n=valid ? yyc::ToReal(hp) : 0.;
-        yyc::Free(&hp);
-        if (!valid) return;
-        if(g.previousHp>n && couch_items::BagOpen(1)) home::Alert(1);
-        g.previousHp=n;
-        if (n>=1) {
-            // A native revival must also restore P2 control.
-            if (r.failed) {
-                r.failed=false;
-                r.cooldown=600;
-                g.returnAfterDeath=true;
-            } else if (r.cooldown>0) --r.cooldown;
-            return;
-        }
-        if (r.failed) return;
-        if (arriving || r.cooldown>0) { NativeDeath(p1); return; }
-        const auto* mode=yyc::GlobalVar(kGameMode);
-        if (!mode || !yyc::IsNumber(*mode) || yyc::ToReal(*mode)!=0 || !home::Config().enabled ||
-            home::Data().hp<=0 || !puppet::Instance(kPeer) || couch_items::NativeUI(p1) ||
-            home::SettingsOpen() || couch_input::SharedMenu()) { NativeDeath(p1); return; }
-        couch_items::ClosePersonal();
-        r.player=id;
-        r.fatalHp=n;
-        const auto& rules=home::Config().combat;
-        r.window=r.remaining=rules.Valid()?60*rules.rescue:kRescueWindow;
-        if(balance::meter.running) ++balance::meter.sample.falls;
-        home::Notify("p1 down   hold a nearby",1);
-        Log("couch: P1 down id=%d hp=%.1f",id,n);
-    } else if (r.abort || --r.remaining<=0 || home::Data().hp<=0 ||
-               (!arriving && !puppet::Instance(kPeer)) || !home::Config().enabled) {
-        WritePlayerStat(id,kInvulFrames,0);
-        WritePlayerStat(id,yyc::slot::hp,r.fatalHp);
-        Log("couch: P1 rescue failed, native death check hp %.1f",r.fatalHp);
+    if(!IsPartyRoom(room) || (g.world>=0 && world>=0 && world!=g.world) ||
+       (Reviving() && r.player!=id)) {
         r={};
-        NativeDeath(p1);
+        rescueInput=false;
         return;
     }
-    WritePlayerStat(id,yyc::slot::hp,1);
-    WritePlayerStat(id,kInvulFrames,2);
+    const bool arriving=g.room!=room || g.player!=id;
+    if(arriving) {
+        g.previousHp=-1;
+        InterruptAssist();
+    }
+    yyc::RValue hp{};
+    const bool valid=yyc::GetVar(id,yyc::slot::hp,&hp) && yyc::IsNumber(hp)
+                     && std::isfinite(yyc::ToReal(hp));
+    const double n=valid ? yyc::ToReal(hp) : 0.;
+    yyc::Free(&hp);
+    if(!valid) { InterruptAssist();r.paused=true;r.delta=0;return; }
+    if(g.previousHp>n && couch_items::BagOpen(1)) home::Alert(1);
+    g.previousHp=n;
+    if(r.failed) {
+        if(n>=1) {r={};g.returnAfterDeath=true;}
+        return;
+    }
+    const bool first=n<1;
+    const bool second=home::Data().hp<=0;
+    if(!Reviving()) {
+        if(!first && (!second || g.returnAfterDeath)) return;
+        const auto* mode=yyc::GlobalVar(kGameMode);
+        if(arriving || !mode || !yyc::IsNumber(*mode) || yyc::ToReal(*mode)!=0 ||
+           !home::Config().enabled || !puppet::Instance(kPeer) || (first && second)) {
+            if(first) NativeDeath(p1);
+            return;
+        }
+        // A private panel, pending purchase or borrowed controller cannot
+        // supply the first rescue press. Keep the native menu closable.
+        if(home::SettingsOpen()) home::ResetPanel();
+        couch_items::ClosePersonal();
+        if(couch_input::SharedMenu()) couch_input::SetSharedMenu(false);
+        r={};
+        r.player=id;
+        r.down=first?1:2;
+        r.fatalHp=first?n:0;
+        const auto& rules=home::Config().combat;
+        r.window=r.remaining=rules.Valid()?kSecond*rules.rescue:kRescueWindow;
+        r.paused=couch_items::NativeUI(p1);
+        r.previous=RescueNow();
+        if(first && balance::meter.running) ++balance::meter.sample.falls;
+        home::Notify(first?"p1 down   hold a nearby":"p2 down   hold a nearby",first?2:1);
+        Log("couch: P%d down host=%d window=%ds",r.down,id,r.window/kSecond);
+    } else {
+        const bool both=P1Down()?second:first;
+        const bool failed=r.abort || both || (!arriving && !puppet::Instance(kPeer)) ||
+                          !home::Config().enabled;
+        // Always resample, including menus, transitions and unplugged
+        // pads. Only active gameplay spends the countdown; unplugging a
+        // pad cancels the hold but cannot stop time in a running world.
+        const auto now=RescueNow(),elapsed=now-r.previous;
+        r.previous=now;
+        const bool gap=elapsed<0 || elapsed>kSecond/4;
+        if(gap) InterruptAssist(); // frame stalls cannot finish a hold
+        const bool resuming=r.paused;
+        r.paused=arriving || couch_items::NativeUI(p1);
+        r.delta=resuming || r.paused || gap ? 0 : (std::min)(int(elapsed),kSecond/10);
+        if(failed || (r.remaining-=r.delta)<=0) {
+            const double fatal=r.down==1?r.fatalHp:first?n:0;
+            WritePlayerStat(id,kInvulFrames,0);
+            WritePlayerStat(id,yyc::slot::hp,fatal);
+            Log("couch: P%d rescue failed, native death check hp %.1f",r.down,fatal);
+            NativeDeath(p1);
+            return;
+        }
+    }
+    rescueInput=!r.paused;
+    if(P1Down()) {
+        WritePlayerStat(id,yyc::slot::hp,1);
+        WritePlayerStat(id,kInvulFrames,2);
+    }
 }
 void Draw(CInstance* p2) {
     if(NativeDeathActive()) return;
@@ -559,6 +647,7 @@ void Draw(CInstance* p2) {
     couch_items::Draw(p2);
 }
 void Reset() {
+    rescueInput=false;
     balance::End();
     couch_input::Reward(0);
     couch_xp::Reset();
@@ -573,7 +662,7 @@ void Reset() {
 
 void Hurt(int argc, yyc::RValue** args) {
     auto& p=home::Data();
-    if (!g.joined || g.invulnerable || g.dodge.frames>3 || p.hp <= 0 || home::SettingsOpen()) return;
+    if (!g.joined || g.rescue.failed || g.invulnerable || g.dodge.frames>3 || p.hp <= 0) return;
     const float amount = argc && args && args[0] && yyc::IsNumber(*args[0])
                              ? static_cast<float>(yyc::ToReal(*args[0])) : 1.f;
     if (amount > 0 && std::isfinite(amount)) {
@@ -597,9 +686,10 @@ void Hurt(int argc, yyc::RValue** args) {
             return;
         }
         if (!p.hp) {
-            g.dodge.frames=g.revive=g.recall=0;
+            g.dodge.frames=g.rescue.progress=g.recall=0;
+            rescueInput=true;
             puppet::SetEnemiesSeeAll(false);
-            home::Notify("p2 down  move p1 close");
+            home::Notify("p2 down   hold a nearby",1);
             if(balance::meter.running) ++balance::meter.sample.falls;
             Log("couch: P2 downed");
         }
@@ -616,18 +706,23 @@ void Tick(CInstance* p1) {
     // objItemGet takes over the screen but is not always reported by
     // IsMenuOpen. Track its identity across consecutive reward animations.
     int reward=0;
-    if(g.joined && !arriving && !P1Down() && IsPartyRoom(room)) {
+    if(g.joined && !arriving && IsPartyRoom(room)) {
         const double id=CallReal(p1,"instance_find",{289.,0.});
         if(id>0 && id<2147483647 && id==std::floor(id)) reward=int(id);
     }
-    const bool covered=g.joined && !arriving && IsPartyRoom(room) && !P1Down() &&
+    const bool covered=g.joined && !arriving && IsPartyRoom(room) &&
         (CallReal(p1,"instance_exists",{287.}) || CallReal(p1,"instance_exists",{324.}) ||
          CallReal(p1,"instance_exists",{265.}));
     const bool native=g.joined && !arriving && (reward || covered || couch_items::NativeUI(p1));
+    if(Reviving()) {
+        g.rescue.paused=native;
+        rescueInput=!native;
+        if(native) InterruptAssist();
+    }
     auto pad=couch_input::Poll(couch_items::BagOpen(2) || home::SettingsOpen() || native,
                                g.joined || returning.pad>=0,native);
     const bool livePanels=g.joined && !arriving && !native && !couch_input::SharedMenu() &&
-        !home::Testing() && !P1Down();
+        !home::Testing() && !Reviving();
     couch_input::PanelButtons(pad,livePanels && couch_items::BagOpen(1),
         livePanels && !home::SettingsOpen() && couch_items::BagOpen(2));
     // Both sticks must be held intentionally in open play. This exchanges
@@ -650,22 +745,29 @@ void Tick(CInstance* p1) {
         Reset();
         return;
     }
-    // Keep the rescue timer running through a transient disconnect. A real
-    // leave chord still hands the fatal hit back to the original game.
-    if(P1Down() && !pad.connected && home::Config().enabled) {
-        if(!g.rescue.missing) Log("couch: rescue waiting for P2 reconnect");
-        g.rescue.missing=true;
-        g.rescue.progress=g.recall=0;
-        return;
-    }
-    if(P1Down() && pad.connected && g.rescue.missing) {
-        g.rescue.missing=false;
-        g.slot=pad.slot;
-        Log("couch: P2 reconnected during rescue");
+    // A fatal hit can occur after Begin Step and before this input sample.
+    // Keep the seat until the next Begin Step starts the real rescue. An
+    // unplug on that exact frame must not turn a fall into a fresh join.
+    if(g.joined && !arriving && !Reviving() && !g.rescue.failed && !g.returnAfterDeath &&
+       home::Config().enabled && IsPartyRoom(room) && home::Data().hp<=0 &&
+       (!pad.connected || g.slot!=pad.slot)) return;
+    // Never let a held button, unplug or slot change complete an assist.
+    // Time keeps running while the players reconnect either controller.
+    if(Reviving() && home::Config().enabled && IsPartyRoom(room)) {
+        auto& r=g.rescue;
+        const bool missing=!pad.connected || !couch_input::Primary().connected;
+        if(start && (pad.down&XINPUT_GAMEPAD_BACK)) {r.abort=true;return;}
+        if(missing || r.missing || g.slot!=pad.slot) {
+            if(missing!=r.missing) Log("couch: rescue pads connected=%d",int(!missing));
+            r.missing=missing;
+            InterruptAssist();
+            if(missing) return;
+            g.slot=pad.slot;
+        }
     }
     if (g.joined && (!home::Config().enabled || !pad.connected || g.slot != pad.slot ||
                      (start && (pad.down & XINPUT_GAMEPAD_BACK)))) {
-        if (P1Down()) { g.rescue.abort=true; return; }
+        if (Reviving()) { g.rescue.abort=true; return; }
         StopViews(p1);
         puppet::Destroy(p1, kPeer);
         Reset();
@@ -723,9 +825,18 @@ void Tick(CInstance* p1) {
     }
     couch_input::Reward(0);
     if (g.rescue.failed) return;
-    if (!P1Down() && home::Handle(p1,pad)) {
+    if (Reviving() && native) {SetViews(nullptr,nullptr,false);return;}
+    if (!Reviving() && home::Handle(p1,pad)) {
         g.dodge.frames=g.recall=0;
         auto* partner=g.joined && !arriving ? puppet::Instance(kPeer) : nullptr;
+        // Personal settings leave gameplay running. They cannot extend
+        // invulnerability from a previous hit or freeze starvation.
+        if(partner && !couch_items::NativeUI(p1)) {
+            if(g.invulnerable>0) --g.invulnerable;
+            if(g.cooldown>0) --g.cooldown;
+            if(g.dodge.cooldown>0) --g.dodge.cooldown;
+            Survive(p1,couch_input::Pad{});
+        }
         if(partner && !home::Testing() && !couch_items::NativeUI(p1)) {
             if(!overworld) {
                 const float x=float(GetBuiltinReal(p1,YYVar_x)),y=float(GetBuiltinReal(p1,YYVar_y));
@@ -756,6 +867,11 @@ void Tick(CInstance* p1) {
         returning={};
         home::Joined();
         home::BeforeJoin();
+        // Game Over may close the entire session before the native player
+        // respawns. A persisted zero then has no live rescue to continue.
+        // This also repairs older zero-HP records. A pad reconnect during
+        // rescue retains its seat and timer, never entering this branch.
+        g.returnAfterDeath=!resume && home::Data().hp==0 && PlayerStat(player,yyc::slot::hp,0)>=1;
         g.joined = true;
         g.slot = pad.slot;
         g.world = world;
@@ -779,7 +895,7 @@ void Tick(CInstance* p1) {
         p2 = puppet::Instance(kPeer);
         if (!p2) {
             StopViews(p1);
-            if(P1Down()) g.rescue.abort=true;
+            if(Reviving()) g.rescue.abort=true;
             else Reset();
             return;
         }
@@ -787,9 +903,13 @@ void Tick(CInstance* p1) {
         Log("couch: P2 regroup %.1f,%.1f", g.x, g.y);
     }
     if(g.returnAfterDeath && !couch_items::NativeUI(p1)) {
-        // If both fell, return control only after the native player has
-        // actually respawned. P2 still needs the ordinary nearby revive.
+        // Never start a second wipe cycle from the same party defeat.
+        // Restore a downed partner only after a verified native respawn.
         g.returnAfterDeath=false;
+        if(p.hp<=0) {
+            RestorePartner(true);
+            Log("couch: P2 respawn after party defeat or saved zero HP, slot=%d hp=%.1f",world,p.hp);
+        }
         Regroup(p1,px,py,view);
         p.x=g.x;
         p.y=g.y;
@@ -800,7 +920,7 @@ void Tick(CInstance* p1) {
     if(!overworld) KeepInView(p1,px,py,view);
     if(overworld && !MenuOpen(p1)) couch_place::AdvanceTimer(p2);
     bool consumed=false;
-    if (!P1Down()) {
+    if (!Reviving() && p.hp>0) {
         const PartyCheck pair(p1,p2);
         couch_items::HostStep(p1);
         if(!pair.Valid()) return;
@@ -851,7 +971,15 @@ void Tick(CInstance* p1) {
     if (!P1Down()) actor::FriendlySwing(p1,g.x-px,g.y-py);
     if (p.hp <= 0) {
         if (P1Down()) return;
-        Downed(p1,px,py,pad,view);
+        if(P2Down()) {
+            auto& r=g.rescue;
+            const auto& survivor=couch_input::Primary();
+            r.distant=!Reachable(p1,px,py,26);
+            if(survivor.pressed==XINPUT_GAMEPAD_DPAD_DOWN && survivor.down==survivor.pressed)
+                home::Notify(couch_items::HostMeal(p1),1);
+            if(r.distant && HoldRegroup(p1,px,py,pad,view)) r.progress=0;
+            else {g.recall=0;Assist(p1,survivor,px,py);}
+        }
         p.x=g.x;
         p.y=g.y;
         Pose(p1,py);
@@ -883,7 +1011,10 @@ void Tick(CInstance* p1) {
     if(!dodging) Move(p2,pad,view);
     Survive(p1,pad);
     const bool assisting=P1Down() && (pad.down&XINPUT_GAMEPAD_A);
-    if (P1Down()) HelpP1(p1,pad,px,py);
+    if(P1Down()) {
+        if(dodging) InterruptAssist();
+        else Assist(p1,pad,px,py);
+    }
     if (p.x != g.x || p.y != g.y) { p.x=g.x; p.y=g.y; home::Dirty(); }
     const bool action=(pad.down&couch_input::kRT) || ((pad.down&XINPUT_GAMEPAD_X) && !g.dodge.consumeX);
     const bool attack = p.hp>0 && !dodging && !g.cooldown && !assisting && action &&

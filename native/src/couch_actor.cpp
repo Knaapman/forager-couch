@@ -574,6 +574,54 @@ void FriendlySwing(CInstance* p1, float dx, float dy) {
     swinging = now;
 }
 
+bool ToxicBeam(CInstance* laser,int argc,RValue** args) {
+    // Repeat only the two precise collision queries for an existing hit,
+    // never simulate a laser or issue damage from the movement tick.
+    // Step_0 reads x, y and the two interpolated coordinates in slot 626h.
+    if(!laser || IsDeactivated(laser) || !couch::Active() || puppet::IsActing() ||
+       GetBuiltinReal(laser,va::YYVar_object_index)!=318 || argc!=2 || !args ||
+       !args[0] || !IsNumber(*args[0]) || ToReal(*args[0])!=1) return false;
+    auto* guest=puppet::Instance(couch::kPeer);
+    auto* lead=host>0?FindInstance(host):nullptr;
+    if(!guest || !lead || lead==guest || IsDeactivated(lead) || IsDeactivated(guest) ||
+       GetBuiltinReal(lead,va::YYVar_object_index)!=obj::player ||
+       GetBuiltinReal(guest,va::YYVar_object_index)!=obj::player) return false;
+    auto identity=[](CInstance* object) {
+        const double n=GetBuiltinReal(object,va::YYVar_id);
+        const int id=n>0 && n<2147483647 && n==std::floor(n)?int(n):0;
+        return id && FindInstance(id)==object?id:0;
+    };
+    const int source=identity(laser),first=identity(lead),second=identity(guest);
+    if(!source || !first || !second) return false;
+    RValue end{},size{};
+    const bool valid=GetVar(source,0x626,&end) && (end.kind & kKindMask)==kArray &&
+        CallBuiltin("array_length_1d",laser,1,&end,&size) && IsNumber(size) && ToReal(size)==2;
+    Free(&size);
+    const auto x=GetBuiltinReal(laser,va::YYVar_x),y=GetBuiltinReal(laser,va::YYVar_y);
+    double tx=0,ty=0;
+    bool point=false;
+    if(valid) {
+        const auto a=ArrayElement(&end,0),b=ArrayElement(&end,1);
+        if(IsNumber(a) && IsNumber(b)) {tx=ToReal(a);ty=ToReal(b);point=true;}
+    }
+    Free(&end);
+    if(!point || !(std::hypot(tx-x,ty-y)<=100000)) return false;
+    auto contact=[&](int id) {
+        const auto hit=CallReal(laser,"collision_line",{x,y,tx,ty,double(id),1,0});
+        return hit==id?1:hit==kNoOne?0:-1;
+    };
+    if(contact(second)!=1) return false;
+    const int hostHit=contact(first);
+    if(hostHit<0) return false;
+    const auto hp=home::Data().hp;
+    couch::Hurt(argc,args);
+    if(hp!=home::Data().hp)
+        Log("couch: P2 toxic beam %d hp %.1f -> %.1f also P1=%d",source,hp,home::Data().hp,hostHit);
+    // P2 can roll or already be protected. That never transfers this hit
+    // to the other player. For dual contact P1 still uses native damage.
+    return !hostHit || couch::P1Down() || FindInstance(first)!=lead || FindInstance(source)!=laser;
+}
+
 void EnemyContact(CInstance* attacker,CInstance* partner,int argc,RValue** args) {
     // DmgPlayer is called with the victim as other for both body contact
     // and enemy projectiles. Do not redirect these attacks to PlayerFind.

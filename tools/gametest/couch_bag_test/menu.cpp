@@ -1,3 +1,4 @@
+#define COUCH_HOLD_FIXTURE
 // Compile the actual controller dispatch separately. Every GameMaker call
 // below lands in a test double; there is no image base or live game.
 #include "yyc.h"

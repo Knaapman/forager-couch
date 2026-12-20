@@ -241,6 +241,11 @@ void Draw(int,bool){CHECK(false);}
 bool ToggleMarker(int,int){CHECK(false);return false;}
 int Marker(int){CHECK(false);return -1;}
 }
+namespace couch_trade {
+bool Active(int){return false;}
+void Close(int){}
+void Draw(yyc::CInstance*,bool,int){CHECK(false);}
+}
 namespace couch_craft {
 bool Active(int){return false;}
 void Close(int){}

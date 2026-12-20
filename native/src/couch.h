@@ -20,6 +20,11 @@ int PrimaryTint();
 void StopViews(yyc::CInstance*);
 bool Active();
 bool P1Down();
+bool P2Down();
+bool Reviving();
+// Runner input can be queried off the gameplay thread. This accessor only
+// reads the atomic interaction guard, never a game instance or save.
+bool BlockRescueA();
 struct RescueMeter {
     bool missing, distant;
     int seconds;

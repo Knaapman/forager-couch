@@ -5,11 +5,20 @@
 #include <cstdint>
 
 namespace coop::couch_buffs {
-// Offline preparation only. A cauldron recipe identifies an item, not a buff
-// row. Require a verified mapping supplied by the caller before any payment.
+// The measurement probe can reject an unrelated effect. The separate P2
+// timer below remains offline-only and never pays for a live potion.
 constexpr int kFirstPotion=89, kLastPotion=96, kRowLimit=64;
 constexpr bool TimedPotion(int item) { return item>=kFirstPotion && item<=kLastPotion; }
 constexpr bool ValidRow(int row) { return row>=0 && row<kRowLimit; }
+
+// Steam 4.1.9 UsePotion selects objNewBuff's index before confirmation.
+// Its Destroy event writes the countdown to player.buffs[index,0]. These
+// are expected observation rows, not permission to apply a timed effect.
+// The last four recipe IDs are in a different order from the native rows.
+constexpr int ExpectedPotionRow(int item) {
+    constexpr int rows[]={0,1,2,3,6,4,7,5};
+    return TimedPotion(item)?rows[item-kFirstPotion]:-1;
+}
 
 // Upstream ReadBuffs reads at most 64 rows. HasBuff checks column zero.
 // It can contain a decreasing positive number, not just a Boolean.

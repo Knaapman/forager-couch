@@ -38,7 +38,10 @@ extern "C" const char* WINAPI MH_StatusToString(MH_STATUS) {CHECK(false);}
 namespace coop {
 void Log(const char*,...) {}
 namespace couch_place { int TimerOwner(yyc::CInstance*) {CHECK(false);} }
-namespace actor { void EnemyContact(yyc::CInstance*,yyc::CInstance*,int,yyc::RValue**) {CHECK(false);} }
+namespace actor {
+void EnemyContact(yyc::CInstance*,yyc::CInstance*,int,yyc::RValue**) {CHECK(false);}
+bool ToxicBeam(yyc::CInstance*,int,yyc::RValue**) {CHECK(false);}
+}
 namespace look {
 bool operator==(const Look&,const Look&) {CHECK(false);}
 void Apply(yyc::CInstance*,const Look&) {CHECK(false);}

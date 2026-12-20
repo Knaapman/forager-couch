@@ -1,5 +1,6 @@
 // Each player reviews a separate quote against the same world and wallet.
 #include "couch_land.h"
+#include "couch_hold.h"
 #include "couch_home.h"
 #include "couch.h"
 #include "puppet.h"
@@ -27,6 +28,8 @@ struct Quote {
     int remaining=0;
     unsigned epoch=0;
     bool shown=false;
+    int held=0;
+    ConfirmHold clock;
 };
 enum class Notice { None, Locked, Funds, Changed, Fallback, Bought, Failed };
 struct Panel {
@@ -363,7 +366,29 @@ bool Step(CInstance* first,const couch_input::Pad& pad,int owner) {
         return false;
     }
     if (ui.repeat) --ui.repeat;
-    if (a && !dir) {
+    // A quote can be inspected with a tap, but payment requires a
+    // continuous one-second hold on that exact visible offer.
+    auto& q=ui.quote;
+    if(dir || pad.down!=XINPUT_GAMEPAD_A || (pad.pressed & ~XINPUT_GAMEPAD_A)) {
+        q.held=0;
+        return false;
+    }
+    if(a && q.tile<0) {
+        purchasing=true;
+        Review(first,owner,ui);
+        purchasing=false;
+        if(q.tile>=0) q.held=q.clock.Step(0);
+        return false;
+    }
+    if(!q.shown || q.tile!=ui.tile || (!q.held && !a)) return false;
+    if(a) q.held=0;
+    const int before=q.held;
+    q.held=q.clock.Step(before);
+    if(before<12 && q.held>=12) {
+        const std::string square={char('a'+q.tile%side),char('1'+q.tile/side)};
+        home::Notify(std::string(owner==1?"p1  ":"p2  ")+"land "+square+"  "+Amount(q.price.value)+" coins",3-owner);
+    }
+    if(q.held>=60) {
         purchasing=true;
         Review(first,owner,ui);
         purchasing=false;
@@ -462,7 +487,8 @@ void Draw(int owner,bool bottom) {
     }
     box(0,355,432,59,gui::Rgb(26,42,63));
     const std::string square={char('a'+ui.tile%side),char('1'+ui.tile/side)};
-    text(18,372,(review?(nl?"a koop ":"a buy "):(nl?"a bekijk ":"a review "))+square,.82,
+    if(review && ui.quote.held>0) box(12,348,408*ui.quote.held/60,5,accent);
+    text(18,372,(review?(nl?"houd a koop ":"hold a buy "):(nl?"a bekijk ":"a review "))+square,.82,
          offer?accent:ui.warning?red:soft);
     text(414,372,nl?"houd y kaart":"hold y map",.8,white,gui::kAlignRight);
     const char* message=nullptr;

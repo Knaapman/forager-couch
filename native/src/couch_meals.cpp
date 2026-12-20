@@ -56,6 +56,8 @@ Outcome Meal(int item,bool second) {
     }
     if(home::Data().hp<=0) return Deny(2,"revive p2 first");
     if(home::Config().bags && !share) return Deny(2,"in p1 backpack");
+    if(couch_buffs::TimedPotion(item))
+        return Deny(2,home::Config().bags?"give timed potions to p1":"timed potions need p1");
     if(!couch_items::Food(first,item))
         return Deny(2,item==63?"fairy saves you on defeat":"p2 cannot use this item");
     // SupplyAction revalidates the share, checks cost against exactly one

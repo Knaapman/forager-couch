@@ -4,6 +4,7 @@
 #include <map>
 namespace couch_input { struct Pad; }
 
+namespace coop::couch { bool GuestCueAllowed(yyc::CInstance* actor); }
 namespace coop::couch_items {
 // Tick outside BeginActing. True means the second pad should not also move its puppet.
 bool Tick(yyc::CInstance* p1, yyc::CInstance* p2, const couch_input::Pad& pad);
@@ -31,6 +32,7 @@ void SideStep(yyc::CInstance* first,const couch_input::Pad& pad,int owner);
 bool SideOpen(int owner);
 void DrawSide(yyc::CInstance* first,double scale,int owner);
 std::string Confirmation();
+int TravelProgress();
 void CancelOffer();
 void CloseBag(int owner=2);
 void DrawBag(yyc::CInstance* world,bool bottom=false,int owner=2);

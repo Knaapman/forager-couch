@@ -39,7 +39,7 @@ int Page(int row){return row<Preset?(row<Damage?0:1):2;}
 const char* power[]={"100%","80%","67%","57%","50%"};
 const char* hints[]={"changes melee and rescue only","minimum melee power vs enemies",
     "minimum melee power vs bosses","one shared hit within 3 sec",
-    "time to revive p1","local log   no uploads"};
+    "time to revive either player","local log   no uploads"};
 struct Panel {
     couch_input::Pad second;
     bool testing=false,open=false,help=false,pending=false,waiting=false,connected=false;
@@ -278,7 +278,7 @@ void Alert(int player){
 }
 void Joined(){
     ui.danger[0]=ui.danger[1]=0;
-    ui.welcomeEnd=GetTickCount64()+6500;
+    ui.welcomeEnd=0;
     for(auto& note:ui.toast) if(!note.important) note={};
     couch_input::Vibrate(2,.35f,100);
 }
@@ -393,7 +393,7 @@ void Draw(yyc::CInstance* world,int view) {
         auto first=yyc::FindInstance(ui.host);
         if(ui.toast[1].end>now) Label(w/2,h*.75,ui.toast[1].text,Color(c.color2),s,gui::kAlignCenter);
         else if(ui.connected && ui.hintEnd>now && first && !couch_items::NativeUI(first))
-            Label(w/2,h*.75,c.enabled?"p2   start to join    view for settings":"p2   view to enable co-op",Color(c.color2),s,gui::kAlignCenter);
+            Label(w/2,h*.75,c.enabled?"p2   start to join":"p2   view to enable co-op",Color(c.color2),s,gui::kAlignCenter);
         return;
     }
     const bool borrowed=couch_input::SharedMenu();
@@ -469,19 +469,25 @@ void Draw(yyc::CInstance* world,int view) {
               status,Color(i?c.color2:c.color1),scale,i?gui::kAlignRight:gui::kAlignLeft);
     }
     if(!couch_input::Primary().connected) Label(w/2,h*.24,"p1 disconnected",colors[2],s,gui::kAlignCenter);
-    if(c.hud && gui::ContextHintsAllowed() && now<ui.welcomeEnd && !left && !right && !couch::P1Down() && Data().hp>0)
-        gui::Text(w/2,h*.83,now+3250>ui.welcomeEnd?"left skills   right build   down eat":"both players   d-pad up for personal packs",s*.86,Color(c.color2),gui::kAlignCenter);
     if(left) couch_items::DrawBag(world,view==3,1);
     if(right) couch_items::DrawBag(world,view==3,2);
-    else if(c.hud && gui::ContextHintsAllowed() && now>=ui.toast[1].end && (view!=1 || now>=ui.toast[0].end) && Data().hp>0 && !couch::P1Down()){
-        auto prompt=couch_items::Prompt();
-        if(!prompt.empty()) Label((view==2 || left)?w*.75:w*.5,h*(view==3?.88:.75),prompt,Color(c.color2),s,gui::kAlignCenter);
+    if(c.hud && gui::ContextHintsAllowed() && !right && Data().hp>0 && !couch::P1Down()) {
+        const auto hint=couch_items::Prompt();
+        if(hint.find("thaw")!=std::string::npos && now>=ui.toast[1].end)
+            Label(w-12*s,(view==3?h*.5:0)+172*s,hint,Color(c.color2),s*.72,gui::kAlignRight);
     }
     if(gui::ContextHintsAllowed() && !right && Data().hp>0 && !couch::P1Down()) {
         auto confirm=couch_items::Confirmation();
         if(!confirm.empty()) {
             const double scale=(std::min)(s*.88,w*.43/(Translate(confirm).size()*16+28));
-            Label(view==2?w*.75:w*.5,h*(view==3?.82:.65),confirm,colors[4],scale,gui::kAlignCenter);
+            const int travel=couch_items::TravelProgress();
+            const double x=travel?w*.5:view==2?w*.75:w*.5;
+            const double y=travel?h*.19:h*(view==3?.82:.65);
+            Label(x,y,confirm,colors[4],scale,gui::kAlignCenter);
+            if(travel) {
+                gui::Fill({x-94*scale,y+17*scale,x+94*scale,y+21*scale},navy);
+                gui::Fill({x-94*scale,y+17*scale,x+(-94+188.*travel/60)*scale,y+21*scale},colors[4]);
+            }
         }
     }
     // Two simultaneous results stay on their owners' halves. A notification
@@ -506,10 +512,10 @@ void Draw(yyc::CInstance* world,int view) {
         const double y=h*(view==3?(firstDown?.88:.38):.78);
         const auto m=couch::RescueState();
         std::string cue=firstDown?"p1 down   ":"p2 down   ";
-        if(firstDown && m.missing) cue+="reconnect p2";
-        else if(m.distant) cue+="p2 hold lt+b";
-        else cue+=firstDown?"p2 hold a":"p1 stay near";
-        if(firstDown) cue+="   "+std::to_string(m.seconds);
+        if(m.missing) cue+="reconnect pad";
+        else if(m.distant) cue+=firstDown?"p2 hold lt+b":"p1 move closer";
+        else cue+=firstDown?"p2 hold a":"p1 hold a";
+        cue+="   "+std::to_string(m.seconds)+"s";
         const double scale=(std::min)(s,(view==2?.46:.94)*w/(Translate(cue).size()*16+28));
         Label(x,y,cue,colors[4],scale,gui::kAlignCenter);
         const double radius=118*scale;
@@ -518,8 +524,19 @@ void Draw(yyc::CInstance* world,int view) {
             gui::Fill({x-radius,top,x+radius,top+4*scale},navy);
             if(fraction>0) gui::Fill({x-radius,top,x-radius+2*radius*fraction,top+4*scale},tint);
         };
-        if(firstDown) bar(17,m.timeLeft,gui::Rgb(243,101,72));
-        if(m.assisted>0) bar(firstDown?23:17,m.assisted,gui::Rgb(136,243,216));
+        bar(17,m.timeLeft,gui::Rgb(243,101,72));
+        if(m.assisted>0) {
+            // A segmented ring fills clockwise while the survivor holds A.
+            const double mid=y-36*scale;
+            for(int i=0;i<24;++i) {
+                const double angle=i*6.28318530718/24.;
+                const double u=x+std::round(14*std::sin(angle))*scale;
+                const double v=mid-std::round(14*std::cos(angle))*scale;
+                gui::Fill({u-2*scale,v-2*scale,u+2*scale,v+2*scale},
+                          i<24*m.assisted?gui::Rgb(136,243,216):navy);
+            }
+            gui::Text(x,mid,"a",.78*scale,white,gui::kAlignCenter);
+        }
     }
     for(int i=0;i<2;++i) {
         if(!(i?right:left)) { ui.danger[i]=0; continue; }

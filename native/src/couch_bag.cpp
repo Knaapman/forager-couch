@@ -1,10 +1,12 @@
 // A partition of the vanilla backpack. Inventory is saved and mutated by Forager
 // only. The companion record holds counts attributed to P2, never additional items.
 #include "couch_items.h"
+#include "couch_buffs.h"
 #include "couch.h"
 #include "couch_loadout.h"
 #include "couch_place.h"
 #include "couch_craft.h"
+#include "couch_trade.h"
 #include "couch_build.h"
 #include "couch_land.h"
 #include "couch_home.h"
@@ -325,8 +327,10 @@ static const char* EatSelected(CInstance* first,int chosen) {
     if(p.hp<=0) return "down";
     if(p.energy>=p.energyMax && p.hp>=p.hpMax) return "already full";
     MealEffect meal;
-    if(!PayForMeal(first,2,chosen,p.hpMax-p.hp,p.energyMax-p.energy,meal))
+    if(!PayForMeal(first,2,chosen,p.hpMax-p.hp,p.energyMax-p.energy,meal)) {
+        if(chosen<0 && p.energy>=p.energyMax) return "energy full   need healing food";
         return chosen<0?"try food in supplies":"check share or vitals";
+    }
     p.energy=(std::min)(p.energyMax,p.energy+float(meal.energy));
     p.hp=(std::min)(p.hpMax,p.hp+float(meal.hearts));
     home::Dirty();
@@ -397,8 +401,10 @@ const char* HostMeal(CInstance* first,int chosen) {
     if(s.hp>=s.maxHp && !s.hasEnergy) return "full hearts";
     if(s.hp>=s.maxHp && s.energy>=s.maxEnergy) return "already full";
     MealEffect meal;
-    if(!PayForMeal(first,1,chosen,s.maxHp-s.hp,s.hasEnergy?s.maxEnergy-s.energy:0.,meal))
+    if(!PayForMeal(first,1,chosen,s.maxHp-s.hp,s.hasEnergy?s.maxEnergy-s.energy:0.,meal)) {
+        if(chosen<0 && s.hasEnergy && s.energy>=s.maxEnergy) return "energy full   need healing food";
         return chosen<0?"try food in supplies":"check share or vitals";
+    }
     // Reread after the native item call. Never write into a replaced actor.
     HostStats now;
     if(FindInstance(s.id)!=first || !ReadStats(first,now)) return "check p1";
@@ -454,7 +460,7 @@ void Pickup(CInstance* drop, CInstance* owner, EventFn collect) {
     }
 }
 
-bool BagOpen(int owner) { return PackFor(owner).open || couch_craft::Active(owner) || couch_build::Active(owner) || couch_place::Active(owner); }
+bool BagOpen(int owner) { return PackFor(owner).open || couch_craft::Active(owner) || couch_trade::Active(owner) || couch_build::Active(owner) || couch_place::Active(owner); }
 #ifdef COUCH_INPUT_TEST
 std::string LabPack(int owner) {
     const auto& ui=PackFor(owner);
@@ -472,6 +478,7 @@ std::string LabPack(int owner) {
 #endif
 void CloseBag(int owner) {
     couch_craft::Close(owner);
+    couch_trade::Close(owner);
     couch_land::Close(owner);
     couch_build::Close(owner);
     couch_place::Close(owner);
@@ -590,7 +597,9 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         }
         d.flash=0;
         if(start) d.summon=0;
-        if(++d.summon>=kSummonSteps) {
+        if(++d.summon==12)
+            home::Notify(owner==1?"p1  summoning boss":"p2  summoning boss",3-owner);
+        if(d.summon>=kSummonSteps) {
             d.summon=0;
             Summon(first,owner,item,total,second,split);
         }
@@ -608,6 +617,8 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         if(d.split!=split || (!partnerAte && (d.total!=total || d.second!=second)) ||
            food!=d.food || effect.energy!=d.effect.energy || effect.hearts!=d.effect.hearts ||
            effect.xp!=d.effect.xp || effect.mineral!=d.effect.mineral) d.message="stock changed";
+        else if(couch_buffs::TimedPotion(item))
+            d.message=owner==1?"use full inventory":split?"give timed potions to p1":"timed potions need p1";
         else if(!food) d.message="not a meal";
         else if(effect.mineral) d.message="use supplies for minerals";
         else if(effect.rare) d.message="use supplies for rare food";
@@ -951,6 +962,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     if (couch_land::Active(owner)) { couch_land::Draw(owner,bottom); return; }
     if (couch_place::Active(owner)) { couch_place::Draw(owner,bottom); return; }
     if (couch_build::Active(owner)) { couch_build::Draw(world,owner,bottom); return; }
+    if (couch_trade::Active(owner)) { couch_trade::Draw(world,bottom,owner); return; }
     if (couch_craft::Active(owner)) { couch_craft::Draw(world,bottom,owner); return; }
     const auto& [open,selected,axis,hold,totals,tips,filter,repeat,detail]=PackFor(owner);
     if (!open) return;
@@ -991,6 +1003,8 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         } else text(18,277,"one shared bag",.79,white);
         if(BossSigil(d.item)) {
             text(18,310,"summons a boss near p1",.74,gold);
+        } else if(couch_buffs::TimedPotion(d.item)) {
+            text(18,310,owner==1?"use in full inventory":d.split?"give timed potions to p1":"timed potions need p1",.74,gold);
         } else if(d.food) {
             auto number=[](double n) {
                 int t=int(n*10+.5);
@@ -1016,8 +1030,8 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     text(18,27,tips?(owner==1?"p1 help":"p2 help"):(owner==1?"p1 backpack":"p2 backpack"),.95,aqua);
     text(408,27,tips?"r3 pack    b close":"r3 help    b close",.66,white,gui::kAlignRight);
     if(tips) {
-        const char* quick1[]={"b or up   personal pack","x tool   a interact","down eat   right build","left skills   lt+a craft","stay by p2 to revive","hold y in pack   full menu","rb to flag   save and exit"};
-        const char* quick2[]={"y or up   personal pack","x or rt tool   left skills","a   use or revive p1","lt+x dodge   lt+b regroup","down eat   right build","a twice   talk or chest","view   co-op settings"};
+        const char* quick1[]={"b or up   personal pack","x tool   a interact","down eat   right build","left skills   lt+a craft","hold a near p2   revive","hold y in pack   full menu","rb to flag   save and exit"};
+        const char* quick2[]={"b or up   personal pack","x or rt tool   left skills","a   use or revive p1","lt+x dodge   lt+b regroup","down eat   right build","a twice   talk or chest","view   co-op settings"};
         const char* packHelp[]={"l3   tools   a equip","rt in tools   skills","right in tools   requests","left in tools   supplies",
             bags?"lt   filter stacks":"one shared bag",bags?"rt   split evenly":"x in tools   eat",
             bags?"x give all   a take all":"hold y   pauses both"};

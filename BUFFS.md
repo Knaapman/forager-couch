@@ -1,6 +1,8 @@
 # Timed potions for the second player
 
-**P2 timer prototype.** P2 can already use Healing Potions. The eight timed potions below are still handled by P1. The independent P2 [timer code](native/src/couch_buffs.h) runs in a standalone test and contains no live effect definitions.
+**Healing Potions restore the player who uses them.** P1 currently handles timed potions. When P2 tries a timed potion in the shared inventory, a prompt explains who can use it and the dose stays in the bag. With split bags, transfer the potion to P1 first.
+
+P2’s separate [timer prototype](native/src/couch_buffs.h) runs in a standalone test. It has no active gameplay effect definitions or charges.
 
 ## Optional observation in 1.3.0-dev
 
@@ -8,27 +10,33 @@ With both players joined and **Measure play** on, the [P1 probe](native/src/couc
 
 The native effect can start after a confirmation screen. If the table was entirely inactive both before and immediately after the drink, the probe checks it every six eligible P1 steps for up to 300 steps. It reports a delayed candidate only when the same single new row appears in two consecutive samples with a stable or decreasing positive value. A second drink during that wait, a timer increase, an unexpected table change or a missed deadline makes attribution ambiguous. Pending observations cannot cross player, room, party or measurement sessions.
 
-Every 30 eligible player steps the probe checks the identified row for expiry. Steps count from the drink and can include a delay before activation. The first inactive sample gives an upper bound on expiry. A candidate is a correlation. Another effect, such as a shrine, could start during the wait. Repeat isolated tests before relying on any mapping.
+The [probe](native/src/couch_probe.h) checks each candidate against the expected row below. A different potion or an unrelated shrine effect makes the observation ambiguous. A second log line records the sample's step and countdown value. Every 30 eligible player steps the probe checks the identified row for expiry. Steps count from the drink and can include a delay before activation. The first inactive sample gives an upper bound on expiry. Repeat isolated tests to measure the actual duration and gameplay effects.
 
 ## What is known
 
-In a private diagnostic run on Steam 4.1.9, P1 consumed Ana's Delight twice. The native use call returned before a change was visible in the buff table. After the effect screen, row 1 contained 17,886 while the HUD showed 4:58. A later dose raised that row to 17,974. This suggests a countdown and refresh. Neither the duration nor the row is hard-coded into gameplay. The delayed observer itself has been checked with simulated samples.
+On Steam 4.1.9, build 6160665, the native `UsePotion` script selects a buff index. After confirmation, `objNewBuff` writes the countdown to the first column of that row in the player’s buff table. The table below matches the [cauldron recipe IDs](native/src/couch_craft.cpp) to those indices by inspecting the game logic. Only Ana's Delight has also been observed in a live game here.
 
-The [cauldron recipe list](native/src/couch_craft.cpp) maps these item numbers to names. A recipe ID alone does not establish how the effect works.
+| Item | Timed potion | Expected row |
+| --- | --- | --- |
+| 89 | Thunderstrike | 0 |
+| 90 | Ana's Delight | 1 |
+| 91 | Liquid Luck | 2 |
+| 92 | Wisdom Draught | 3 |
+| 93 | Mandragora | 6 |
+| 94 | Bloodfury Cocktail | 4 |
+| 95 | Dragon Philtre | 7 |
+| 96 | Greedy Mixture | 5 |
 
-| Item | Name | Item | Name |
-| --- | --- | --- | --- |
-| 89 | Thunderstrike | 93 | Mandragora |
-| 90 | Ana's Delight | 94 | Bloodfury Cocktail |
-| 91 | Liquid Luck | 95 | Dragon Philtre |
-| 92 | Wisdom Draught | 96 | Greedy Mixture |
+In a private diagnostic run P1 consumed Ana's Delight twice. The native use call returned before a change was visible in the buff table. After the effect screen, row 1 contained 17,886 while the HUD showed 4:58. A later dose raised that row to 17,974. This suggests a countdown and refresh. The probe only reads the table.
 
 The [upstream character code](https://github.com/melogo5/forager-coop/blob/861a0cf7ad0652aff2e3be46cc04c3cec29ea069/native/src/character.cpp) reads the player's buff array in slot `0xD2`. It copies up to 64 rows with four columns per row. The first column indicates activity. This is a useful starting point for observation. It does not show which row a given potion uses or what drives expiration. The [upstream skill list](https://github.com/melogo5/forager-coop/blob/861a0cf7ad0652aff2e3be46cc04c3cec29ea069/docs/coop/SKILLS.md) describes Spellbind as extending buffs by 50% and awarding XP on use.
 
 ## What the offline fixture checks
 
-Run `tools\gametest\couch_buffs_test\run.cmd` from the project root using the [Windows build prerequisites](COUCH.md#rebuild). The fixture uses invented rows and short lifetimes. It does not launch Forager.
+Run `tools\gametest\couch_buffs_test\run.cmd` and `tools\gametest\couch_meals_test\run.cmd` from the project root using the [Windows build prerequisites](COUCH.md#rebuild). Both run without launching Forager.
 
+- The meals fixture checks all eight expected rows against ten simulated rows, for both immediate and delayed activation. It also checks that a blocked P2 dose stays in stock in both bag modes.
+- The timer fixture uses invented rows and short lifetimes.
 - Immediate and delayed samples must identify exactly one new active row. The delayed tests include refreshes, multiple rows, expiry during confirmation, missing data, changed sessions and timeout.
 - Payment requires the same item, world session, stack, share and inventory mode shown when selected. The debit callback runs at most once per attempt. An active effect blocks another purchase while the refresh rules remain unknown.
 - Each timer belongs to the logical player. Advancing one timer set leaves the other player's timers untouched. Independent effects expire separately. Pausing spends no gameplay steps. Changing the session clears all timers.

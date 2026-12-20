@@ -1,0 +1,85 @@
+"""Exercise the ZIP gate with temporary sources and non-executable byte fixtures."""
+from pathlib import Path
+import runpy
+import subprocess
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+
+root = Path(__file__).resolve().parents[3]
+packer = 'tools/pack_couch.py'
+source = runpy.run_path(str(root / packer))
+
+
+def fixture(folder):
+    for name in source['names']:
+        if name.startswith('native/build/') or name.endswith('.exe'):
+            continue
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(source['source_path'](name).read_bytes())
+    checker = folder / 'tools/GamepadCheck/ControllerCheck.exe'
+    checker.write_bytes(b'controller fixture')
+    dll = folder / 'native/build/version.dll'
+    dll.parent.mkdir()
+    dll.write_bytes(b'fixture couch hooks %s GetFileVersionInfoByHandle couch: local event hook failed: '
+                    b'couch: stats mode= p1BossDamage= couch: build %s couch-1.3.0-dev')
+    checksum = dll.with_suffix('.dll.sha256')
+    digest = source['sha256'](dll.read_bytes())
+    checksum.write_text(digest, encoding='ascii')
+    native = subprocess.check_output(
+        ['powershell.exe', '-NoProfile', '-File', str(folder / 'native/build.ps1'), '-SourceManifestOnly'],
+        encoding='ascii').splitlines()
+    manifest = dll.with_suffix('.dll.manifest')
+    lines = ['couch-manifest-v1  couch-1.3.0-dev', digest + '  native/build/version.dll', *native]
+    manifest.write_text('\n'.join(lines), encoding='ascii')
+    # Model a source checkout with an optional trade suite and unrelated
+    # local files. The archive must leave unrelated files behind.
+    trade = folder / 'tools/gametest/couch_trade_test'
+    if not trade.exists():
+        trade.mkdir()
+        (trade / 'run.cmd').write_text('fixture', encoding='ascii')
+        (trade / 'test.cpp').write_text('fixture', encoding='ascii')
+    (folder / 'local.log').write_bytes(b'fixture')
+    (folder / 'native/src/unused.cpp').write_bytes(b'fixture')
+    p = runpy.run_path(str(folder / packer))
+    archive = folder / 'fixture.zip'
+    p['pack'](archive)
+    with ZipFile(archive) as z:
+        assert z.read('README.md') == z.read('START.md')
+        assert 'tools/gametest/couch_trade_test/test.cpp' in z.namelist()
+        assert not {'local.log', 'native/src/unused.cpp'} & set(z.namelist())
+        assert z.read('native/build/version.dll.manifest') == manifest.read_bytes()
+        assert set(z.namelist()) == p['names']
+    print('PASS native inventory matches the ZIP, offline guide and trade suite included')
+
+    def refused(message):
+        output = folder / 'rejected.zip'
+        try:
+            p['pack'](output)
+        except ValueError as exc:
+            if message not in str(exc) or output.exists():
+                raise
+        else:
+            raise AssertionError('unsafe package accepted')
+
+    for name in ('native/build.ps1', 'native/local-sources.txt', 'native/src/version.def',
+                 'native/src/couch.h', 'native/src/couch.cpp', 'native/third_party/minhook/src/hook.c'):
+        path = folder / name
+        original = path.read_bytes()
+        path.write_bytes(original + b'\n')
+        refused('stale native build')
+        path.write_bytes(original)
+    print('PASS source, header, entry list, linker, compiler script and MinHook changes rejected')
+    dll.write_bytes(dll.read_bytes() + b' stale')
+    refused('release checksum mismatch')
+    checksum.write_text(source['sha256'](dll.read_bytes()), encoding='ascii')
+    refused('stale native build')
+    manifest.unlink()
+    refused('missing or unexpected path')
+    print('PASS altered binary, stale matching checksum and missing manifest rejected before ZIP creation')
+
+
+if __name__ == '__main__':
+    with TemporaryDirectory(prefix='couch-package-') as temp:
+        fixture(Path(temp))

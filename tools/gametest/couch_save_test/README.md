@@ -21,9 +21,13 @@ With the default Shared level setting, P2’s maximum hearts and stamina now fol
 
 ## Warnings and backups
 
-**P2 profile waiting for world save** means the mod has not found a usable save yet. This can happen on a new world before its first autosave. A missing, locked, malformed or oversized Data.cin (over 8 MiB) can delay saving. Leave the game running for the next autosave and look for **P2 profile saved**. If the warning persists, save normally and check the profile before continuing. If the Steam account cannot be verified, P2 saving remains off for the session.
+**P2 profile waiting for world save** can appear before the first autosave. **File busy** and **incomplete file** warnings mean the mod will retry. Leave the game running for the next autosave and look for **P2 profile saved**. If the warning persists, save normally and check the profile before continuing. A Data.cin larger than 64 MiB prevents matching a partner file. If the Steam account cannot be verified, P2 saving remains off for the session.
+
+The mod computes the same world stamp as older releases in chunks of up to 1 MiB. For files of at least 1 MiB, it can reuse the result for up to a minute while the Windows file identity, length and timestamps remain unchanged. It reads the full file on entry and exit.
 
 With automatic backups on, each successful P2 change normally keeps one earlier revision with the suffix **.previous**. A damaged previous copy remains untouched. Automatic snapshots are separate and use the **Backups** folder.
+
+Snapshots wait until a rescue finishes. P2 saves continue during a rescue. Each snapshot checks the last committed partner revision against the actual Data.cin copy. A fresh world can have no P2 file yet. **P2 backup waiting for matching save** means a world or partner change delayed the snapshot. The mod retries after about ten seconds of active co-op on the island. The combined world files must fit in 64 MiB, and the backup folder has a 512 MiB limit. Existing snapshots are never removed automatically. Ignore folders ending in **.partial**.
 
 After a failed final P2 save, the mod tries to store a new **Recovery\recovery-ACCOUNT-SLOT-TIME-PID.txt** file without replacing anything. It needs a valid partner, the original verified account and a writable folder. Recovery files have no world stamp and are never loaded automatically. Inspect the folder after a warning. A power loss, forced exit or unwritable disk can still lose unsaved changes.
 
@@ -46,6 +50,6 @@ Use Windows with Visual Studio C++ x86 Build Tools and a Windows SDK. From the p
     tools\gametest\couch_save_test\run.cmd
     powershell.exe -NoProfile -File tools\gametest\couch_save_test\Recover.ps1 -SelfTest
 
-The 22 native groups use production save code with synthetic accounts, worlds, notifications and temporary directories. They cover normal saves, account checks, source changes, in-place world replacement, cloud-like rollbacks, solo and post-disconnect saves, first autosave, emergency copies, damaged settings, XP, inventory, contention, malformed files and revisions. The separate helper check covers manual migration, ownership and slot checks, invalid input and refusal to overwrite. Neither test launches Steam or Forager.
+The 29 native groups use production save and snapshot code with synthetic accounts, worlds, notifications and temporary directories. They cover account checks, world replacement, cloud-like rollbacks, solo and post-disconnect saves, first autosave, emergency copies, damaged settings, XP, inventory, contention, malformed files, large worlds, rescue timing and reloading a matched pair. The separate helper check covers manual migration, ownership and slot checks, invalid input and refusal to overwrite. Neither test launches Steam or Forager.
 
 The optional **run.cmd probe** reads the actual Steam user number and compares it with the local Forager Steam Auto-Cloud marker when present. It prints only the outcome. It does not write to the registry or save directory.

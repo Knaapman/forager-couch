@@ -1,5 +1,7 @@
 #pragma once
 #include "couch_input.h"
+#include "couch_hold.h"
+#include "couch_home.h"
 #include "couch_tools.h"
 #include "gui.h"
 #include <array>
@@ -17,7 +19,8 @@ constexpr int SkillAt(int x,int y) {
 }
 constexpr int Column(int skill) { return skill&16 ? 4+skill%4 : 3-skill%4; }
 constexpr int Row(int skill) { return skill&32 ? 4+skill%16/4 : 3-skill%16/4; }
-constexpr int kHold=75;
+constexpr int kHold=60;
+inline std::string DisplayName(int skill);
 struct Tree {
     std::array<int,64> states{};
     int points=-1;
@@ -52,6 +55,7 @@ bool Purchase(yyc::CInstance* first,int skill,int owner);
 
 struct Page {
     Tree tree;
+    ConfirmHold hold;
     int skill=0,charge=0,axis=0,repeat=0,refresh=0,notice=0;
     bool open=false,release=false,fallback=false;
     bool shortcut=false,waitLeft=false;
@@ -93,7 +97,8 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
     }
     // Both players can be reading the same shared tree. A hold is only
     // valid for the displayed selection, point count and unlock states.
-    if(--page.refresh<=0 || (pad.pressed&confirm) || page.charge==kHold-1) {
+    const int nextCharge=page.hold.Step(page.charge);
+    if(--page.refresh<=0 || (pad.pressed&confirm) || nextCharge>=kHold) {
         const auto next=Read(first);
         if((page.charge || (pad.pressed&confirm)) &&
            (next.states!=page.tree.states || next.points!=page.tree.points || next.valid!=page.tree.valid)) {
@@ -113,7 +118,11 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
     }
     page.notice=0;
     page.fallback=false;
-    if(++page.charge<kHold) return;
+    const bool warn=page.charge<12 && nextCharge>=12;
+    page.charge=nextCharge;
+    if(warn)
+        home::Notify(std::string(owner==1?"p1  ":"p2  ")+"learn "+DisplayName(page.skill),3-owner);
+    if(page.charge<kHold) return;
     page.charge=0;
     page.release=true;
     const int id=int(yyc::GetBuiltinReal(first,yyc::va::YYVar_id));
@@ -188,9 +197,17 @@ inline std::array<Copy,64> Labels() {
     return entries;
 }
 
+inline const auto& SkillLabels() {
+    static const auto list=Labels();
+    return list;
+}
+inline std::string DisplayName(int skill) {
+    const auto& name=SkillLabels()[skill].name;
+    return name.empty()?"skill":name;
+}
 template<class Bar,class Text>
 void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar,Text text) {
-    static const auto entries=Labels();
+    const auto& entries=SkillLabels();
     constexpr int hues[]={gui::Rgb(255,154,121),gui::Rgb(255,225,129),
                           gui::Rgb(140,238,156),gui::Rgb(209,158,255)};
     constexpr auto dark=gui::Rgb(25,41,61),muted=gui::Rgb(59,79,103),white=gui::kWhite;

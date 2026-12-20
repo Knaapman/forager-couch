@@ -12,12 +12,15 @@ template<> ScriptFn At<ScriptFn>(uint32_t);
 #include "couch.h"
 #include "couch_vitals.h"
 #include "couch_actor.cpp"
+#define COUCH_ACTOR_SELFTEST
 #include "couch.cpp"
 namespace sim {
 yyc::CInstance one{1,660,640,3},two{2,676,640,3},mob{3,692,640,20},rock{4,689,640,9};
 yyc::CInstance puzzle{10,0,0,0};
 int puzzleKind=0;
 int mobKind=23,projectileKind=0;
+int beamMask=0,beamLength=2;
+double beamEnd=740;
 double projectileOwner=0;
 bool mobHidden=false,immune=false,doorFrozen=true;
 double mobWidth=0,mobHeight=0;
@@ -46,14 +49,28 @@ bool menu=false,live=false,bag=false,hostBag=false,target=false,resource=false,w
 float aimX=0,aimY=0,facing=0,toolSwing=0;
 int removeActor=0,stopped=0,invalidated=0;
 bool captured=false,inspecting=false,hostAlive=true;
-couch_input::Pad report;
-void step(int n=1,unsigned buttons=0,float x=0,float y=0,bool connected=true,float rx=0,float ry=0) {
+couch_input::Pad report,primary;
+double leadEnergy=72;
+bool settings=false;
+int hostMeals=0,fps=60;
+int64_t sampleFrame=0;
+constexpr auto unit=coop::couch::kSecond/60;
+void step(int n=1,unsigned buttons=0,float x=0,float y=0,bool connected=true,float rx=0,float ry=0,
+          unsigned hostButtons=0,bool hostConnected=true) {
     for(int i=0;i<n;++i) {
+        primary={};primary.slot=0;primary.connected=hostConnected;
+        primary.down=hostButtons;primary.pressed=i==0?hostButtons:0;
         report={};report.slot=1;report.connected=connected;report.x=x;report.y=y;
         report.rx=rx;report.ry=ry;
         report.down=buttons;report.pressed=i==0?buttons:0;
+        using namespace coop::couch;
+        offlineClock+=(sampleFrame+1)*kSecond/fps-sampleFrame*kSecond/fps;
+        ++sampleFrame;
         coop::couch::BeforeP1Step(&one);coop::couch::Tick(&one);
     }
+}
+void lead(int frames,unsigned buttons,bool connected=true) {
+    step(frames,0,0,0,true,0,0,buttons,connected);
 }
 }
 namespace yyc {
@@ -95,6 +112,10 @@ double GetBuiltinReal(CInstance* p,uint32_t k){
     return 0;
 }
 bool GetVar(int id,int k,RValue* r){
+    if(k==0x626) {
+        CHECK(id==rock.id && projectileKind==318);
+        r->kind=kArray;r->i32=933;return true;
+    }
     if(k==yyc::slot::owner){CHECK(id==4);*r=Real(projectileOwner);return true;}
     if(k==0x447){CHECK(id==10 && puzzleKind==209);*r=Real(doorFrozen);r->kind=kBool;return true;}
     if(k==0x443 || k==0xD7 || k==0x565 || k==0x1D2){
@@ -110,6 +131,7 @@ bool GetVar(int id,int k,RValue* r){
     if(k==0x603){*r=Real(7);return true;}
     if(k==0x90e){*r=Real(42);return true;}
     if(k==0x576){CHECK(id==one.id);*r=Real(hearts);return true;}
+    if(k==0x1df){CHECK(id==one.id);*r=Real(leadEnergy);return true;}
     if(k==0x1e2){CHECK(id==one.id);*r=Real(energyCap);return true;}
     if(k==0x63A){CHECK(id==one.id);*r=Real(nativeSpeed);return true;}
     if(k==0x903){CHECK(id==one.id);*r=Real(wrath);return true;}
@@ -126,14 +148,17 @@ void SetVar(int id,int k,RValue* v){
         return;
     }
     if(k==yyc::slot::hp) {CHECK(id==one.id);one.hp=v->real;}
+    else if(k==0x1df) {CHECK(id==one.id);leadEnergy=v->real;}
     else if(k==0x5a7) {CHECK(id==one.id);timer=int(v->real);}
     else if(k==0x197) {CHECK(id==2 && live);damage=v->real;}
     else CHECK(k==0x5df && id>=3);
 }
 bool CallBuiltin(const char* key,CInstance*,int n,RValue* array,RValue* out){
-    CHECK(n==1 && std::string(key)=="array_length_1d");*out=Real(array->i32==932?skillCount:4);return true;
+    CHECK(n==1 && std::string(key)=="array_length_1d");
+    *out=Real(array->i32==932?skillCount:array->i32==933?beamLength:4);return true;
 }
 RValue ArrayElement(RValue* array,int i) {
+    if(array->i32==933) {CHECK(i>=0 && i<2 && i<beamLength);return Real(i?650:beamEnd);}
     if(array->i32==932){
         CHECK(i<skillCount);
         if(i==52)return Real(combatState);
@@ -145,6 +170,12 @@ RValue ArrayElement(RValue* array,int i) {
 }
 double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     auto a=args.begin();std::string n(fn);
+    if(n=="collision_line" && projectileKind==318 && (a[4]==one.id || a[4]==two.id)) {
+        CHECK(args.size()==7 && a[0]==rock.x && a[1]==rock.y && a[2]==beamEnd && a[3]==650 &&
+              a[5]==1 && a[6]==0);
+        if(beamMask<0 && a[4]==one.id)return 999;
+        return (beamMask&int(a[4]))?a[4]:kNoOne;
+    }
     if(n=="instance_exists") {
         CHECK(args.size()==1 && (a[0]==287 || a[0]==324 || a[0]==265));
         return a[0]==coverKind;
@@ -241,6 +272,7 @@ void PerformEvent(CInstance* p,CInstance* other,int k,int number) {
 namespace couch_input {
 void Reward(int instance){sim::rewardSeen=instance;}
 Pad Poll(bool,bool,bool){return sim::report;}
+const Pad& Primary(){return sim::primary;}
 void PanelButtons(Pad&,bool,bool){}
 int Exchange(bool allowed){sim::canExchange=allowed;return 0;}
 bool SharedMenu(){return false;}
@@ -289,10 +321,10 @@ int Color(int){return 0;}
 void Joined(){++sim::folks;}
 void BeforeJoin(){}
 void Alert(int){}
-bool Handle(yyc::CInstance*,const couch_input::Pad&){return false;}
-bool SettingsOpen(){return false;}
+bool Handle(yyc::CInstance*,const couch_input::Pad&){return sim::settings;}
+bool SettingsOpen(){return sim::settings;}
 bool Testing(){return false;}
-void ResetPanel(){sim::inspecting=false;}
+void ResetPanel(){sim::settings=sim::inspecting=false;}
 }
 namespace gui {
 bool recording=false;
@@ -328,6 +360,7 @@ bool Tick(yyc::CInstance*,yyc::CInstance*,const couch_input::Pad&){
 void Harvest(double,double){++sim::harvested;}
 bool ConsumeArrow(yyc::CInstance*){++sim::checks;if(!sim::ammo)return false;--sim::ammo;return true;}
 const char* Meal(yyc::CInstance*){return "meal";}
+const char* HostMeal(yyc::CInstance*,int){++sim::hostMeals;return "host meal";}
 }
 }
 int main(){
@@ -433,9 +466,15 @@ int main(){
     step(1,rt);CHECK(one.hp==2 && hits==3);
     home::Config().friendly=0;
     auto hurt=yyc::Real(50);yyc::RValue* args[]={&hurt};
-    Hurt(1,args);CHECK(p.hp==0);
-    step(89);CHECK(!p.hp);step();CHECK(p.hp>0);
-    puts("PASS friendly-fire warning and proximity revival of P2");
+    p.energy=2;Hurt(1,args);CHECK(p.hp==0);
+    lead(90,a);CHECK(P2Down() && Reviving() && !p.hp && !RescueState().assisted && BlockRescueA());
+    step(90);CHECK(!p.hp && !RescueState().assisted);
+    lead(30,a);lead(10,0,false);CHECK(RescueState().missing && !RescueState().assisted);
+    lead(10,a);CHECK(!RescueState().missing && !RescueState().assisted);
+    step();lead(89,a);CHECK(!p.hp && RescueState().assisted>.98);
+    lead(1,a);CHECK(p.hp==2 && p.energy==30 && g.invulnerable==120 && !Reviving() && !BlockRescueA());
+    puts("PASS friendly-fire warning and P1 holds A for 90 fresh steps after reconnect to restore half P2 hearts and energy");
+    leadEnergy=2;
     one.hp=0;bag=true;step();
     CHECK(P1Down() && !bag && one.hp==1 && RescueState().seconds==12);
     gui::caption.clear();Draw(&two);CHECK(gui::caption.empty() && RescueState().timeLeft==1);
@@ -444,7 +483,9 @@ int main(){
     puts("PASS rescue meter starts full without duplicate world text, masks the autosave heart and preserves native HP");
     step(30,a);step(20,0,0,0,false);
     CHECK(RescueState().missing && RescueState().assisted==0 && Active());
-    step(89,a);CHECK(P1Down() && RescueState().assisted>.98 && RescueState().timeLeft<1);step(1,a);CHECK(!P1Down() && one.hp==1 && timer==120);
+    step(10,a);CHECK(!RescueState().missing && !RescueState().assisted);
+    step();step(89,a);CHECK(P1Down() && RescueState().assisted>.98 && RescueState().timeLeft<1);step(1,a);
+    CHECK(!P1Down() && one.hp==2 && timer==120 && leadEnergy==30 && !BlockRescueA());
     puts("PASS P1 rescue closes menus, unplug resets progress, reconnect and hold resumes rescue");
     const int visits=folks;
     for(int next=14;next<=21;++next) {
@@ -453,11 +494,11 @@ int main(){
         bag=captured=inspecting=true;
         step(1,a|rt,1);
         CHECK(Active() && live && guard==guarded+1 && folks==visits && g.room==next);
-        CHECK(!bag && !inspecting && !captured && !g.recoil && g.rescue.cooldown>0);
+        CHECK(!bag && !inspecting && !captured && !g.recoil && !Reviving());
         CHECK(two.x==one.x+16 && two.y==one.y);
     }
-    room=yyc::kRoomGame;step();CHECK(Active() && live && g.rescue.cooldown>0);
-    puts("PASS eight dungeon ids, intact seat and rescue cooldown, closed panels and guarded actions across fades");
+    room=yyc::kRoomGame;step();CHECK(Active() && live && !Reviving());
+    puts("PASS eight dungeon ids, intact seat and shared rescue state, closed panels and guarded actions across fades");
     camera=true;
     for(int next:{22,23,24}) {
         // Spawn positions from upstream interior_plans.inc. The synthetic
@@ -475,14 +516,14 @@ int main(){
     }
     camera=false;
     puts("PASS wizard tower, druid tree and museum regroup, exit exclusion, stock view limits and bag-open follow");
-    room=14;step();g.rescue.cooldown=0;one.hp=-1;step();CHECK(P1Down());
-    step(70,a);CHECK(g.rescue.progress==70);
+    room=14;step();one.hp=-1;step();CHECK(P1Down());
+    step(70,a);CHECK(g.rescue.progress==70*unit);
     room=15;live=false;step(1,a);
     CHECK(live && P1Down() && !g.rescue.progress && one.hp==1);
     step(89,a);CHECK(P1Down());step(1,a);
-    CHECK(!P1Down() && timer==120 && g.rescue.cooldown==600);
-    room=yyc::kRoomGame;step();CHECK(g.rescue.cooldown==599);
-    g.rescue.cooldown=0;one.hp=-3;step();CHECK(P1Down());
+    CHECK(!P1Down() && timer==120 && one.hp==2);
+    room=yyc::kRoomGame;step();CHECK(!Reviving());
+    one.hp=-3;step();CHECK(P1Down());
     one.id=10;one.hp=2;one.x+=70;step();
     CHECK(Active() && live && !P1Down() && one.hp==2 && two.x==one.x+16 && g.player==10);
     one.id=1;one.x=660;step();
@@ -504,7 +545,7 @@ int main(){
     step(1,start);one.hp=-2;step();CHECK(P1Down());step(720);CHECK(!P1Down() && one.hp==-2);
     puts("PASS expired rescue returns the original fatal health to the native death check");
     for(int seconds:{9,18}) {
-        one.hp=3;step();g.rescue.cooldown=0;
+        one.hp=3;step();
         home::Config().combat.rescue=seconds;
         one.hp=-2;step();
         CHECK(P1Down() && RescueState().seconds==seconds);
@@ -515,7 +556,131 @@ int main(){
     }
     puts("PASS selected rescue window and frozen countdown stay consistent across changes");
     one.hp=3;step();
-    CHECK(!g.rescue.failed && !g.returnAfterDeath && g.rescue.cooldown==600);
+    CHECK(!g.rescue.failed && !g.returnAfterDeath && !Reviving());
+    for(int seconds:{9,12,18}) {
+        home::Config().combat.rescue=seconds;
+        p.hp=0;p.energy=1;timer=120;
+        const auto stops=stopped;
+        step();
+        CHECK(P2Down() && !P1Down() && RescueState().seconds==seconds && RescueState().timeLeft==1);
+        home::Config().combat.rescue=12;
+        lead(1,XINPUT_GAMEPAD_DPAD_DOWN);
+        step(30*seconds-1);
+        CHECK(RescueState().timeLeft==.5 && one.hp==3);
+        lead(30*seconds-1,0,false);
+        CHECK(Reviving() && RescueState().missing && RescueState().seconds==1);
+        lead(1,0,false);
+        CHECK(!Reviving() && NativeDeathActive() && !BlockRescueA() && !one.hp && !timer && !p.hp);
+        step(20);CHECK(stopped==stops+1 && !p.hp && !one.hp);
+        one.hp=3;step();
+        CHECK(!NativeDeathActive() && !Reviving() && p.hp==1 && p.energy==30);
+    }
+    CHECK(hostMeals==3);
+    puts("PASS all three P2 countdowns stay fixed through changes and disconnection, with one native party defeat and one recovery");
+    for(int rate:{30,38,60}) {
+        fps=rate;
+        const int half=rate*3/2;
+        p.hp=0;step();lead(half-1,a);
+        CHECK(P2Down() && RescueState().assisted>.97 && RescueState().assisted<1);
+        lead(1,a);CHECK(!P2Down() && p.hp==2);
+        one.hp=0;step();step(half-1,a);
+        CHECK(P1Down() && RescueState().assisted>.97 && RescueState().assisted<1);
+        step(1,a);CHECK(!P1Down() && one.hp==2);
+        one.hp=0;step();step(rate*6);
+        CHECK(P1Down() && RescueState().timeLeft==.5 && RescueState().seconds==6);
+        step(rate*6-1);CHECK(P1Down() && RescueState().seconds==1);
+        step();CHECK(NativeDeathActive() && !one.hp);
+        one.hp=3;step();
+    }
+    puts("PASS 30/38/60 FPS both 1.5 s holds and 12 s active countdown use the same wall time");
+    fps=60;
+    p.hp=0;step();lead(60,a);
+    auto elapsed=g.rescue.remaining;
+    offlineClock+=kSecond*5;lead(1,a);
+    CHECK(P2Down() && !g.rescue.progress && g.rescue.remaining==elapsed);
+    lead(40,a);CHECK(!g.rescue.progress);
+    step();lead(30,a);elapsed=g.rescue.remaining;
+    offlineClock+=kSecond*4;lead(1,a,false);
+    CHECK(P2Down() && RescueState().missing && g.rescue.remaining==elapsed);
+    offlineClock+=kSecond*30;lead(1,a);
+    CHECK(P2Down() && !g.rescue.progress && g.rescue.remaining==elapsed && !RescueState().missing);
+    step();elapsed=g.rescue.remaining;offlineClock+=kSecond/5;lead(1,a);
+    CHECK(g.rescue.remaining==elapsed-kSecond/10 && g.rescue.progress==kSecond/10);
+    menu=true;step();elapsed=g.rescue.remaining;
+    offlineClock+=kSecond*20;menu=false;lead(1,a);
+    CHECK(P2Down() && g.rescue.remaining==elapsed && !g.rescue.progress);
+    step();lead(90,a);CHECK(!P2Down() && p.hp==2);
+    puts("PASS long stalls, pause and reconnect do not skip rescue progress; a slow step spends at most 100 ms");
+    p.hp=0;step();
+    lead(60,a);CHECK(RescueState().assisted>.65);
+    const auto waiting=g.rescue.remaining;
+    menu=true;lead(160,a);
+    CHECK(!BlockRescueA() && !RescueState().assisted && g.rescue.remaining==waiting && P2Down());
+    menu=false;lead(90,a);CHECK(P2Down() && BlockRescueA() && !RescueState().assisted);
+    step();lead(89,a);CHECK(RescueState().assisted>.98);
+    one.hp=-3;lead(1,a);
+    CHECK(NativeDeathActive() && !Reviving() && !p.hp && one.hp==-3);
+    one.hp=3;step();
+    CHECK(!Reviving() && p.hp==1);
+    puts("PASS a shared screen breaks and suspends the hold, and a lethal hit on the last assist step wins over a revival");
+    p.hp=3;settings=true;g.invulnerable=0;
+    Hurt(0,nullptr);CHECK(p.hp==2 && g.invulnerable==60);
+    step(60);CHECK(settings && !g.invulnerable);
+    Hurt(1,args);step();
+    CHECK(!settings && P2Down() && !p.hp);
+    lead(90,a);CHECK(!P2Down() && p.hp==2 && g.invulnerable==120);
+    puts("PASS personal settings do not grant immunity or extend invulnerability and close when a teammate needs help");
+    p.hp=0;p.energy=1;step();step(720);
+    CHECK(NativeDeathActive() && !one.hp && !p.hp);
+    Reset();live=false;one.hp=1;step(1,start);step();
+    CHECK(Active() && !Reviving() && !NativeDeathActive() && one.hp==1 && p.hp==1);
+    CHECK(p.energy==30 && g.invulnerable>0 && std::abs(one.x-two.x)<=16);
+    step(750);CHECK(Active() && p.hp==1 && !Reviving() && one.hp==1);
+    Reset();live=false;one.hp=3;p.hp=0;p.energy=53;p.x=float(one.x+95);p.y=float(one.y);
+    step(1,start);step();
+    CHECK(p.hp==1 && p.energy==53 && !Reviving() && std::abs(one.x-two.x)<=16);
+    puts("PASS native Game Over reload and old zero-HP profiles recover one heart beside a living host without another wipe");
+    g.invulnerable=0;Hurt(1,args);CHECK(!p.hp);
+    report.connected=false;Tick(&one);CHECK(Active() && !p.hp);
+    step(1,0,0,0,false);CHECK(P2Down() && Active() && RescueState().missing);
+    step();CHECK(P2Down() && !RescueState().missing && !p.hp);
+    lead(60,a);CHECK(RescueState().assisted>.65);
+    const auto left=g.rescue.remaining;
+    step(2,0,0,0,false);CHECK(RescueState().missing && !RescueState().assisted && Active());
+    step();CHECK(P2Down() && !p.hp && g.rescue.remaining<left);
+    lead(90,a);CHECK(!Reviving() && p.hp==2 && one.hp==3);
+    puts("PASS unplug on the lethal frame or mid-hold preserves the original rescue timer and requires a fresh hold");
+    {
+        constexpr unsigned rollNow=couch_input::kLT|XINPUT_GAMEPAD_X;
+        one.hp=0;p.energy=60;step();
+        step(1,rollNow,-1);CHECK(P1Down() && g.dodge.frames && p.energy==56);
+        step(11,a);CHECK(!g.dodge.frames && !g.rescue.progress);
+        step(50);step(1,a|rollNow);
+        CHECK(!g.dodge.frames && g.rescue.progress==unit && p.energy==56);
+        step(89,a);CHECK(!P1Down() && one.hp==2 && p.energy==56);
+        one.hp=3;one.x=660;one.y=640;Regroup(&one,660,640,Screen(&one,660,640));step();
+        puts("PASS a survivor can dodge toward P1 but cannot roll and charge an assist in the same step");
+    }
+    {
+        one.hp=0;p.energy=60;step();
+        const auto x=two.x;
+        step(8,XINPUT_GAMEPAD_B,-1);
+        CHECK(P1Down() && !g.recall && !g.rescue.progress && std::abs((x-two.x)-8*2*1.18)<.01);
+        CHECK(std::abs(60-p.energy-couch_perks::WalkCost(float(x-two.x),true))<.001);
+        step();step(90,a);CHECK(!P1Down() && !BlockRescueA() && one.hp==2);
+        one.hp=-4;step();step(30,a);CHECK(P1Down());
+        room=14;p.hp=0;live=false;step();
+        CHECK(NativeDeathActive() && !BlockRescueA() && one.hp==-4 && !timer);
+        room=15;step(5);CHECK(NativeDeathActive() && one.hp==-4 && !p.hp);
+        one.hp=3;room=yyc::kRoomGame;step();
+        CHECK(!NativeDeathActive() && !P2Down() && one.hp==3 && p.hp==1 && live);
+        one.hp=-2;step();step(30,a);CHECK(P1Down());
+        room=16;one.id=11;one.hp=3;live=false;step();
+        CHECK(!Reviving() && !NativeDeathActive() && !BlockRescueA() && one.hp==3);
+        room=yyc::kRoomGame;one.id=1;step();
+        CHECK(!Reviving() && !NativeDeathActive() && one.hp==3);
+        puts("PASS sprint during rescue, one defeat on map transition, and fresh player health after respawn or replacement");
+    }
     auto place=[&](yyc::CInstance& obj,double dx,double dy){
         obj.x=two.x+dx;obj.y=two.y+dy;obj.hp=20;
     };
@@ -624,20 +789,20 @@ int main(){
     one.x=two.x+65;one.y=two.y;
     constexpr unsigned recall=couch_input::kLT | XINPUT_GAMEPAD_B;
     step(70,recall);step();CHECK(!g.recall && !p.hp);
-    step(89,recall);CHECK(g.recall==89 && !p.hp && std::abs(one.x-two.x)>50);
-    step(1,recall);CHECK(!p.hp && !g.recall && !g.revive && std::abs(one.x-two.x)<=16);
+    step(89,recall);CHECK(g.recall==89*unit && !p.hp && std::abs(one.x-two.x)>50);
+    step(1,recall);CHECK(!p.hp && !g.recall && !g.rescue.progress && std::abs(one.x-two.x)<=16);
     barrier=(two.x+one.x)/2;
-    step(90);CHECK(!p.hp && !g.revive);
-    barrier=0;step(89);CHECK(!p.hp);step();CHECK(p.hp==5);
+    lead(90,a);CHECK(!p.hp && !g.rescue.progress);
+    barrier=0;step();lead(89,a);CHECK(!p.hp);lead(1,a);CHECK(p.hp==5);
     puts("PASS held downed recall requires uninterrupted input and an ordinary unobstructed nearby revive");
     step(610);one.hp=-1;step();CHECK(P1Down());
     Hurt(1,args);CHECK(!p.hp);
     step();CHECK(!P1Down() && one.hp==-1 && !timer && g.rescue.failed);
     step(20);CHECK(!p.hp && one.hp==-1);
     one.x+=100;one.hp=2;step();
-    CHECK(!g.rescue.failed && !g.returnAfterDeath && !p.hp && std::abs(one.x-two.x)<=16);
-    step(89);CHECK(p.hp==5 && Active() && live);
-    puts("PASS a double knockdown returns the fatal hit, waits for real host recovery and regroups for P2 revival");
+    CHECK(!g.rescue.failed && !g.returnAfterDeath && p.hp==1 && std::abs(one.x-two.x)<=16);
+    step(89);CHECK(p.hp==1 && Active() && live && !Reviving());
+    puts("PASS a double knockdown returns the fatal hit, waits for real host recovery and regroups without a second wipe");
     target=true;p.tool=121;actor::Equip(&one,0);
     for(int degrees=0;degrees<360;++degrees) {
         const auto angle=degrees*.017453292519943295;
@@ -651,32 +816,31 @@ int main(){
     }
     target=false;
     puts("PASS 360 aim directions distinguish in-cone, behind and out-of-reach enemies");
-    g.rescue.cooldown=0;one.hp=0;p.tool=126;ammo=5;
+    one.hp=0;p.tool=126;ammo=5;
     actor::Equip(&one,0);step();CHECK(P1Down());
     barrier=(one.x+two.x)/2;
     step(90,a|rt);CHECK(!g.rescue.progress && P1Down() && ammo==5);
-    barrier=0;step(90,a|rt);CHECK(!P1Down() && ammo==5 && one.hp==1);
+    barrier=0;step();step(90,a|rt);CHECK(!P1Down() && ammo==5 && one.hp==5);
     puts("PASS rescue cannot cross a wall and holding RT through a successful rescue does not spend an arrow");
-    g.rescue.cooldown=0;one.hp=-2;one.x+=120;step();CHECK(P1Down());
-    step(60,recall);CHECK(g.recall==60);step();CHECK(!g.recall);
+    one.hp=-2;one.x+=120;step();CHECK(P1Down());
+    step(60,recall);CHECK(g.recall==60*unit);step();CHECK(!g.recall);
     step(30,recall);step(1,0,0,0,false);CHECK(!g.recall && g.rescue.missing);
-    step(89,recall|a|rt);CHECK(g.recall==89 && !g.rescue.progress && ammo==5);
+    step(89,recall|a|rt);CHECK(g.recall==89*unit && !g.rescue.progress && ammo==5);
     step(1,recall|a|rt);CHECK(!g.recall && !g.rescue.progress && std::abs(one.x-two.x)<=16);
-    CHECK(P1Down() && g.rescue.remaining==720-182 && ammo==5);
-    step(89,a);CHECK(P1Down() && RescueState().assisted>.98 && RescueState().timeLeft<1);step(1,a);CHECK(!P1Down());
+    CHECK(P1Down() && g.rescue.remaining==(720-182)*unit && ammo==5);
+    step();step(89,a);CHECK(P1Down() && RescueState().assisted>.98 && RescueState().timeLeft<1);step(1,a);CHECK(!P1Down());
     puts("PASS P1 rescue recall resets on release and disconnect, consumes time and requires a separate nearby assist");
-    g.rescue.cooldown=0;one.hp=-2;step();CHECK(P1Down());
+    one.hp=-2;step();CHECK(P1Down());
     room=16;failCreate=true;step();CHECK(P1Down() && g.rescue.abort && !live);
     step();CHECK(NativeDeathActive() && one.hp==-2 && !live);
     failCreate=false;room=yyc::kRoomGame;one.hp=2;step();
-    CHECK(!NativeDeathActive() && live && g.rescue.cooldown==600);
+    CHECK(!NativeDeathActive() && live && !Reviving());
     puts("PASS missing dungeon actor restores the original fatal hit and waits for a verified native respawn");
     const int before=stopped;
-    CHECK(g.rescue.cooldown>0);
-    bag=captured=inspecting=true; one.hp=0; step(3);
+    bag=captured=inspecting=true; one.hp=0;p.hp=0; step(3);
     CHECK(NativeDeathActive() && !bag && !inspecting && !captured && stopped==before+1 && one.hp==0);
     one.hp=2;step(); CHECK(!NativeDeathActive() && live);
-    puts("PASS native death during rescue cooldown releases panels, controller tester and cameras exactly once");
+    puts("PASS simultaneous party defeat releases panels, controller tester and cameras exactly once");
     int lost=invalidated;
     removeActor=1;step(); CHECK(!hostAlive && invalidated==++lost);
     hostAlive=true;removeActor=2;step(); CHECK(!live && invalidated==++lost);
@@ -907,6 +1071,25 @@ int main(){
         actor::EnemyContact(&rock,&two,0,nullptr);CHECK(p.hp==3 && !g.invulnerable);
     }
     projectileKind=303;actor::EnemyContact(&rock,&two,0,nullptr);CHECK(p.hp==3);
+    projectileKind=318;
+    auto oneHit=yyc::Real(1),flag=yyc::Real(0);
+    yyc::RValue* beamArgs[]={&oneHit,&flag};
+    auto beam=[&]{return actor::ToxicBeam(&rock,2,beamArgs);};
+    for(int mask:{0,1,2,3}) {
+        beamMask=mask;g.invulnerable=0;p.hp=3;
+        CHECK(beam()==(mask==2) && p.hp==((mask&2)?2:3));
+        CHECK(beam()==(mask==2) && p.hp==((mask&2)?2:3));
+    }
+    beamMask=2;p.hp=3;g.invulnerable=0;g.dodge.frames=8;
+    CHECK(beam() && p.hp==3);g.dodge.frames=0;
+    beamMask=-1;CHECK(!beam());beamMask=2;
+    beamLength=1;CHECK(!beam());beamLength=2;
+    beamEnd=HUGE_VAL;CHECK(!beam());beamEnd=740;
+    hostAlive=false;CHECK(!beam());hostAlive=true;
+    CHECK(!actor::ToxicBeam(&rock,0,nullptr));
+    ++depth;CHECK(!beam());--depth;
+    projectileKind=317;CHECK(!beam() && p.hp==3);
+    puts("PASS Toxic Laser checks exact individual masks, preserves native P1 hits and never transfers a protected P2 hit");
     projectileKind=0;mobKind=23;target=resource=false;
     puts("PASS hostile arrows, boomerangs, beet shots, toxic shots and enemy ice hits damage P2 only with contact and respect invulnerability");
     Reset();live=false;room=yyc::kRoomGame;slot=3;

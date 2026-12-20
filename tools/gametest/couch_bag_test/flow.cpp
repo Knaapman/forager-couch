@@ -1,3 +1,4 @@
+#define COUCH_HOLD_FIXTURE
 // End-to-end offline path: XInput filtering -> gamepad edges -> independent
 // panels -> handoff. No hooked process, game assets, device or Steam required.
 #define COUCH_MENU_INTEGRATION
@@ -95,6 +96,13 @@ int main(){
     fake::grid[0]={0,10};fake::grid[1]={1,8};fake::grid[2]={4,4};
     constexpr unsigned B=8192,A=4096,Y=32768,Up=1,Down=2,Left=4,Right=8,R3=128;
     Frame(); Frame();
+    Frame(B,B);Frame();
+    CHECK(BagOpen(1) && BagOpen(2) && !fake::menu);
+    Frame(B,B);Frame();CHECK(!BagOpen(1) && !BagOpen(2));
+    for(int tick=0;tick<21;++tick) Frame(0,B);
+    Frame();CHECK(!BagOpen(2));
+    Frame(0,B,0,32000);Frame();CHECK(!BagOpen(2));
+    puts("PASS both controllers tap B for the pack without opening on sprint, release or movement");
     CHECK(!Frame(B,0,0,32000) && BagOpen(1) && !BagOpen(2) && !fake::menu);
     CHECK(!Frame(0,0,29000,-29000) && !nativeState.Gamepad.sThumbLX && Primary().x>.8);
     CHECK(Frame(0,Y) && BagOpen(1) && BagOpen(2) && !fake::menu && !bTaps);
@@ -464,7 +472,7 @@ int main(){
     puts("PASS RT in both tool panels opens private skills, two sticks and D-pads move independently and B returns");
 
     Frame(kRT,kRT);Frame();
-    for(int tick=0;tick<74;++tick) Frame(A,A);
+    for(int tick=0;tick<59;++tick) Frame(A,A);
     CHECK(!fake::skillCalls && gui::Has("learn for both") && gui::Has("learn for both",true));
     Frame(A,A);
     CHECK(fake::points==1 && fake::purchases==1 && fake::skillOwner==1 && fake::tree[0]==2);

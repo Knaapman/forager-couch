@@ -471,6 +471,11 @@ yyc::RValue* __cdecl DmgPlayerHook(yyc::CInstance* self, yyc::CInstance* other, 
         if (couch::Active()) actor::EnemyContact(self,other,argc,args);
         return result;
     }
+    // Steam 6160665 objToxicLaser Step_0. Its collision_line asks for
+    // any player, then calls DmgPlayer from the beam itself. No victim
+    // is passed as self or other. Keep every other damage caller native.
+    if (_ReturnAddress()==yyc::At<void*>(0x0107DBC6) && couch::Active() &&
+        actor::ToxicBeam(self,argc,args)) return result;
     return g_origDmgPlayer(self, other, result, argc, args);
 }
 

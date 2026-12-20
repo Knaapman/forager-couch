@@ -30,7 +30,7 @@ For buildings, tap **D-pad Right**. The materials table shows your shared stock,
 
 After P2 joins with **Start**, tap **View / Back** on controller 2. Use **LB / RB** to reach **3 / 3**. From the first page, one press of **LB** gets you there. Use the D-pad to select a row and change its value. Press **A** or **B** to save. The world stays live.
 
-| Combat preset | Melee vs enemies | Melee vs bosses | Time to rescue P1 |
+| Combat preset | Melee vs enemies | Melee vs bosses | Time to rescue either player |
 | --- | ---: | ---: | ---: |
 | Original (default) | 100% | 100% | 12 sec |
 | Casual | 100% | 100% | 18 sec |
@@ -41,7 +41,7 @@ All four presets use **Team hits**. The percentages show the lowest share of ord
 
 - **Team hits** applies to the same enemy only. The first hit lands at full strength. Each player's latest damaging hit can affect one follow-up by the other player within 180 gameplay steps, about three seconds. Hits on different targets stay at full power. A missed or immune hit does not use up a follow-up.
 - **Both alive** applies the selected power to every supported hit while both characters are standing. Use this for a tougher fight even when your partner is busy building.
-- **Custom** appears if your combination differs from a preset. Choose 100%, 80%, 67%, 57% or 50% separately for enemies and bosses. Choose 9, 12 or 18 seconds to rescue P1. Changing the setting cannot extend a rescue in progress.
+- **Custom** appears if your combination differs from a preset. Choose 100%, 80%, 67%, 57% or 50% separately for enemies and bosses. Choose 9, 12 or 18 seconds to rescue either player. Stand close and hold **A** for 1.5 seconds to revive. The timer stops during a shared pause. A timeout or two players down sends the party through Forager’s normal Game Over. Changing the setting cannot extend a rescue in progress.
 
 The mod saves these preferences in `%LOCALAPPDATA%\ForagerCouch\Profiles\balance.txt`. They apply to this Windows login. The world, partner record, controller preferences and XP pace keep their existing formats.
 

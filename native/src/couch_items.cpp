@@ -1,4 +1,5 @@
 #include "couch_items.h"
+#include "couch_hold.h"
 #include "couch_place.h"
 
 #include <algorithm>
@@ -6,6 +7,7 @@
 #include <limits>
 #include "couch.h"
 #include "couch_craft.h"
+#include "couch_trade.h"
 #include "couch_build.h"
 #include "couch_land.h"
 #include "couch_home.h"
@@ -24,7 +26,11 @@ constexpr uint32_t kCollect = 0x00FF5580; // parResource Other_10
 int hostId = kNoOne;
 unsigned frames = 0;
 unsigned hint = 0;
+unsigned guestPackTime=0, guestPackEpoch=0;
 int focusId = kNoOne;
+unsigned focusFrame=0;
+int focusRoom=-1,focusObject=-1;
+double focusX=0,focusY=0,focusReach=0;
 std::string focusText;
 int interactionDelay = 0;
 enum class Interaction { Station, Talk, Treasure, Puzzle, Bell, Bookcase, Wardrobe, Museum, Door, BossKey, Frozen };
@@ -55,7 +61,7 @@ bool landRequest=false;
 // contents, placement cursor, charge, held gesture or borrowed GML handle.
 struct ReturnPanel {
     int owner=0,host=-1,room=-1;
-    int build=-1,tile=-1,station=-1;
+    int build=-1,tile=-1,station=-1,trade=-1;
     PackMark pack;
     bool seen=false;
     int quiet=0;
@@ -82,6 +88,7 @@ void Remember(int owner,CInstance* first) {
     interrupted.build=blueprint;
     interrupted.tile=couch_land::Selection(owner);
     interrupted.station=couch_craft::Bookmark(owner);
+    interrupted.trade=couch_trade::Bookmark(owner);
     interrupted.pack=BookmarkBag(owner);
 }
 bool ReturnToPanel(CInstance* first,CInstance* second,const couch_input::Pad& guest,bool native,bool sideWasOpen) {
@@ -111,6 +118,8 @@ bool ReturnToPanel(CInstance* first,CInstance* second,const couch_input::Pad& gu
         if(ok && mark.tile>=0) couch_land::Resume(first,who,mark.tile);
     } else if(mark.station>0) {
         ok=couch_craft::Resume(first,who==1?first:second,who,mark.station);
+    } else if(mark.trade>0) {
+        ok=couch_trade::Resume(first,who==1?first:second,who,mark.trade);
     } else ok=ResumeBag(first,who,mark.pack);
     if(ok && who==1) couch_input::Personal(true,true);
     if(ok) Log("couch: resumed private panel for P%d",who);
@@ -229,6 +238,13 @@ std::string Station(CInstance* target) {
 // A bridge or floor can be the nearest structure to every step on a
 // crowded island. Probe the surrounding tiles, deduplicate actors and
 // keep the best unobstructed candidate for this particular player.
+bool PersonalStation(CInstance* target) {
+    return couch_craft::Supports(target) || couch_trade::Supports(target);
+}
+bool InspectStation(CInstance* first,CInstance* target,int owner) {
+    if(couch_trade::Supports(target)) return couch_trade::Inspect(first,target,owner);
+    return couch_craft::Inspect(first,target,owner);
+}
 CInstance* QuickStation(CInstance* p,const couch_input::Pad& pad,bool quickOnly=true) {
     if(!p || GetBuiltinReal(p,va::YYVar_room)!=kRoomGame) return nullptr;
     const double mag=std::hypot(pad.rx,pad.ry);
@@ -244,7 +260,7 @@ CInstance* QuickStation(CInstance* p,const couch_input::Pad& pad,bool quickOnly=
         const int id=Id(candidate);
         if(std::find(seen,seen+count,id)!=seen+count) return;
         seen[count++]=id;
-        if(quickOnly?!couch_craft::Supports(candidate):Station(candidate).empty()) return;
+        if(quickOnly?!PersonalStation(candidate):Station(candidate).empty()) return;
         const double dx=GetBuiltinReal(candidate,va::YYVar_x)-x;
         const double dy=GetBuiltinReal(candidate,va::YYVar_y)-y;
         if(aimed && ax*dx+ay*dy < -4) return;
@@ -518,11 +534,104 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         }
     }
     focusId=best?Id(best):kNoOne;
+    if(best) {
+        focusFrame=frames;
+        focusRoom=room;
+        focusObject=int(GetBuiltinReal(best,va::YYVar_object_index));
+        focusX=GetBuiltinReal(best,va::YYVar_x);
+        focusY=GetBuiltinReal(best,va::YYVar_y);
+        focusReach=kind==Interaction::Door?(outside?46.:28.):kind==Interaction::Station?38.:
+                   kind==Interaction::Museum?kDisplayReach+kDisplayWave:26.;
+    }
     focusKind=kind;
     focusText=label;
     if(pendingUse.id!=focusId || kind==Interaction::Frozen) pendingUse={};
     return best;
 }
+// An invitation belongs to the controller that chose the entrance. The
+// native event remains authoritative for saving and changing rooms.
+struct Trip {
+    Offer offer;
+    int owner=0,held=0;
+    ConfirmHold clock;
+};
+Trip trip;
+
+bool Route(CInstance* first,CInstance* actor,CInstance* target,int owner,Offer& out) {
+    if(!first || !actor || !target || IsDeactivated(target) || !home::Data().hp ||
+       couch::P1Down() || BagOpen(1) || BagOpen(2) || home::SettingsOpen() ||
+       couch_input::SharedMenu() || dialogueWait || NativeUI(first) ||
+       CallReal(first,"instance_exists",{287.})!=0 ||
+       CallReal(first,"instance_exists",{324.})!=0) return false;
+    out.room=int(GetBuiltinReal(first,va::YYVar_room));
+    out.id=Id(target);
+    out.object=int(GetBuiltinReal(target,va::YYVar_object_index));
+    const auto* name=DoorName(out.room,out.object);
+    if(!name || out.id<=0 || FindInstance(out.id)!=target ||
+       out.room!=int(GetBuiltinReal(actor,va::YYVar_room))) return false;
+    out.x=GetBuiltinReal(target,va::YYVar_x);
+    out.y=GetBuiltinReal(target,va::YYVar_y);
+    const double x=GetBuiltinReal(actor,va::YYVar_x),y=GetBuiltinReal(actor,va::YYVar_y);
+    if(!(std::hypot(x-out.x,y-out.y)<=(out.room==kRoomGame?46.:28.))) return false;
+    if(out.room==kRoomGame && !ReadFlag(target,0x8CA)) return false;
+    // P1 starts from the native target, P2 from Focus. Neither may finish
+    // through a newly placed wall or by drifting behind the entrance.
+    const bool entry=out.room==kRoomGame || out.object==kGalaxyExit;
+    if(std::abs(x-out.x)>20 || (entry ? y<out.y : y>out.y-8.)) return false;
+    const double threshold=entry?(std::min)(y,out.y+16.):out.y-10.;
+    const double wall=CallReal(actor,"collision_line",{x,y-2,out.x,threshold,271,1,1});
+    if(!std::isfinite(wall) || (wall>0 && wall!=out.id)) return false;
+    if(out.room!=kRoomGame && !(CallReal(actor,"collision_line",{x,y-2,out.x,threshold,195,1,1})<=0))
+        return false;
+    if(out.object==kTower || out.object==kGalaxyExit) {
+        out.bundle=GalaxyRoute(target,out.object);
+        if(out.bundle<0) return false;
+    }
+    out.epoch=couch_input::FocusEpoch();
+    out.text=std::string(owner==1?"p1  ":"p2  ")+"hold a   "+name;
+    return true;
+}
+void StartTrip(CInstance* first,CInstance* actor,CInstance* target,int owner) {
+    Offer request;
+    trip={};pendingUse={};
+    if(Route(first,actor,target,owner,request)) {
+        trip={request,owner};
+        trip.held=trip.clock.Step(0);
+    }
+    else if(BagOpen(3-owner)) home::Notify("close panels to travel",owner);
+    else home::Notify("approach the doorway",owner);
+}
+
+bool ContinueTrip(CInstance* first,CInstance* second,const couch_input::Pad& guest) {
+    const int owner=trip.owner;
+    const auto& pad=owner==1?couch_input::Primary():guest;
+    const auto& partner=owner==1?guest:couch_input::Primary();
+    auto* actor=owner==1?first:second;
+    auto* target=FindInstance(trip.offer.id);
+    Offer now;
+    if(!pad.connected || !partner.connected || pad.down!=XINPUT_GAMEPAD_A ||
+       (partner.down&XINPUT_GAMEPAD_A) || std::hypot(pad.x,pad.y)>.25 ||
+       trip.offer.epoch!=couch_input::FocusEpoch() ||
+       !Route(first,actor,target,owner,now) || !(now==trip.offer) ||
+       (owner==2 && (Focus(second,pad)!=target || focusKind!=Interaction::Door))) {
+        trip={};
+        return false;
+    }
+    if(!trip.offer.shown) {
+        trip.held=trip.clock.Step(0);
+        return false;
+    }
+    trip.held=trip.clock.Step(trip.held);
+    if(trip.held<60) return false;
+    Log("couch: P%d confirmed party travel at %d",owner,now.id);
+    trip={};pendingUse={};interrupted={};
+    focusId=kNoOne;focusText.clear();
+    interactionDelay=75;
+    couch_input::GuardGuestExit();
+    PerformEvent(target,first,kEvOther,kEvUser0+1);
+    return true;
+}
+
 bool ConfirmEvent(CInstance* first,CInstance* target) {
     Offer now;
     now.id=Id(target);
@@ -531,18 +640,7 @@ bool ConfirmEvent(CInstance* first,CInstance* target) {
     now.x=GetBuiltinReal(target,va::YYVar_x);
     now.y=GetBuiltinReal(target,focusKind==Interaction::Museum?kYStart:va::YYVar_y);
     std::string message="a again to talk";
-    if(focusKind==Interaction::Door) {
-        if(!DoorName(now.room,now.object) || !TravelReady(first)) {
-            pendingUse={};
-            if(BagOpen(1)) home::Notify("close p1 panel to travel",2);
-            return false;
-        }
-        if(now.object==kTower || now.object==kGalaxyExit) {
-            now.bundle=GalaxyRoute(target,now.object);
-            if(now.bundle<0) {pendingUse={};return false;}
-        }
-        message=now.object==kExit || now.object==kGalaxyExit?"a again   leave together":"a again   enter together";
-    } else if(focusKind==Interaction::BossKey) {
+    if(focusKind==Interaction::BossKey) {
         if(now.object!=kBossKey || now.room<14 || now.room>17 ||
            BossKeyState(target)!=KeyState::Ready || !TravelReady(first)) {
             pendingUse={};
@@ -755,8 +853,13 @@ void Shortcut(CInstance* first,int owner,unsigned press) {
 
 bool NativeUI(CInstance* first) {return Menu(first) || Placing(first);}
 bool FullScreenMenu(CInstance* first) {return first && Menu(first);}
-void CancelOffer() {pendingUse={};}
+void CancelOffer() {pendingUse={};trip={};}
+int TravelProgress() {return trip.held;}
 std::string Confirmation() {
+    if(trip.owner) {
+        trip.offer.shown=true;
+        return trip.offer.text;
+    }
     if(pendingUse.id<=0 || pendingUse.epoch!=couch_input::FocusEpoch() || GetTickCount64()>=pendingUse.end)
         return {};
     pendingUse.shown=true;
@@ -767,6 +870,7 @@ std::string Confirmation() {
 // its pause flags. Only an explicit request for the full menu transfers
 // control. Drop both panels before a native screen or room change.
 void ClosePersonal() {
+    trip={};
     pendingUse={};
     dialogueWait=0;
     if(BagOpen(1)) CloseBag(1);
@@ -780,15 +884,29 @@ void ClosePersonal() {
 // Only the native interaction path gets rerouted. LT+A and P2 already
 // use Inspect directly. Holding Y explicitly calls the original event.
 bool HostStation(CInstance* station) {
+    if(station && hostId>0 && couch::Active() && !couch_input::SharedMenu()) {
+        auto* host=FindInstance(hostId);
+        if(host && DoorName(int(GetBuiltinReal(host,va::YYVar_room)),
+                            int(GetBuiltinReal(station,va::YYVar_object_index)))) {
+            const auto& pad=couch_input::Primary();
+            if(!trip.owner && !interactionDelay && pad.connected && !couch::P1Down()) {
+                if(pad.pressed==XINPUT_GAMEPAD_A && pad.down==XINPUT_GAMEPAD_A)
+                    StartTrip(host,host,station,1);
+                else if(pad.pressed || !(pad.down&XINPUT_GAMEPAD_A))
+                    home::Notify("hold a alone to travel",1);
+            }
+            return true;
+        }
+    }
     if(!station || !hostReady || hostId<=0 || !couch::Active() || couch::P1Down() ||
        home::SettingsOpen() || couch_input::SharedMenu() || dialogueWait || hostMenuWait ||
-       BagOpen(1) || !couch_input::Primary().connected || !couch_craft::Supports(station)) return false;
+       BagOpen(1) || !couch_input::Primary().connected || !PersonalStation(station)) return false;
     auto* first=FindInstance(hostId);
     if(!first || IsDeactivated(first) || GetBuiltinReal(first,va::YYVar_object_index)!=obj::player ||
        NativeUI(first) || GetBuiltinReal(first,va::YYVar_room)!=kRoomGame ||
        std::hypot(GetBuiltinReal(first,va::YYVar_x)-GetBuiltinReal(station,va::YYVar_x),
                   GetBuiltinReal(first,va::YYVar_y)-GetBuiltinReal(station,va::YYVar_y))>38 ||
-       !couch_craft::Inspect(first,station,1)) return false;
+       !InspectStation(first,station,1)) return false;
     stationOpening=true;
     couch_input::Personal(true,true);
     Log("couch: P1 native interact opened personal station %d",Id(station));
@@ -826,7 +944,7 @@ void HostStep(CInstance* first) {
     if(stationOpening) {
         // The native event can run on either side of the player's Step.
         // Consume its A through release. Never buy the first row on entry.
-        if(couch_craft::Active(1) && (pad.down & XINPUT_GAMEPAD_A) && !(pad.pressed & XINPUT_GAMEPAD_B))
+        if((couch_craft::Active(1) || couch_trade::Active(1)) && (pad.down & XINPUT_GAMEPAD_A) && !(pad.pressed & XINPUT_GAMEPAD_B))
             return;
         stationOpening=false;
     }
@@ -838,9 +956,9 @@ void HostStep(CInstance* first) {
     } else if(!BagOpen(1) && (pad.pressed & XINPUT_GAMEPAD_DPAD_RIGHT) &&
               GetBuiltinReal(first,va::YYVar_room)==kRoomGame) {
         couch_build::Open(first,1);
-    } else if (couch_craft::Active(1)) {
+    } else if (couch_craft::Active(1) || couch_trade::Active(1)) {
         const int id=Id(first);
-        if(couch_craft::Step(first,nullptr,pad,1)) {
+        if(couch_trade::Active(1)?couch_trade::Step(first,nullptr,pad,1):couch_craft::Step(first,nullptr,pad,1)) {
             if(FindInstance(id)==first) Remember(2,first);
             ClosePersonal();return;
         }
@@ -855,7 +973,7 @@ void HostStep(CInstance* first) {
         return;
     } else if(!BagOpen(1) && (pad.down & couch_input::kLT) && (pad.pressed & XINPUT_GAMEPAD_A)) {
         auto station=QuickStation(first,pad);
-        if(station) couch_craft::Inspect(first,station,1);
+        if(station) InspectStation(first,station,1);
         else home::Notify("move closer to a station",1);
     } else if(ShortcutPressed(pad,1)) Shortcut(first,1,pad.pressed);
     else BagStep(first,pad,frames,1);
@@ -881,6 +999,23 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     if (!first || !second || !pad.connected) { Reset(); return true; }
     hostId = Id(first);
     const bool native=Menu(first);
+    // Let either player tap B to open the pack. Movement, a sustained
+    // press and LT+B still belong to sprint/regroup on the guest pad.
+    bool openFromTap=false;
+    const bool walking=std::hypot(pad.x,pad.y)>.25;
+    if(native || !hostReady || BagOpen() || home::SettingsOpen() || trip.owner ||
+       couch_input::SharedMenu() || walking || (pad.down&~XINPUT_GAMEPAD_B))
+        guestPackTime=0;
+    else if(pad.pressed==XINPUT_GAMEPAD_B) {
+        guestPackTime=1;
+        guestPackEpoch=couch_input::FocusEpoch();
+    } else if(guestPackTime) {
+        if(pad.released&XINPUT_GAMEPAD_B) {
+            openFromTap=guestPackTime<18 && guestPackEpoch==couch_input::FocusEpoch() && !pad.down;
+            guestPackTime=0;
+        } else if(!pad.down || ++guestPackTime>=18) guestPackTime=0;
+    }
+    if(trip.owner && ContinueTrip(first,second,pad)) return true;
     couch_craft::Observe(first,second,native);
     const bool guestOwns=couch_input::SharedMenu();
     const bool shortcut=ShortcutPressed(pad,2);
@@ -893,7 +1028,6 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     if(ReturnToPanel(first,second,pad,native || Placing(first),browsing)) return true;
     if (hint) --hint;
     if (interactionDelay>0) --interactionDelay;
-    if (frames == 0) Hint("up pack   left skills   right build", 215);
     if (frames++ % 60 == 0) MirrorGear(first, second);
     if(GetBuiltinReal(first,va::YYVar_room)==kRoomGame) couch_build::Track(first);
     if((tabsLeft || focusDelay) && !(tabsOwner==1 && hostMenuWait==18)) SwitchTab(first,pad);
@@ -908,8 +1042,9 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
         BuildStep(first,second,pad,2);
         return true;
     }
-    if (couch_craft::Active()) {
-        const bool requested=couch_craft::Step(first,second,pad);
+    if (couch_craft::Active() || couch_trade::Active(2)) {
+        const bool requested=couch_trade::Active(2)?couch_trade::Step(first,second,pad,2):
+                                                      couch_craft::Step(first,second,pad);
         if(FindInstance(hostId)!=first) return true;
         if (Menu(first)) HandOff(true,true);
         else if(requested) dialogueWait=8;
@@ -936,7 +1071,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     }
     if (Menu(first) || Placing(first)) return true;
     if (BagStep(first, pad, frames)) return true;
-    if (pad.pressed & XINPUT_GAMEPAD_Y) {
+    if (openFromTap || (pad.pressed & XINPUT_GAMEPAD_Y)) {
         auto action=pad;
         action.pressed=XINPUT_GAMEPAD_DPAD_UP;
         return BagStep(first,action,frames);
@@ -962,10 +1097,11 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
         }
     }
     if (frames%5==1) Focus(second,pad);
+    if(trip.owner==2 && !(pad.pressed & XINPUT_GAMEPAD_A)) return true;
     if ((pad.pressed & XINPUT_GAMEPAD_A) && !interactionDelay) {
         if ((pad.down & couch_input::kLT) && GetBuiltinReal(second,va::YYVar_room)==kRoomGame) {
             if(auto* station=QuickStation(second,pad)) {
-                couch_craft::Inspect(first,station);
+                InspectStation(first,station,2);
                 interactionDelay=15;
             } else home::Notify("move closer to a station");
             return true;
@@ -976,7 +1112,12 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
                 return true;
             }
             const bool interior=couch::IsInterior(int(GetBuiltinReal(second,va::YYVar_room)));
-            const bool confirmation=interior || focusKind==Interaction::Door || focusKind==Interaction::BossKey ||
+            if(focusKind==Interaction::Door) {
+                if(pad.pressed==XINPUT_GAMEPAD_A && pad.down==XINPUT_GAMEPAD_A && TravelReady(first))
+                    StartTrip(first,second,structure,2);
+                return true;
+            }
+            const bool confirmation=interior || focusKind==Interaction::BossKey ||
                 focusKind==Interaction::Treasure || focusKind==Interaction::Talk;
             if(confirmation && (pad.pressed!=XINPUT_GAMEPAD_A || (pad.down & ~unsigned(XINPUT_GAMEPAD_A)) ||
                GetBuiltinReal(first,va::YYVar_room)!=GetBuiltinReal(second,va::YYVar_room))) {
@@ -999,23 +1140,10 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
                 }
                 return true;
             }
-            if(focusKind==Interaction::Door) {
-                // Keep PlayerFind() on the saved character during SaveGame.
-                // The normal party arrival path will respawn P2 after the
-                // fade. The event may replace both actors, so return now.
-                Log("couch: P2 travel id=%d (%s)",Id(structure),focusText.c_str());
-                interrupted={};
-                focusId=kNoOne;
-                focusText.clear();
-                interactionDelay=75;
-                couch_input::GuardGuestExit();
-                PerformEvent(structure,first,kEvOther,kEvUser0+1);
-                return true;
-            }
             // P2's ordinary action stays private wherever a quick panel is
             // supported. Its Y action still opens the native recipe list.
             if(focusKind==Interaction::Station && GetBuiltinReal(first,va::YYVar_room)==kRoomGame &&
-               couch_craft::Supports(structure) && couch_craft::Inspect(first,structure,2)) {
+               PersonalStation(structure) && InspectStation(first,structure,2)) {
                 interactionDelay=12;
                 return true;
             }
@@ -1044,18 +1172,74 @@ bool BorrowedMenu() { return automatic; }
 std::string Prompt() {
     auto* station=focusId>0?FindInstance(focusId):nullptr;
     if (focusText.empty() || !station || IsDeactivated(station)) return {};
-    if(focusKind==Interaction::Frozen) return focusText;
-    if(focusKind!=Interaction::Station) return "a "+focusText;
-    return "a "+focusText+(couch_craft::Supports(station)?"   quick":"");
+    return focusKind==Interaction::Frozen ? focusText : std::string{};
+}
+
+// Read the interaction glyph state used by parObject and parEntity.
+// The runner's mutable array accessor can extend a short row, so inspect
+// a borrowed element only after checking both type and length.
+bool NativeCue(CInstance* target) {
+    RValue row{},len{};
+    bool visible=false;
+    if(GetVar(Id(target),0x8D0,&row) && (row.kind&kKindMask)==kArray &&
+       CallBuiltin("array_length_1d",target,1,&row,&len) && IsNumber(len) && ToReal(len)>9) {
+        const auto v=ArrayElement(&row,9);
+        visible=IsNumber(v) && std::isfinite(ToReal(v)) && ToReal(v)>0;
+    }
+    Free(&len);Free(&row);
+    return visible;
+}
+
+void DrawAction(CInstance* p,CInstance* target) {
+    const double x=GetBuiltinReal(target,va::YYVar_x),y=GetBuiltinReal(target,va::YYVar_y);
+    const double top=GetBuiltinReal(target,va::YYVar_bbox_top);
+    const double cy=std::round(y-std::clamp(y-top+7.,15.,36.));
+    if(!std::isfinite(x) || !std::isfinite(cy) || NativeCue(target)) return;
+    // Use the installed controller glyph for action 18. No embedded assets.
+    RValue action=Real(18),index{},sheet{};
+    RValue* args[]={&action};
+    At<ScriptFn>(0x004E3F60)(p,p,&index,1,args);
+    At<ScriptFn>(0x00789850)(p,p,&sheet,0,nullptr);
+    const double frame=IsNumber(index)?ToReal(index):-1;
+    const double sprite=IsNumber(sheet)?ToReal(sheet):-1;
+    Free(&sheet);Free(&index);
+    if(sprite>=0 && sprite<65536 && sprite==std::floor(sprite) && frame>=0 &&
+       frame==std::floor(frame) && CallReal(p,"sprite_exists",{sprite})==1 &&
+       frame<CallReal(p,"sprite_get_number",{sprite})) {
+        const double w=CallReal(p,"sprite_get_width",{sprite});
+        const double h=CallReal(p,"sprite_get_height",{sprite});
+        if(w>=1 && h>=1 && w<=512 && h<=512) {
+            const double scale=14./(std::max)(w,h);
+            gui::SpritePart(int(sprite),int(frame),0,0,w,h,std::round(x-w*scale*.5),
+                            std::round(cy-h*scale*.5),scale,scale);
+            return;
+        }
+    }
+    // A compact fallback also works if a glyph sheet changes during a swap.
+    gui::Fill({x-6,cy-6,x+6,cy+6},gui::Rgb(15,23,42),.94);
+    gui::Text(x,cy,"a",.46,home::Color(home::Config().color2),gui::kAlignCenter);
 }
 
 void Draw(CInstance* p) {
-    const bool shared = couch_input::SharedMenu();
-    if (!p || shared || BagOpen() || home::SettingsOpen() || !home::Config().hud ||
-        !hint || !focusText.empty() || frames < 215) return;
-    const double x = GetBuiltinReal(p, va::YYVar_x), y = GetBuiltinReal(p, va::YYVar_y) - 43;
-    gui::Fill({x - 63, y - 5, x + 63, y + 5}, gui::Rgb(15, 23, 42), .89);
-    gui::Text(x, y, hintText, .28, gui::Rgb(165, 250, 234), gui::kAlignCenter);
+    if(!p || couch_input::SharedMenu() || BagOpen() || home::SettingsOpen() ||
+       !home::Config().hud || trip.owner || pendingUse.id>0 || menuPending || interactionDelay ||
+       (!hint && focusText.empty()) || !couch::GuestCueAllowed(p)) return;
+    if(!focusText.empty()) {
+        auto* target=focusId>0?FindInstance(focusId):nullptr;
+        if(!target || IsDeactivated(target) || frames-focusFrame>5 ||
+           GetBuiltinReal(p,va::YYVar_room)!=focusRoom ||
+           GetBuiltinReal(target,va::YYVar_object_index)!=focusObject ||
+           GetBuiltinReal(target,va::YYVar_x)!=focusX ||
+           std::abs(GetBuiltinReal(target,va::YYVar_y)-focusY)>4 ||
+           std::hypot(GetBuiltinReal(p,va::YYVar_x)-focusX,
+                      GetBuiltinReal(p,va::YYVar_y)-focusY)>focusReach ||
+           focusKind==Interaction::Frozen) return;
+        DrawAction(p,target);
+        return;
+    }
+    if(frames<215) return;
+    const double x=GetBuiltinReal(p,va::YYVar_x),y=GetBuiltinReal(p,va::YYVar_y)-36;
+    gui::Text(x,y,hintText,.29,gui::kWhite,gui::kAlignCenter);
 }
 
 void Reset() {
@@ -1075,6 +1259,7 @@ void Reset() {
     couch_input::SetSharedMenu(false);
     hostId = kNoOne;
     automatic = false;
+    guestPackTime=0;
     frames = hint = buildDelay = tabsOwner = tabsLeft = focusDelay = 0;
     landRequest=false;
     couch_land::Reset();

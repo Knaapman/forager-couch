@@ -11,6 +11,9 @@
 #include "MinHook.h"
 #include "log.h"
 #include "couch_home.h"
+#ifndef COUCH_INPUT_SELFTEST
+#include "couch.h"
+#endif
 #pragma comment(lib, "user32.lib")
 
 namespace couch_input {
@@ -73,6 +76,7 @@ struct BorrowTap {
 
 #ifdef COUCH_INPUT_SELFTEST
 bool testForeground = true;
+bool testRescue = false;
 ULONGLONG consentClock=0;
 #endif
 std::atomic<bool> inFront{true};
@@ -260,6 +264,21 @@ DWORD WINAPI GetCaps(DWORD index, DWORD flags, XINPUT_CAPABILITIES* out) {
 // Only the runner's view is gated. Poll reads raw controls independently
 // so the pack and its navigation remain usable without moving the actor.
 void HostControls(XINPUT_GAMEPAD& pad) {
+#ifdef COUCH_INPUT_SELFTEST
+    const bool rescue=testRescue;
+#else
+    const bool rescue=coop::couch::BlockRescueA();
+#endif
+    if(rescue) {
+        // Poll still sees the raw A hold. Native gameplay must not talk,
+        // buy, enter a door or swing at the fallen partner. A report that
+        // stays held over the final frame remains consumed until release.
+        unsigned mask=XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_START|XINPUT_GAMEPAD_DPAD_DOWN;
+        if(pad.wButtons & XINPUT_GAMEPAD_A) mask|=XINPUT_GAMEPAD_X|kRT;
+        hostRelease|=Gestures(pad)&mask;
+        Gate(hostRelease,pad);
+        return;
+    }
     const Pack mode = pack.load();
     // Both sticks have a co-op meaning while walking. Never send the
     // gesture to native gameplay, or mask any ordinary solo/menu button.
@@ -937,7 +956,7 @@ void Personal(bool available, bool open) {
 // Inspect press edges only after Poll has tracked the physical reports.
 // A Y held from opening P2's own pack must never initiate a shared menu.
 struct MenuHold {
-    ULONGLONG start=0;
+    ULONGLONG start=0,sample=0;
     int slot=-1;
     unsigned epoch=0;
     void Step(Pad& p,bool open,unsigned focus,ULONGLONG time) {
@@ -952,8 +971,11 @@ struct MenuHold {
             p.down &= keep|key;
         }
         if(!alone) { *this={};return; }
-        if(begin) {start=time;slot=p.slot;epoch=focus;return;}
-        if(slot<0 || p.slot!=slot || epoch!=focus) {*this={};return;}
+        if(begin) {start=sample=time;slot=p.slot;epoch=focus;return;}
+        // A stall cannot stand in for observed input. After interruption,
+        // require release and another fresh Y press on this controller.
+        if(slot<0 || p.slot!=slot || epoch!=focus || time-sample>250) {*this={};return;}
+        sample=time;
         if(time-start>=450) {
             p.pressed|=key;
             *this={};
@@ -1183,6 +1205,7 @@ int main() {
         gate.Step(p,false,0,1);assert(p.pressed==key);
         p.pressed=0;gate.Step(p,true,0,700);assert(!p.pressed);
         p.pressed=key;gate.Step(p,true,0,800);assert(!p.pressed);
+        gate.Step(p,true,0,1050);assert(!p.pressed);
         gate.Step(p,true,0,1249);assert(!p.pressed);
         gate.Step(p,true,0,1250);assert(p.pressed==key);
         p.pressed=0;gate.Step(p,true,0,1700);assert(!p.pressed);
@@ -1194,13 +1217,57 @@ int main() {
             if(cancel==2) p.connected=false;
             gate.Step(p,cancel!=3,cancel==4?2:1,2100);
             p.down=key;p.slot=0;p.connected=true;
-            gate.Step(p,true,1,2700);assert(!p.pressed);
+            gate.Step(p,true,1,2300);assert(!p.pressed);
+            gate.Step(p,true,1,2450);assert(!p.pressed);
         }
         p.down=p.pressed=key|XINPUT_GAMEPAD_A;
         gate.Step(p,true,1,3000);assert(!p.pressed && p.down==key);
         p.released=key;p.down=p.pressed=XINPUT_GAMEPAD_A;
         gate.Step(p,true,1,3010);assert(!p.pressed && !p.down);
         puts("PASS shared menu needs one fresh Y hold scoped to a connected pad, focus and panel");
+    }
+    {
+        constexpr unsigned key=XINPUT_GAMEPAD_Y;
+        MenuHold gate;
+        for(int device:{0,2}) {
+            Pad p{};p.slot=device;p.connected=true;
+            p.down=p.pressed=key;
+            gate.Step(p,true,1,100);assert(!p.pressed);
+            gate.Step(p,true,1,550);assert(!p.pressed); // one tap plus a stall
+            gate.Step(p,true,1,750);assert(!p.pressed);
+            gate.Step(p,true,1,950);assert(!p.pressed);
+            gate.Step(p,true,1,1150);assert(!p.pressed);
+            p.down=0;gate.Step(p,true,1,1160);
+            p.down=p.pressed=key;gate.Step(p,true,1,1200);assert(!p.pressed);
+            gate.Step(p,true,1,1400);assert(!p.pressed);
+            gate.Step(p,true,1,1651);assert(!p.pressed); // 251 ms at threshold
+            gate.Step(p,true,1,1700);assert(!p.pressed);
+            p.down=0;gate.Step(p,true,1,1710);
+            p.down=p.pressed=key;gate.Step(p,true,1,1800);assert(!p.pressed);
+            gate.Step(p,true,1,2050);assert(!p.pressed);
+            gate.Step(p,true,1,2250);assert(p.pressed==key);
+        }
+        puts("PASS stalled Y holds require release and a fresh uninterrupted gesture on either controller");
+    }
+    {
+        reports[0]={};Poll();
+        testRescue=true;
+        reports[0].wButtons=XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_X;
+        reports[0].sThumbLX=27000;
+        reports[0].bRightTrigger=200;
+        Poll();
+        const auto masked=native();
+        assert(!masked.wButtons && !masked.bRightTrigger && masked.sThumbLX==27000);
+        assert(Primary().down==(kRT|XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_X));
+        reports[0].wButtons|=XINPUT_GAMEPAD_DPAD_DOWN;
+        Poll();assert(!native().wButtons && Primary().pressed==XINPUT_GAMEPAD_DPAD_DOWN);
+        testRescue=false;
+        assert(!native().wButtons && !native().bRightTrigger);
+        reports[0]={};Poll();assert(Neutral(native()));
+        reports[0].wButtons=XINPUT_GAMEPAD_A;
+        assert(native().wButtons==XINPUT_GAMEPAD_A);
+        reports[0]={};Poll();
+        puts("PASS rescue reads P1 A separately while native interactions and held attacks stay blocked until release");
     }
     // Solo B and ordinary co-op attacks pass through. Both openers and the
     // quick-furnace chord must disappear before native Step consumes them.

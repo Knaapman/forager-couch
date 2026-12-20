@@ -280,9 +280,15 @@ int main() {
     CHECK(debits==2 && natives==2 && p.energy==10 && grid[0].amount==2 && p.items.at(54)==2);
     std::puts("PASS invalid, full, stale, busy or refused meals never restore");
 
-    for(int id:{61,63,89,96}) {
+    for(int id:{61,63,89,90,91,92,93,94,95,96}) {
         grid[1]={id,1};p.items[id]=1;
         CHECK(!Select(id) && noticesFor==2 && !notice.empty());
+        if(id>=89) {
+            CHECK(notice=="give timed potions to p1");
+            bags=false;
+            CHECK(!Select(id) && noticesFor==2 && notice=="timed potions need p1");
+            bags=true;
+        }
         CHECK(p.items.at(id)==1 && grid[1].amount==1);
         p.items.erase(id);
     }
@@ -313,7 +319,7 @@ int main() {
         const int prev=natives;
         CHECK(Select(89) && !buffReads && !probe::watch.item);
         buffMask=0;b::hostId=42;b::meter.Step(true,true,2,{});
-        CHECK(Select(89) && buffReads==8 && probe::watch.item==89 && probe::watch.row==2);
+        CHECK(Select(91) && buffReads==8 && probe::watch.item==91 && probe::watch.row==2);
         for(int i=0;i<30;++i) probe::Step(host);
         CHECK(buffReads==9 && probe::watch.steps==30);
         buffMask=0;
@@ -323,8 +329,28 @@ int main() {
         CHECK(Select(89) && !probe::watch.item && buffReads==10);
         buffRows=5;buffMask=4;
         CHECK(Select(89) && !probe::watch.item);
-        buffMask=0;CHECK(Select(89) && probe::watch.item==89);
-        b::End();probe::Step(host);CHECK(!probe::watch.item && natives==prev+5);
+        buffMask=0;CHECK(Select(89) && !probe::watch.item); // a different potion became active
+        buffMask=0;CHECK(Select(91) && probe::watch.item==91);
+        b::End();probe::Step(host);CHECK(!probe::watch.item && natives==prev+6);
+        b::hostId=42;b::meter.Step(true,true,2,{});
+        buffRows=10;buffSkip=-1;
+        coop::couch_buffs::Sample before{};
+        before.rows=buffRows;
+        constexpr int expected[]={0,1,2,3,6,4,7,5};
+        for(int item=89;item<=96;++item) for(int row=0;row<10;++row) for(bool delay:{false,true}) {
+            buffMask=delay?0:1<<row;
+            probe::Observe(42,host,item,before);
+            if(delay) {
+                CHECK(probe::delayed.item==item);
+                buffMask=1<<row;
+                for(int k=0;k<12;++k) probe::Step(host);
+            }
+            if(row==expected[item-89]) CHECK(probe::watch.item==item && probe::watch.row==row);
+            else CHECK(!probe::watch.item);
+            CHECK(!probe::delayed.item);
+        }
+        b::End();probe::Step(host);CHECK(!probe::watch.item && natives==prev+6);
+        puts("PASS all eight potion rows reject unrelated immediate and delayed effects, with no P2 charges");
         buffRows=0;buffSkip=-1;shared=true;bags=true;
         puts("PASS opt-in P1 potion observation, single native dispatch, empty rows, ambiguous refresh, expiry and reset");
     }

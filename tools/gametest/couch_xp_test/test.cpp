@@ -127,6 +127,7 @@ void couch::Draw(yyc::CInstance*){CHECK(false);}
 void couch::Hurt(int,yyc::RValue**){CHECK(false);}
 bool look::operator==(const look::Look&,const look::Look&){CHECK(false);return false;}
 void look::Apply(yyc::CInstance*,const look::Look&){CHECK(false);}
+bool actor::ToxicBeam(yyc::CInstance*,int,yyc::RValue**){CHECK(false);return false;}
 void actor::EnemyContact(yyc::CInstance*,yyc::CInstance*,int,yyc::RValue**){CHECK(false);}
 void gui::Begin(yyc::CInstance*){CHECK(false);}
 void gui::Text(double,double,const std::string&,double,int,int){CHECK(false);}

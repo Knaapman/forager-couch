@@ -2,7 +2,49 @@
 
 Steam Forager 4.1.9 on Windows, build 6160665. Two sets of tests ran in one game process at a time. We used Windows virtual controllers on the installed build and simulated input on a separate instrumented build. Physical controllers and the full campaign remain untested. See the [settings](BALANCE.md) and [build instructions](COUCH.md#rebuild).
 
-## Recipe book and building costs
+## Shared-screen polish
+
+We launched Steam with the packaged 1.3.0-dev DLL, SHA-256 `4AFC6E7C8B45AB57631845ED0350CB4B0AFEA6BF1100433B654FBEC9EAD34108`. The inputs came from two virtual Xbox controllers. The game used its regular Steam and save paths, with a separate Classic test island.
+
+| Check | In-game observation |
+| --- | --- |
+| Startup | The main menu displayed Couch Co-op Ready alongside the game's Workshop count of zero. P2 joined on Start. The combat page let us change an existing 18-second rescue setting to 12 seconds without changing damage, XP or camera settings. |
+| Two private menus | Both pads tapped B together and opened independent packs. Both opened the same furnace with LT+A. Each showed seven quick recipes and nine in the book. Both had the Industry unlock hint for locked recipes. |
+| Planning together | P1 pinned two steel and followed the gold ingot ingredient. P2 pinned two glass and saw the combined list with four iron ingots, four gold ingots, eight coal and four sand. |
+| Crafting during play | P1 gathered three wood while P2's furnace remained open. P2 started one coal as P1 opened Build. The log showed a single debit of two wood, from three to one. |
+| Reviewing land | With zero coins P1 reviewed a 30-coin lot while P2 cut a tree, gained two wood and grew shared XP from 21 to 24. P2 then reviewed a 60-coin lot while P1 viewed Industry. Both purchases stayed blocked. |
+| Shared progression | P2 finished a tree, taking level 1 at 78/80 to level 2 at 2/92. P1 held A for 0.69 seconds. P2 saw a warning and the point remained. P2 then held A for 1.26 seconds. Both saw Industry learned. The game logged one point spent and one successful unlock. |
+| Save and reload | After Save and Exit, we loaded the test island and rejoined. Both skill panels still showed Industry, no available points and one of 64 learned. The wood count stayed at 17 with three for P1 and 14 for P2. |
+| Native menu handoff | First P1, then P2, held Y to take the native inventory. After each exit the log and display showed the other player's private backpack reopening. |
+| Reconnect and build | When the virtual pad test process expired, P2 left. After reconnecting both virtual devices, Start on P2 rejoined. P2 then placed a furnace for 13 stone while P1 kept Team Skills open. Stock went from 16 to three. Both furnaces now offered nine recipes. |
+| Concurrent jobs | Both pressed A on the same frame at distinct furnaces. P1 started gold and P2 started iron. Each spent two of the correct ore and one coal. Coal went from 24 to 23 to 22. We collected both ingots and saw one of each in inventory. |
+| Tool direction | Frame captures on the same tile showed P2 striking left and right when the right stick changed direction. |
+
+We archived the disposable island outside the save directory. All 15 original game data files matched their backup hashes. In the regular co-op profile, 71 files were unchanged. Only the combat preferences changed, from 18 seconds to 12 for either rescue.
+
+An earlier cue build also showed both target markers together and the installed A glyph at a P2-only furnace target. We checked P2's cue placement in side-by-side and top-and-bottom views.
+
+### Rescue and meals in an instrumented Steam session
+
+We used a private test build to deliver a lethal hit or set P1 to the native zero-health boundary on a disposable Classic island. Two virtual Xbox controllers drove the actual menus and revives. These diagnostics are excluded from the packaged DLL.
+
+| Scenario | In-game observation |
+| --- | --- |
+| Release and retry | Releasing A partway cleared the progress. The original 60-step timer took about 19.6 seconds to expire on this machine. We changed both holds and rescue windows to use elapsed active time. |
+| Rescue in either direction | With the revised clock, a 1.76-second A press by the nearby survivor completed the 1.5-second hold in both directions. Each returned with two of three hearts. Neither opened the nearby furnace. |
+| Timeout or both down | The game log measured 12.031 seconds for P1 and 12.016 seconds for P2 from the down event to the native death check. Both led to Game Over. Simultaneous zero health went directly to Game Over in the first test build. |
+| Classic reload | We reproduced a zero-heart P2 join after Game Over. After the fix, we let P2 time out again, reloaded the island, and pressed Start. Both had one heart, with no rescue pending. |
+| Independent meals | At full energy a berry could not help a player missing hearts. We split two berries and swung both tools. With 71.3 energy on each player, P1 pressed Down and reached 72 while P2 stayed at 71.3. P2 then pressed Down and reached 72. Both berries were gone and both heart counts stayed at one. |
+
+### What still needs a couch test
+
+Use physical pads to check reconnection, vibration, aim, menu readability and the short B tap. Real controller disconnects during rescue, door and return routes, a successful land purchase, vault and market previews, laser collisions and an entire campaign are outside this run. The native inventory and some shared actions can still pause the party. Timed potions remain limited to P1. A native autosave during P1's rescue can capture the temporary one heart.
+
+### Offline checks for this build
+
+All **467 groups in 17 suites** passed. Input 18, backpack and menus 131, actor 73, camera 19, crafting 57, trade previews 9, placement 11, saving 29, backup 6, skills 10, XP 16, digging 10, meals 15, combat 25, timed potions 15, spawn scheduler 8 and installer 15. The recovery and controller self-tests and 16 report reader tests passed separately. The offline checks include both travel initiators, stale prices and blocked paths. Use `tools\gametest\offline.ps1` from the extracted package to repeat them.
+
+## Previous recipe book and building cost build
 
 The installed DLL has SHA-256 `6827B5EAA1252F02516C61A4FD73FD097296727CB0807141AD21CFF526C0FA57`. We ran it through Steam using two virtual Xbox controllers on a disposable Classic island. This is the packaged mod without test input files or game commands.
 

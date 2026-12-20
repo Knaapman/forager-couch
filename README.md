@@ -1,4 +1,4 @@
-> **Local development branch.** [1.3.0-dev combat settings and test plan](BALANCE.md) have [early Steam test results](TESTS.md) with two virtual Xbox controllers and an instrumented build. The screenshots and download below are for the published 1.2.0 release.
+> **Private 1.3.0-dev build.** The controls and balance notes below describe work in progress. The download and screenshots show **1.2.0**, the public release. [1.2.0 controls](https://github.com/Knaapman/forager-couch/blob/v1.2.0/START.md) · [Development test results](TESTS.md)
 
 <h1 align="center"><img src="docs/forager-couch.svg" width="960" alt="Forager Couch"></h1>
 
@@ -24,9 +24,10 @@
 **You’ll need** Windows, [Forager on Steam](https://store.steampowered.com/app/751780/Forager/) **4.1.9** (build **6160665**) and **two XInput controllers**. One copy runs both players. No second account, server or keyboard is needed to play.
 
 1. **Back up your island.** Close Forager. Copy `%LOCALAPPDATA%\Forager` and, if present, `%LOCALAPPDATA%\ForagerCouch\Profiles` somewhere safe.
-2. **Install once.** Extract [Forager-Couch-1.2.0.zip](https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip) into a new writable folder and run **Install.cmd**. The [installer](Deploy.ps1) places the unsigned mod file `version.dll` beside `Forager.exe`. Keep the folder for removal. Upgrading from 1.0.0 or earlier? Run your old uninstaller first.
-3. **Start in Steam.** Connect both pads, choose **Controller**, then load a Classic island or choose **Play → + → Classic**. Try a fresh world without other mods first.
-4. **Join with Start.** Once P1 can walk, press <kbd>Start</kbd> on pad 2. Look for the second set of hearts on the right. Try opening your backpack with <kbd>↑</kbd> while your partner chops a tree.
+2. **Install once.** For the public release, extract [Forager-Couch-1.2.0.zip](https://github.com/Knaapman/forager-couch/releases/download/v1.2.0/Forager-Couch-1.2.0.zip). For private testing, use the built 1.3.0-dev package. In a new writable folder, run **Install.cmd** and keep the folder for removal. The [installer](Deploy.ps1) places the unsigned mod file `version.dll` beside `Forager.exe`. [Upgrade instructions](COUCH.md#install-or-remove)
+3. **Start in Steam.** Connect both pads and choose **Controller** if asked.
+4. **Check the main menu.** In 1.3.0-dev, look for a green **Couch Co-op Ready** at the top right. **0 mods** is normal here. That counter tracks Workshop mods separately.
+5. **Join with Start.** Load a Classic island or choose **Play → + → Classic** for a fresh world. Try it without other mods first. Once P1 can walk, press <kbd>Start</kbd> on pad 2. Look for the second set of hearts on the right. Try opening your backpack with <kbd>↑</kbd> while your partner chops a tree.
 
 **Test status** · Steam testing used two virtual Xbox controllers. Physical pads and a full campaign still need playtesting. [Results and known limits →](TESTS.md)
 
@@ -45,9 +46,11 @@
 
 [Follow an island from the first bridge to the next land purchase](docs/PLAY.md) · [See the boss fights and rewards](docs/PLAY.md#boss-fights-and-rewards)
 
-## Automation in the 1.3.0 development build
+## Planning and automation in 1.3.0-dev
 
 - At a furnace, open **LT + A**. Choose coal, brick, iron or gold. **X** still selects up to ten. Hold **RT** and tap **X** for up to 100. Release both, check the materials and press **A** to start. Your partner can keep playing.
+- Open a station’s **recipe book** with **Start**. Follow an ingredient with **RT**, pin a batch with **R3** and click **L3** for your shopping list. Press **X** there to combine both lists. If you each need four wood and the team has five, you’ll see three missing.
+- Check the **vault or market** while your partner keeps moving. Compare stored items with your combined backpack or check each market price against the shared wallet. Hold **Y** for transfers or trading in the full menu.
 - A confirmed mining rod harvest earns its full base XP even at the slower co-op pace. The optional [session report](MEASURE.md) now separates these awards from the rest. Unidentified awards still follow the team setting.
 
 ## Co-op balance and modifiers
@@ -67,11 +70,11 @@ To adjust these settings, press **View on pad 2**. Use **LB / RB** to switch pag
 <details>
 <summary><strong>How stamina and rescues work</strong></summary>
 
-- **P2 stamina** drains with distance walked. Holding **B** to sprint makes P2 18% faster and costs 2.5× as much energy over the same distance. A dodge costs 4 energy and has a 0.75-second cooldown.
-- **If P1 falls**, P2 normally has 12 seconds to get close and hold **A** for 1.5 seconds. P1 returns with one heart. Another fall within 10 seconds skips the rescue window.
-- **If P2 falls**, P1 stays close for 1.5 seconds. P2 returns with half their maximum hearts rounded up and at least 30 energy.
+- **P2 stamina** drains with distance walked. Holding **B** to sprint makes P2 18% faster and costs 2.5× as much energy over the same distance. A dodge costs 4 energy and has a 45-step cooldown (about 0.75 seconds at 60 steps per second).
+- **Either player can rescue the other in Classic.** You normally have 12 seconds. Move close with a clear path, release **A**, then hold **A** for 1.5 seconds. The rescued player gets half their hearts rounded up, at least 30 energy up to their maximum and brief protection.
+- **If time runs out or you both fall**, Forager handles the team’s defeat. Disconnecting a controller interrupts the hold while the timer keeps running during play.
 
-Times assume 60 game steps per second. [More on rescue limits](COUCH.md#rooms-and-rescues) · [XP calculations](COUCH.md#team-xp-pace)
+[Rescue settings and limits](COUCH.md#rooms-and-rescues) · [XP calculations](COUCH.md#team-xp-pace)
 
 </details>
 
@@ -82,17 +85,18 @@ Times assume 60 game steps per second. [More on rescue limits](COUCH.md#rooms-an
 | Action | Controller |
 | --- | --- |
 | Harvest or attack | Hold **X**. P2 can also use **RT**. |
-| Open your pack or inspect an item | **D-pad Up**, then **Start** for details. **B** goes back. P2 can also tap **Y** to open the pack. |
+| Open your pack | Tap **D-pad Up** or **B**. P2 should stand still and tap B briefly, or tap **Y**. Use **Start** for item details and **B** to go back. |
 | Eat one quick meal | Tap **D-pad Down** alone when hurt or hungry. Only the player who eats recovers. |
-| Browse Team Skills | Tap **D-pad Left**. Each player gets a cursor on the shared tree. **B** returns to play. |
-| Build or buy land | **D-pad Right** to build. Press **X** there for the map. |
-| Use a station | **A** on a supported station. Use **LT + A** if something else is in the way. |
+| Learn a skill | **D-pad Left** opens Team Skills. Choose an available skill and hold **A** for one second to spend one shared point. |
+| Build or buy land | **D-pad Right** opens Build. Press **X** for land. Tap **A** to review, then hold **A** for one second to buy. |
+| Use a station, vault or market | Press **A** nearby. Use **LT + A** to pick out a station in a crowd. |
 | Check what you’re missing | At a station tap **Start** for the [recipe book](START.md#plan-a-recipe-before-you-have-the-materials). Browse locked recipes, set a quantity and click **R3** to pin your list. |
 | Regroup | P2 holds **LT + B** to return to P1. |
-| Revive a partner | P2 holds **A** beside a fallen P1. To revive P2, P1 stays close. |
+| Travel together | Close both panels. At a supported door, one player holds **A** for one second. The other releases **A**. |
+| Revive a partner | Stand close, release **A**, then hold **A** for 1.5 seconds. Watch the ring and countdown. |
 | Leave or rejoin | P2 holds **View / Back** and presses **Start** to leave. Release both, then tap **Start** to rejoin. |
 | Get controller help | On P2, tap **View**, then tap **Y**. In either backpack, click the right stick. |
-| Open a full menu | In your pack, Build list, land map or crafting panel, release the buttons and **hold Y alone for 0.45 seconds**. This may pause both players. |
+| Open a full menu | From your pack, Build list, land map, station, vault or market, release the buttons and **hold Y alone for 0.45 seconds**. This may pause both players. |
 | Save and exit | P1 presses **D-pad Up**, releases it and **holds Y**. From Items, press **RB** three times and choose **Save and exit to menu**. |
 
 [All controls](START.md) · [Boss keys and rewards](START.md#boss-keys-and-dungeon-rewards) · [Summon a boss](START.md#summon-a-boss-from-your-backpack) · [What changed in 1.2.0](https://github.com/Knaapman/forager-couch/releases/tag/v1.2.0)
@@ -116,7 +120,7 @@ Close any menus, let go of both sticks and tap **Start** alone on pad 2. If co-o
 <details>
 <summary><strong>How do I uninstall or go back to 1.1.0?</strong></summary>
 
-Close Forager and run **Uninstall.cmd** in the folder you installed from. If you upgraded directly from the 1.1.0 Windows release, **Rollback.cmd** restores the previous mod. Both scripts leave saves in place. [Installation and removal](COUCH.md#install-or-remove)
+Close Forager and run **Uninstall.cmd** in the folder you installed from. After a supported direct upgrade, **Rollback.cmd** restores the previous mod. Both scripts leave saves in place. [Installation and removal](COUCH.md#install-or-remove)
 
 </details>
 

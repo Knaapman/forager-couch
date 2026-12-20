@@ -4,7 +4,7 @@
 #include "yyc.h"
 
 // Observe one P1 timed potion at a time. Never set a buff, spend an item,
-// call UseItem or assume a recipe id is a native effect row.
+// call UseItem or attribute an unrelated active row to the last drink.
 namespace coop::probe {
 using namespace yyc;
 constexpr int buffSlot=0xD2;
@@ -50,6 +50,14 @@ inline void Ambiguous(int item) {
     Log("couch: potion P1 item=%d ambiguous",item);
     delayed={};watch={};
 }
+inline void Candidate(int row,double remaining) {
+    if(!couch_buffs::ValidRow(row) || row!=couch_buffs::ExpectedPotionRow(watch.item))
+        return Ambiguous(watch.item);
+    watch.row=row;
+    watch.previous=remaining;
+    Log("couch: potion P1 item=%d candidate=%d",watch.item,row);
+    Log("couch: potion sample P1 item=%d row=%d step=%d value=%.2f",watch.item,row,watch.steps,remaining);
+}
 inline void Observe(int id,CInstance* first,int item,const couch_buffs::Sample& before) {
     watch={};
     if(delayed.item && delayed.generation==balance::generation) {
@@ -59,13 +67,13 @@ inline void Observe(int id,CInstance* first,int item,const couch_buffs::Sample& 
     }
     delayed={};
     couch_buffs::Sample after;
-    if(!Read(id,first,after)) return Ambiguous(item);
+    const int expected=couch_buffs::ExpectedPotionRow(item);
+    if(expected<0 || !Read(id,first,after) || expected>=after.rows) return Ambiguous(item);
     const int row=couch_buffs::NewlyActive(before,after);
     if(row<0 && !delayed.Start(item,balance::generation,before,after)) return Ambiguous(item);
     watch={id,item,row,0,after.rows,balance::generation,first};
     if(row<0) return;
-    watch.previous=after.flag[row];
-    Log("couch: potion P1 item=%d candidate=%d",item,row);
+    Candidate(row,after.flag[row]);
 }
 inline void Step(CInstance* first) {
     if(!watch.item) {
@@ -87,9 +95,7 @@ inline void Step(CInstance* first) {
         const int row=delayed.Poll(now,watch.steps,balance::generation);
         if(row==Delay::pending) return;
         if(row<0) return Ambiguous(watch.item);
-        watch.row=row;
-        watch.previous=now.flag[row];
-        Log("couch: potion P1 item=%d candidate=%d",watch.item,row);
+        Candidate(row,now.flag[row]);
         return;
     }
     if(watch.steps%30) return;

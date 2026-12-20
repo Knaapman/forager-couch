@@ -73,6 +73,12 @@ try {
     Write-Fixture $installed $prior
     $script:fixtureHashes = @{ Previous = Get-CouchDigest $installed; Exe = Get-CouchDigest $exe; Data = Get-CouchDigest $data }
     $legacy = $script:fixtureHashes.Previous
+    $recipes = 'fixture recipes couch hooks %s GetFileVersionInfoByHandle'
+    $cues = 'fixture cues couch hooks %s GetFileVersionInfoByHandle'
+    Write-Fixture $dll $recipes
+    $script:fixtureHashes.Recipes = Get-CouchDigest $dll
+    Write-Fixture $dll $cues
+    $script:fixtureHashes.Cues = Get-CouchDigest $dll
     Write-Fixture $dll $production
     $normal = Get-CouchDigest $dll
     Write-Fixture "$dll.sha256" $normal
@@ -105,6 +111,55 @@ try {
     Write-Fixture $dll $production
     Write-Fixture "$dll.sha256" $normal
     Write-Output 'PASS missing binary or checksum and previous release in the new package rejected'
+
+    # Each approved development build gets a distinct rollback file even
+    # though its display version is identical to the next development build.
+    foreach($version in 'recipes','cues') {
+        $text = if($version -eq 'recipes') { $recipes } else { $cues }
+        $digest = $script:fixtureHashes[$version]
+        $copy = Join-Path $mod "Forager-Couch-1.3.0-dev-$version.rollback"
+        Write-Fixture $installed $text
+        Write-Fixture $dll $text
+        Write-Fixture "$dll.sha256" $digest
+        Assert-Refused Install 'packaged DLL is still'
+        Write-Fixture $dll $production
+        Write-Fixture "$dll.sha256" $normal
+        Assert-Refused Rollback 'No backup found'
+        Invoke-Fixture
+        Assert-Installed $normal
+        Assert-Fixture ((Get-CouchDigest $copy) -eq $digest) 'wrong development backup'
+        Invoke-Fixture
+        Assert-Installed $normal
+        Write-Fixture $copy $prior
+        Assert-Refused Rollback 'verified .* backup'
+        Assert-Installed $normal
+        Write-Fixture $copy $text
+        Invoke-Fixture Rollback
+        Assert-Installed $digest
+        Invoke-Fixture Rollback
+        Assert-Installed $digest
+        Invoke-Fixture
+        Assert-Installed $normal
+        Invoke-Fixture Uninstall
+        Assert-Installed ''
+        Assert-Fixture ((Get-CouchDigest $copy) -eq $digest) 'development backup missing after removal'
+        Remove-Item -LiteralPath $copy
+        Write-Output "PASS $version upgrade, verified rollback, repeated operations and preserved backup"
+    }
+    Write-Fixture $installed $recipes
+    Write-Fixture $backup $prior
+    Assert-Refused Install 'different rollback'
+    Assert-Refused Rollback 'different build'
+    Write-Fixture $copy $cues
+    Assert-Refused Install 'Multiple rollback'
+    Assert-Refused Rollback 'Multiple rollback'
+    Assert-Fixture ((Get-CouchDigest $installed) -eq $script:fixtureHashes.Recipes) 'mixed rollback folder changed DLL'
+    Assert-Fixture ((Get-CouchDigest $backup) -eq $legacy) 'mixed rollback folder changed legacy copy'
+    Assert-Fixture ((Get-CouchDigest $copy) -eq $script:fixtureHashes.Cues) 'mixed rollback folder changed dev copy'
+    Remove-Item -LiteralPath $copy
+    Remove-Item -LiteralPath $backup
+    Write-Fixture $installed $prior
+    Write-Output 'PASS wrong rollback folder and ambiguous backups preserve every build'
 
     Invoke-Fixture
     Assert-Installed $normal

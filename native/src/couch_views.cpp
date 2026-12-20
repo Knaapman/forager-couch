@@ -482,6 +482,15 @@ void __cdecl EndWorld(CInstance* self,CInstance* other) {
     CallReal(self,"view_set_visible",{0,0});
 }
 }
+bool GuestCueAllowed(CInstance* actor) {
+    // DrawEnd runs before WorldGui establishes its scoped hint guard.
+    if(!actor || !Active() || NativeCover(actor)!=Cover::Clear) return false;
+    if(layout.active && layout.mode!=1) {
+        const int view=*At<const int*>(0x01b8e118); // view_current
+        if(view==1) return false;
+    }
+    return true;
+}
 bool InstallViews() {
     if(MH_CreateHook(yyc::At<void*>(0x004D0DC0),reinterpret_cast<void*>(&Cull<&cull>),
                      reinterpret_cast<void**>(&cull))!=MH_OK ||
