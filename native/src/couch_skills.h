@@ -1,5 +1,7 @@
 #pragma once
 #include "couch_input.h"
+#include "couch_hold.h"
+#include "couch_home.h"
 #include "couch_tools.h"
 #include "gui.h"
 #include <array>
@@ -17,7 +19,8 @@ constexpr int SkillAt(int x,int y) {
 }
 constexpr int Column(int skill) { return skill&16 ? 4+skill%4 : 3-skill%4; }
 constexpr int Row(int skill) { return skill&32 ? 4+skill%16/4 : 3-skill%16/4; }
-constexpr int kHold=75;
+constexpr int kHold=60;
+inline std::string DisplayName(int skill);
 struct Tree {
     std::array<int,64> states{};
     int points=-1;
@@ -52,8 +55,13 @@ bool Purchase(yyc::CInstance* first,int skill,int owner);
 
 struct Page {
     Tree tree;
+    ConfirmHold hold;
+    unsigned epoch=0;
+    int device=-1;
     int skill=0,charge=0,axis=0,repeat=0,refresh=0,notice=0;
     bool open=false,release=false,fallback=false;
+    bool shortcut=false,waitLeft=false;
+    mutable bool drawn=false; // consumed on the next step of the hold
 };
 inline void Open(Page& page,yyc::CInstance* first,int skill=0) {
     page={};
@@ -86,13 +94,18 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
         page.fallback=false;
         page.notice=0;
     }
-    if(!pad.connected || axis || pad.down!=confirm) {
+    const bool interrupted=page.charge && (page.epoch!=couch_input::FocusEpoch() || page.device!=pad.slot ||
+                                              (home::requireDecisionDraw && !page.drawn));
+    page.drawn=false;
+    const bool moving=(std::max)({std::abs(pad.x),std::abs(pad.y),std::abs(pad.rx),std::abs(pad.ry)})>.45f;
+    if(!pad.connected || axis || moving || pad.down!=confirm || (pad.pressed & ~confirm) || interrupted) {
         page.charge=0;
         page.release=(pad.down&confirm)!=0;
     }
     // Both players can be reading the same shared tree. A hold is only
     // valid for the displayed selection, point count and unlock states.
-    if(--page.refresh<=0 || (pad.pressed&confirm) || page.charge==kHold-1) {
+    const int nextCharge=page.hold.Step(page.charge);
+    if(--page.refresh<=0 || (pad.pressed&confirm) || nextCharge>=kHold) {
         const auto next=Read(first);
         if((page.charge || (pad.pressed&confirm)) &&
            (next.states!=page.tree.states || next.points!=page.tree.points || next.valid!=page.tree.valid)) {
@@ -112,7 +125,17 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
     }
     page.notice=0;
     page.fallback=false;
-    if(++page.charge<kHold) return;
+    if(!page.charge) {
+        page.epoch=couch_input::FocusEpoch();
+        page.device=pad.slot;
+    }
+    if(!home::Decision(owner,"learn "+DisplayName(page.skill),nextCharge,kHold,page.charge)) {
+        page.charge=0;
+        page.release=true;
+        return;
+    }
+    page.charge=nextCharge;
+    if(page.charge<kHold) return;
     page.charge=0;
     page.release=true;
     const int id=int(yyc::GetBuiltinReal(first,yyc::va::YYVar_id));
@@ -187,9 +210,18 @@ inline std::array<Copy,64> Labels() {
     return entries;
 }
 
+inline const auto& SkillLabels() {
+    static const auto list=Labels();
+    return list;
+}
+inline std::string DisplayName(int skill) {
+    const auto& name=SkillLabels()[skill].name;
+    return name.empty()?"skill":name;
+}
 template<class Bar,class Text>
 void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar,Text text) {
-    static const auto entries=Labels();
+    page.drawn=s>0;
+    const auto& entries=SkillLabels();
     constexpr int hues[]={gui::Rgb(255,154,121),gui::Rgb(255,225,129),
                           gui::Rgb(140,238,156),gui::Rgb(209,158,255)};
     constexpr auto dark=gui::Rgb(25,41,61),muted=gui::Rgb(59,79,103),white=gui::kWhite;
@@ -201,7 +233,7 @@ void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar
         gui::Fill({x+(cx-r)*s,y+(cy-r)*s,x+(cx+r)*s,y+(cy+r)*s},color);
     };
     text(18,27,owner==1?"team skills  p1":"team skills  p2",.86,tint);
-    text(408,27,"b tools",.76,white,gui::kAlignRight);
+    text(408,27,page.shortcut?"b close":"b tools",.76,white,gui::kAlignRight);
     bar(48,2,muted);
     for(int i=0;i<64;++i) {
         const int cx=30+20*Column(i)+(i&16?4:0),cy=72+20*Row(i)+(i&32?4:0);
@@ -237,7 +269,7 @@ void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar
     if(entry.lines.empty()) text(18,291,"see gear > skills",.74,white);
     bar(343,2,muted);
     if(page.fallback || !tree.valid) {
-        text(18,362,"y for full tree",.77,tint);
+        text(18,362,"hold y for full tree",.77,tint);
         text(18,389,"use gear > skills",.7,white);
     } else if(page.charge) {
         text(18,364,"learn for both",.78,tint);
@@ -249,7 +281,7 @@ void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar
             page.release && state==1 && tree.points?"release a first":state==1?
             (tree.points?"hold a   learn for both":"need 1 shared point"):"move with stick or d-pad";
         text(18,363,hint,.72,tint);
-        text(18,389,"y   full menu     gear > skills",.64,white);
+        text(18,389,"hold y   gear > skills",.64,white);
     }
 }
 } // namespace coop::couch_skills

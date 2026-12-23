@@ -8,6 +8,7 @@
 #include "couch_xp.h"
 #include "familiars.h"
 #include "log.h"
+#include "couch_sample.h"
 #include "puppet.h"
 #include "session.h"
 
@@ -36,12 +37,26 @@ yyc::EventFn collect = nullptr;
 yyc::ScriptFn gainXp = nullptr;
 
 void __cdecl CollectHook(yyc::CInstance* drop, yyc::CInstance* other) {
+#ifdef COUCH_FOUR
+    // Automatic collision events can arrive outside a guest's input step.
+    // Use the actual collector for inventory credit as well as measurement.
+    int seat=party::Seat();
+    if(other && party::Extended()) {
+        for(int i=2;i<=4;++i) {
+            if(party::Joined(i) && puppet::Instance(net::PeerId(i-1))==other){seat=i;break;}
+        }
+    }
+    party::Scope collector(seat);
+#endif
     if (auto* owner = couch_items::SharedCollector(other)) {
+        balance::meter.Pickup(party::Seat());
         const auto acting = puppet::PauseActing();
         couch_items::Pickup(drop, owner, collect);
         puppet::ResumeActing(acting);
         return;
     }
+    if(balance::meter.running)
+        balance::meter.Pickup(other && balance::hostId>0 && yyc::FindInstance(balance::hostId)==other?1:0);
     collect(drop, other);
 }
 
@@ -50,12 +65,21 @@ yyc::RValue* __cdecl GainXpHook(yyc::CInstance* self, yyc::CInstance* other, yyc
                                  int argc, yyc::RValue** args) {
     if (!couch::Active()) {
         couch_xp::Reset();
+        if(balance::meter.running && !balance::meter.joined && args && argc>0 && args[0] && yyc::IsNumber(*args[0])) {
+            const double n=yyc::ToReal(*args[0]);
+            const bool mined=n>0 && std::isfinite(n) && mining::tags.Consume(self,0);
+            balance::meter.XP(n,n,mined);
+        }
         return gainXp(self, other, result, argc, args);
     }
     if(!args || argc<1 || !args[0] || !yyc::IsNumber(*args[0]))
         return puppet::GainSharedXp(gainXp,self,other,result,argc,args);
     const auto amount=yyc::ToReal(*args[0]);
-    const auto scaled=couch_xp::team.Take(amount,home::Config().xpPace);
+    const int pace=home::Config().xpPace;
+    const bool mined=amount>0 && std::isfinite(amount) && mining::tags.Consume(self,pace);
+    // Keep both the native bonus path and the separate manual rounding carry.
+    const auto scaled=mined && pace?amount:couch_xp::team.Take(amount,pace);
+    if(balance::meter.joined) balance::meter.XP(amount,scaled,mined);
     if(amount>0 && scaled==0) return result;
     if(amount==scaled || !std::isfinite(scaled))
         return puppet::GainSharedXp(gainXp,self,other,result,argc,args);

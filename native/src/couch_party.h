@@ -8,7 +8,13 @@ namespace coop::couch {
 // the whole overlay in the remaining strip, even when a side pack is open.
 namespace margin {
 constexpr double left=6, right=84, center=(left+right)*.5;
+#ifdef COUCH_FOUR
+constexpr double top=248, step=114, height=110;
+constexpr double compactStep=70, sideTop=top+4*compactStep;
+static_assert(sideTop+124<=655 && top+2*step+50<=sideTop);
+#else
 constexpr double top=248, step=84, height=80;
+#endif
 }
 // Attach to home::MenuPlayers. The native map can pan across the entire
 // world, so drawing another world-space sprite would still lose the party.

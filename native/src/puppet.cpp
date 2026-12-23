@@ -11,6 +11,8 @@
 
 #include "MinHook.h"
 #include "couch.h"
+#include "party_rules.h"
+#include "couch_items.h"
 #include "couch_actor.h"
 #include "couch_place.h"
 #include <intrin.h>
@@ -19,6 +21,9 @@
 #include "gui.h"
 #include "log.h"
 
+#ifdef COUCH_FOUR
+#include "couch_strip.h"
+#endif
 namespace coop::puppet {
 
 constexpr uint32_t kYYVarImageBlend = 0x01AD8768;      // decompiled/code/yyvar_map.tsv
@@ -116,9 +121,18 @@ std::unordered_map<int, DWORD> g_droidDrawn;  // droid id -> when its Draw_0 las
 constexpr size_t kMaxDroidsDrawn = 256;        // ids of droids made again at each room start: forgotten
 DrawSpriteExtFn g_origDrawSpriteExt = nullptr;
 bool g_drawingPuppet = false;
-// The puppet whose Draw_0 runs, while it has an aim: mouse_x/mouse_y give its player's mouse (GetBuiltinHook).
-bool g_drawingAim = false;
-double g_drawAimX = 0, g_drawAimY = 0;
+// In the LAN build skilltab.cpp supplied this hook. The local build has
+// no skill tab module. Redirect only the drawing actor's room coordinates.
+using GetBuiltinFn = int(__cdecl*)(yyc::CInstance*,int,int,yyc::RValue*);
+GetBuiltinFn g_origGetBuiltin = nullptr;
+struct DrawAim {
+    yyc::CInstance* actor=nullptr;
+    double x=0,y=0;
+#ifdef COUCH_INPUT_TEST
+    int reads=0;
+#endif
+};
+DrawAim g_drawAim;
 // mouse_x/mouse_y's builtin variable ids: numbered by the runner after start-up, so read at the first puppet draw.
 int g_mouseXId = -1, g_mouseYId = -1;
 DrawCallbacks g_draw{};
@@ -235,12 +249,14 @@ double DistanceSquared(yyc::CInstance* a, yyc::CInstance* b) {
 }
 
 // The puppet nearer to `enemy` than the local player (`localId`) and every other puppet, or 0.
+bool LocalGuest(int peer){return peer==1 || (peer>=2 && peer<=3 && party::Joined(peer+1));}
 int NearestPuppetId(yyc::CInstance* enemy, int localId) {
     yyc::CInstance* local = yyc::FindInstance(localId);
     double best = local != nullptr && !couch::P1Down() ? DistanceSquared(enemy, local) : 1e300;
     int bestId = 0;
     for (const auto& puppet : g_puppets) {
         if (yyc::FindInstance(puppet.id) != puppet.instance) continue;  // gone with a room change, not pruned yet
+        if(couch::Active() && party::Down(puppet.player+1)) continue;
         const double d = DistanceSquared(enemy, puppet.instance);
         if (d < best) {
             best = d;
@@ -307,7 +323,10 @@ yyc::RValue* __cdecl PlayerFindHook(yyc::CInstance* self, yyc::CInstance* other,
 
 void __cdecl StepHook(yyc::CInstance* self, yyc::CInstance* other) {
     if (IsPuppetInstance(self)) return;
-    if (!g_holdLocal && !couch::P1Down()) g_origStep(self, other);
+    // A parked rescue belongs to the world avatar. The skill tree
+    // creates its own local avatar and still needs its native Step.
+    if (!g_holdLocal && (!couch::P1Down() ||
+        yyc::GetBuiltinReal(self,yyc::va::YYVar_room)==9)) g_origStep(self, other);
     if (g_onLocalStep == nullptr) return;
     __try {
         g_onLocalStep(self);
@@ -319,7 +338,10 @@ void __cdecl StepHook(yyc::CInstance* self, yyc::CInstance* other) {
 
 void __cdecl Step1Hook(yyc::CInstance* self, yyc::CInstance* other) {
     if (IsPuppetInstance(self)) return;
-    if (couch::Active()) couch::BeforeP1Step(self);
+    if (couch::Active()) {
+        couch_items::BeginInteractionFrame();
+        couch::BeforeP1Step(self);
+    }
     if (g_beforeLocalStep1 != nullptr) {
         __try {
             g_beforeLocalStep1(self);
@@ -386,41 +408,82 @@ void DrawPrimary(yyc::CInstance* self, yyc::CInstance* other) {
         yyc::SetBuiltinReal(self, kYYVarImageBlend, saved);
     }
 }
+int __cdecl GetBuiltinHook(yyc::CInstance* self,int varId,int index,yyc::RValue* out) {
+    const int result=g_origGetBuiltin(self,varId,index,out);
+    if(g_drawAim.actor && g_drawAim.actor==self && index==yyc::kNoArrayIndex)
+        AfterBuiltinRead(varId,out);
+    return result;
+}
+
+// Ground markers belong behind their target, in each camera pass.
+yyc::EventFn originalObjectDraw=nullptr,originalHerbDraw=nullptr;
+template<bool Herb>
+void __cdecl ResourceDraw(yyc::CInstance* self,yyc::CInstance* other) {
+#ifdef COUCH_FOUR
+    for(int seat=2;seat<=4;++seat) if(party::Joined(seat) && actor::Marked(self,seat))
+        party::As(seat,[&]{actor::DrawResourceAim(self,Herb);});
+#else
+    actor::DrawResourceAim(self,Herb);
+#endif
+    (Herb?originalHerbDraw:originalObjectDraw)(self,other);
+}
+
 void __cdecl DrawHook(yyc::CInstance* self, yyc::CInstance* other) {
     if (!IsPuppetInstance(self)) {
         deferredActor=BehindStructure(self)?self:nullptr;
         if(!deferredActor) DrawPrimary(self,other);
         return;
     }
-    const int who = WhoIs(self);  // kLocalPlayer: the skill tree's avatar, drawn with no pose
+    const int who = WhoIs(self);
+    // Other pick targets, including creatures, have no harvestable Draw event.
+    // Draw once per view, before the partner body, never over the HUD.
+    if(LocalGuest(who) && couch::Active()) party::As(who+1,[&]{actor::DrawGroundAim(self);});
+    // kLocalPlayer: the skill tree's avatar, drawn with no pose
     const int previous = g_actorId;
     g_actorId = static_cast<int>(yyc::GetBuiltinReal(self, yyc::va::YYVar_id));
-    bool aiming = false;
+    const DrawAim saved=g_drawAim;
+    const bool wasDrawing=g_drawingPuppet;
+    g_drawAim={};
     for (const auto& puppet : g_puppets) {
         if (puppet.instance != self || !puppet.hasAim) continue;
-        aiming = true;
-        g_drawAimX = puppet.aimX;
-        g_drawAimY = puppet.aimY;
+        g_drawAim={self,puppet.aimX,puppet.aimY};
+        break;
     }
-    if (aiming && (g_mouseXId < 0 || g_mouseYId < 0)) {
+    if (g_drawAim.actor && (g_mouseXId < 0 || g_mouseYId < 0)) {
         g_mouseXId = yyc::At<yyc::YYVar*>(yyc::va::YYVar_mouse_x)->id;
         g_mouseYId = yyc::At<yyc::YYVar*>(yyc::va::YYVar_mouse_y)->id;
     }
     g_drawingPuppet = true;
-    g_drawingAim = aiming;
-    if (who != kLocalPlayer) {
-        DrawPosed(self, other, who);
-    } else {
-        g_origDraw(self, other);
+    __try {
+        if (who != kLocalPlayer) DrawPosed(self,other,who);
+        else g_origDraw(self,other);
+#ifdef COUCH_INPUT_TEST
+        if(g_drawAim.actor && LocalGuest(who)) {
+            static int previousMask=-1;
+            if(previousMask!=g_drawAim.reads) {
+                previousMask=g_drawAim.reads;
+                Log("couch: P2 native tool aim axes=%d",previousMask);
+            }
+        }
+#endif
+    } __finally {
+        g_drawAim=saved;
+        g_drawingPuppet=wasDrawing;
+        g_actorId=previous;
     }
-    g_drawingAim = false;
-    g_drawingPuppet = false;
-    g_actorId = previous;
 }
 
 void __cdecl DrawSpriteExtHook(yyc::CInstance* self, int sprite, int subimg, float x, float y, float xscale,
                                float yscale, float rot, int colour, float alpha) {
     if (g_drawingPuppet && sprite == kSprArcheryCrosshair) return;
+#ifdef COUCH_FOUR
+    if(strip::Sprite(reinterpret_cast<uintptr_t>(_ReturnAddress())-yyc::g_imageDelta,
+                     sprite,x,y,xscale,yscale)) return;
+#endif
+    // The host's interaction icon normally repeats in every camera. P2
+    // draws a separately validated target during its own Draw End.
+    if(couch::HostActionSprite(reinterpret_cast<uintptr_t>(_ReturnAddress())-yyc::g_imageDelta)
+       && couch::HostCueHidden()) return;
     g_origDrawSpriteExt(self, sprite, subimg, x, y, xscale, yscale, rot, colour, alpha);
 }
 
@@ -433,8 +496,8 @@ yyc::RValue* __cdecl DmgPlayerHook(yyc::CInstance* self, yyc::CInstance* other, 
                                    yyc::RValue** args) {
     if (IsPuppetInstance(self)) {
         const int who = WhoIs(self);
-        if (who == couch::kPeer && couch::Active()) {
-            couch::Hurt(argc, args);
+        if (LocalGuest(who) && couch::Active()) {
+            party::As(who+1,[&]{couch::Hurt(argc, args);});
             return result;
         }
         if (g_puppetHurt != nullptr && who != kLocalPlayer) g_puppetHurt(static_cast<net::PeerId>(who), argc, args);
@@ -443,14 +506,29 @@ yyc::RValue* __cdecl DmgPlayerHook(yyc::CInstance* self, yyc::CInstance* other, 
     if (IsPuppetInstance(other)) {
         // Enemy-side contact events put the victim in other. Never let
         // native DmgPlayer redirect a guest's contact damage to the host.
-        if (couch::Active()) actor::EnemyContact(self,other,argc,args);
+        if (couch::Active() && self) {
+            // Only the supported native collision event may damage a
+            // player through a spike without enemy HP or an enemy ice bolt.
+            const auto kind=yyc::GetBuiltinReal(self,yyc::va::YYVar_object_index);
+            if((kind==38 && _ReturnAddress()!=yyc::At<void*>(0x00A9BCE6)) ||
+               (kind==308 && _ReturnAddress()!=yyc::At<void*>(0x0106A40A))) return result;
+            party::As(WhoIs(other)+1,[&]{actor::EnemyContact(self,other,argc,args);});
+            // Its native success path would set a timer on a puppet whose
+            // normal End Step never runs. The local actor owns that timer.
+            if(kind==308 && result) {yyc::Free(result);*result=yyc::Real(0);}
+        }
         return result;
     }
+    // Steam 6160665 objToxicLaser Step_0. Its collision_line asks for
+    // any player, then calls DmgPlayer from the beam itself. No victim
+    // is passed as self or other. Keep every other damage caller native.
+    if (_ReturnAddress()==yyc::At<void*>(0x0107DBC6) && couch::Active() &&
+        actor::ToxicBeam(self,argc,args)) return result;
     return g_origDmgPlayer(self, other, result, argc, args);
 }
 
 void DrawLabel(const Puppet& puppet) {
-    if (puppet.player==couch::kPeer && couch::Active()) return;
+    if (LocalGuest(puppet.player) && couch::Active()) return;
     const double x = yyc::GetBuiltinReal(puppet.instance, yyc::va::YYVar_x);
     double y = yyc::GetBuiltinReal(puppet.instance, yyc::va::YYVar_y);
     // Couch players have fixed HUD hearts, including when a pack is open.
@@ -473,7 +551,7 @@ void __cdecl DrawEndHook(yyc::CInstance* self, yyc::CInstance* other) {
         for (const auto& puppet : g_puppets) {
             if (yyc::FindInstance(puppet.id) != puppet.instance) continue;
             DrawLabel(puppet);
-            if (puppet.player == couch::kPeer && couch::Active()) couch::Draw(puppet.instance);
+            if (LocalGuest(puppet.player) && couch::Active()) party::As(puppet.player+1,[&]{couch::Draw(puppet.instance);});
             if (g_draw.overlay != nullptr) g_draw.overlay(puppet.instance, puppet.player);
         }
         gui::End();
@@ -606,8 +684,11 @@ void Ease(int id, int slot, double target, double rest) {
     WriteReal(id, slot, hit ? target : current + (target - current) * kFollow);
 }
 
-void ShowSwing(int id, const Swing& swing) {
-    Ease(id, kSlotToolSwing, swing.toolSwing, 0);
+void ShowSwing(int id, const Swing& swing, bool local) {
+    // Couch Pose supplies every frame of the recoil. Network easing
+    // would leave the old side's rotation in place after a quick turn.
+    if(local) WriteReal(id,kSlotToolSwing,swing.toolSwing);
+    else Ease(id,kSlotToolSwing,swing.toolSwing,0);
     Ease(id, kSlotSquashX, swing.squashX, 1);
     Ease(id, kSlotSquashY, swing.squashY, 1);
     Ease(id, kSlotAngle, swing.angle, 0);
@@ -635,6 +716,13 @@ bool InstallHooks(LocalStepFn onLocalStep, LocalStepFn beforeLocalStep1) {
     ok = Hook(kScriptDmgPlayer, reinterpret_cast<void*>(&DmgPlayerHook), &g_origDmgPlayer) && ok;
     ok = Hook(kDroidDraw, reinterpret_cast<void*>(&DroidDrawHook), &g_origDroidDraw) && ok;
     ok = Hook(kDrawSpriteExt, reinterpret_cast<void*>(&DrawSpriteExtHook), &g_origDrawSpriteExt) && ok;
+    // Steam 6160665 parObject and parHerb Draw_0. If either is missing,
+    // use the ordinary P2 sprite pass for that category instead.
+    actor::EnableGroundLayer(false,Hook(0x00B6CCF0,reinterpret_cast<void*>(&ResourceDraw<false>),&originalObjectDraw));
+    actor::EnableGroundLayer(true,Hook(0x00B7D4B0,reinterpret_cast<void*>(&ResourceDraw<true>),&originalHerbDraw));
+    // Missing a cosmetic hook must not break joining, input or combat.
+    if (!Hook(yyc::va::Variable_GetBuiltin,reinterpret_cast<void*>(&GetBuiltinHook),&g_origGetBuiltin))
+        Log("couch: P2 using native tool orientation, independent targeting still active");
     for (int i = 0; i < kSkippedCount; ++i) {
         ok = Hook(kSkippedEvents[i], reinterpret_cast<void*>(Skipped::kHooks[i]), &g_origSkipped[i]) && ok;
     }
@@ -649,10 +737,13 @@ Swing ReadSwing(yyc::CInstance* player) {
 }
 
 void AfterBuiltinRead(int varId, yyc::RValue* out) {
-    if (!g_drawingAim || out == nullptr || (varId != g_mouseXId && varId != g_mouseYId) || varId < 0) return;
+    if (!g_drawAim.actor || !out || varId<0 || (varId!=g_mouseXId && varId!=g_mouseYId) ||
+        g_mouseXId==g_mouseYId || !yyc::IsNumber(*out)) return;
     const bool isX = varId == g_mouseXId;
-    if ((out->kind & yyc::kKindMask) != yyc::kReal) return;  // a number: nothing to free
-    out->real = isX ? g_drawAimX : g_drawAimY;
+#ifdef COUCH_INPUT_TEST
+    g_drawAim.reads|=isX?1:2;
+#endif
+    *out=yyc::Real(isX?g_drawAim.x:g_drawAim.y);
 }
 
 void SetDrawCallbacks(const DrawCallbacks& callbacks) { g_draw = callbacks; }
@@ -777,7 +868,7 @@ void Update(yyc::CInstance* localPlayer, net::PeerId player, const State& target
 
     const double dx = target.x - yyc::GetBuiltinReal(instance, yyc::va::YYVar_x);
     const double dy = target.y - yyc::GetBuiltinReal(instance, yyc::va::YYVar_y);
-    const bool local = player == couch::kPeer && couch::Active();
+    const bool local = LocalGuest(player) && couch::Active();
     if (local || std::sqrt(dx * dx + dy * dy) > kSnapDistance) {
         yyc::SetBuiltinReal(instance, yyc::va::YYVar_x, target.x);
         yyc::SetBuiltinReal(instance, yyc::va::YYVar_y, target.y);
@@ -794,7 +885,7 @@ void Update(yyc::CInstance* localPlayer, net::PeerId player, const State& target
     yyc::SetBuiltinReal(instance, yyc::va::YYVar_image_yscale, target.yscale);
     yyc::SetBuiltinReal(instance, yyc::va::YYVar_depth, target.depth);
     ShowTool(localPlayer, *puppet, target.tool);
-    ShowSwing(puppet->id, target.swing);
+    ShowSwing(puppet->id, target.swing,local);
     if (std::isfinite(target.aimX) && std::isfinite(target.aimY)) {
         const double ax = target.aimX - puppet->aimX, ay = target.aimY - puppet->aimY;
         if (local || !puppet->hasAim || std::sqrt(ax * ax + ay * ay) > kSnapDistance) {
@@ -805,7 +896,7 @@ void Update(yyc::CInstance* localPlayer, net::PeerId player, const State& target
             puppet->aimY += ay * kFollow;
         }
         puppet->hasAim = true;
-    }
+    } else puppet->hasAim=false;
     puppet->name.assign(target.name, strnlen(target.name, sizeof(target.name)));
     puppet->hp = target.hp;
     puppet->hpMax = target.hpMax;

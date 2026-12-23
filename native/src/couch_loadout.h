@@ -1,5 +1,7 @@
 #pragma once
 #include "couch_tools.h"
+#include "couch_belt.h"
+#include "couch_shares.h"
 #include "couch_requests.h"
 #include "couch_supplies.h"
 #include "couch_skills.h"
@@ -45,7 +47,7 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
     }
     if(!ui.quests.open && !ui.supplies.open && (press & XINPUT_GAMEPAD_DPAD_LEFT)) {
         ui.supplies={};ui.supplies.open=true;
-        couch_supplies::Update(ui.supplies,first,owner,0,counts);
+        couch_supplies::Update(ui.supplies,first,owner,{},counts);
         return;
     }
     if(ui.supplies.open) {
@@ -53,7 +55,7 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
             ui.supplies={};ui.refresh=0;ui.axis=ui.hold=0;
             return;
         }
-        couch_supplies::Update(ui.supplies,first,owner,press,counts);
+        couch_supplies::Update(ui.supplies,first,owner,pad,counts);
         return;
     }
     if(!ui.quests.open && (press & XINPUT_GAMEPAD_DPAD_RIGHT)) {
@@ -74,17 +76,16 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
     }
     const bool confirm=(press & XINPUT_GAMEPAD_A)!=0;
     if(press & XINPUT_GAMEPAD_X) {
-        if(!confirm) ui.Note(owner==1?couch_items::HostMeal(first):couch_items::Meal(first));
+        if(pad.connected && press==XINPUT_GAMEPAD_X && pad.down==press)
+            ui.Note(owner==1?couch_items::HostMeal(first):couch_items::Meal(first));
         return;
     }
     const auto actor=int(GetBuiltinReal(first,va::YYVar_id));
     auto arrows=counts.find(84);
     ui.arrows=arrows==counts.end()?0:arrows->second;
-    if(home::Config().bags) {
-        const auto& shares=home::Data().items;
-        const auto it=shares.find(84);
-        const int guest=it==shares.end()?0:std::clamp(it->second,0,ui.arrows);
-        ui.arrows=owner==1?ui.arrows-guest:guest;
+    if(shares::Split()) {
+        const auto pair=shares::Read(owner,84,ui.arrows);
+        ui.arrows=owner==1?pair.host:pair.guest;
     }
     if(opening || confirm || !ui.refresh) {
         ui.refresh=20;
@@ -124,6 +125,7 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
                 home::Data().tool=e.item;
                 home::Dirty();
             }
+            if(owner==2) belt::Clear(party::Seat());
             ui.worn=e.item;
             ui.Note("equipped");
             return;
@@ -143,7 +145,7 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
     }
 }
 template<class Bar,class Text>
-void Draw(const Panel& ui,yyc::CInstance* world,int owner,double x,double y,double s,
+void Draw(Panel& ui,yyc::CInstance* world,int owner,double x,double y,double s,
           int tint,Bar bar,Text text) {
     if(ui.skills.open) {
         couch_skills::Draw(ui.skills,owner,x,y,s,tint,bar,text);
@@ -180,7 +182,7 @@ void Draw(const Panel& ui,yyc::CInstance* world,int owner,double x,double y,doub
     bar(287,2,gui::Rgb(46,66,92));
     if(owner==2 && !ui.rows.empty() && couch_tools::Rod(couch_tools::Kind(ui.rows[ui.pos].index)))
         text(18,311,"aim rs   x or rt cast",.68,white);
-    else text(18,311,ui.quiver?"quiver   unlimited":std::string(home::Config().bags?"arrow share ":"arrows ")+std::to_string(ui.arrows),.68,white);
+    else text(18,311,ui.quiver?"quiver   unlimited":std::string(shares::Split()?"arrow share ":"arrows ")+std::to_string(ui.arrows),.68,white);
     if(owner==2) {
         auto& p=home::Data();
         text(408,311,"energy "+std::to_string(int(p.energy)),.75,tint,gui::kAlignRight);

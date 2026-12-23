@@ -1,3 +1,4 @@
+#define COUCH_HOLD_FIXTURE
 // End-to-end offline path: XInput filtering -> gamepad edges -> independent
 // panels -> handoff. No hooked process, game assets, device or Steam required.
 #define COUCH_MENU_INTEGRATION
@@ -5,6 +6,8 @@
 #include "test.cpp"
 #include "couch_input.cpp"
 #include <vector>
+void HudOffer(int owner);
+bool HudOfferSeen();
 
 namespace coop::home {
 int savedPace=-1;
@@ -59,6 +62,7 @@ void WriteReport(int i, unsigned b,int x) {
     r.Gamepad.bRightTrigger=(b&kRT)?255:0;
     r.Gamepad.sThumbLX=SHORT(x);
 }
+bool sampleMenuHold=false;
 bool Frame(unsigned a=0, unsigned b=0,int dx1=0,int dx2=0,int view=2){
     WriteReport(0,a,dx1);
     WriteReport(1,b,dx2);
@@ -70,6 +74,10 @@ bool Frame(unsigned a=0, unsigned b=0,int dx1=0,int dx2=0,int view=2){
     if(edge & XINPUT_GAMEPAD_B) {fake::menu=!fake::menu;++bTaps;}
     if(edge & XINPUT_GAMEPAD_RIGHT_SHOULDER) ++tabs;
     auto pad=Poll(BagOpen(2) || home::SettingsOpen() || NativeUI(fake::host),true,NativeUI(fake::host));
+    if(sampleMenuHold) {
+        consentClock+=100;
+        PanelButtons(pad,BagOpen(1),BagOpen(2));
+    }
     bool handled=home::Handle(fake::host,pad);
     if(handled) {
         if(!home::Testing() && !NativeUI(fake::host)) HostStep(fake::host);
@@ -93,27 +101,35 @@ int main(){
     yyc::CInstance a,b;
     fake::host=&a;fake::guest=&b;
     fake::grid[0]={0,10};fake::grid[1]={1,8};fake::grid[2]={4,4};
-    constexpr unsigned B=8192,A=4096,Y=32768,Up=1,Down=2,Right=8,R3=128;
+    constexpr unsigned B=8192,A=4096,Y=32768,Up=1,Down=2,Left=4,Right=8,R3=128;
     Frame(); Frame();
+    Frame(B,B);Frame();
+    CHECK(BagOpen(1) && BagOpen(2) && !fake::menu);
+    Frame(B,B);Frame();CHECK(!BagOpen(1) && !BagOpen(2));
+    for(int tick=0;tick<21;++tick) Frame(0,B);
+    Frame();CHECK(!BagOpen(2));
+    Frame(0,B,0,32000);Frame();CHECK(!BagOpen(2));
+    puts("PASS both controllers tap B for the pack without opening on sprint, release or movement");
     CHECK(!Frame(B,0,0,32000) && BagOpen(1) && !BagOpen(2) && !fake::menu);
     CHECK(!Frame(0,0,29000,-29000) && !nativeState.Gamepad.sThumbLX && Primary().x>.8);
     CHECK(Frame(0,Y) && BagOpen(1) && BagOpen(2) && !fake::menu && !bTaps);
     CHECK(gui::Has("p1 backpack") && gui::Has("p2 backpack",true));
     Frame();
-    CHECK(Frame(R3,Down) && gui::Has("p1 help") && gui::Has("p2 backpack",true));
+    CHECK(Frame(R3,Down) && gui::Has("p1 help") && gui::Has("hold a 1.5s   revive p2") && gui::Has("p2 backpack",true));
     Frame();Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
     CHECK(gui::Has("l3   tools   a equip") && gui::Has("p2 backpack",true));
     Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
-    CHECK(gui::Has("r3   pin for both players"));
+    CHECK(gui::Has("r3   pin for the team") && gui::Has("hold a 1s   buy land"));
     Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
-    CHECK(gui::Has("x   max or one   a craft"));
+    CHECK(gui::Has("x   max or one   a craft") && gui::Has("up down   recipe") &&
+          gui::Has("lb rb   page") && gui::Has("in book   lb rb recipes"));
     Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
     CHECK(gui::Has("lb   1 / 4   rb"));
     std::puts("PASS private help pages wrap independently without navigating the other pack");
     CHECK(Frame(A,A) && home::Data().items[1]==8 && home::Data().items[0]==0);
     Frame();
     Frame(B,R3);
-    CHECK(!BagOpen(1) && gui::Has("p2 help",true));
+    CHECK(!BagOpen(1) && gui::Has("p2 help",true) && gui::Has("hold a 1.5s   revive p1",true));
     Frame();
     CHECK(Frame(0,0,32000,32000) && nativeState.Gamepad.sThumbLX==32000);
     Frame(0,B);Frame();
@@ -123,6 +139,12 @@ int main(){
     home::Notify("+1 wood",2);
     Frame();
     CHECK(gui::Has("p1 action") && gui::Has("p2 action",true));
+    Frame(0,0,0,0,1);
+    CHECK(gui::Has("p1 action") && gui::Has("p2 action",true));
+    home::Notify("ate food",1);home::Notify("ate food",2);
+    Frame(0,0,0,0,1);
+    CHECK(gui::Has("ate food") && gui::Has("ate food",true));
+    home::Notify("p2 action",2);
     home::Notify("check backup folder",1);home::Notify("ordinary",1);
     Frame();
     CHECK(gui::Has("check backup folder") && gui::Has("p2 action",true));
@@ -165,7 +187,21 @@ int main(){
     CHECK(gui::Has("p1 backpack") && gui::Has("p2 backpack",true));
     std::puts("PASS two request trackers, hidden quest and changed amount protection, no purchases or debits");
     std::puts("PASS two physical-format reports open private tools without borrowed controls");
-    Frame(Y,Y);
+    auto openFull=[&](int owner,bool both=false){
+        sampleMenuHold=true;
+        Frame();
+        const int before=bTaps;
+        for(int tick=0;tick<50;++tick){
+            Frame(owner==1?Y:0,both || owner==2?Y:0);
+            CHECK(MenuProgress(owner) && !MenuProgress(3-owner));
+            CHECK(!fake::menu && BagOpen(owner) && !SharedMenu() && bTaps==before);
+        }
+        CHECK(MenuProgress(owner)==98);
+        Frame(owner==1?Y:0,both || owner==2?Y:0);
+        CHECK(!MenuProgress(1) && !MenuProgress(2));
+        sampleMenuHold=false;
+    };
+    openFull(1,true);
     for(int k=0;k<8;++k) Frame(0,0);
     CHECK(fake::menu && bTaps==1 && !SharedMenu() && !BagOpen(1) && !BagOpen(2));
     Frame(B);Frame();
@@ -173,24 +209,58 @@ int main(){
     Frame(Right,Right);Frame();
     CHECK(couch_build::Active(1) && couch_build::Active(2) && !SharedMenu() && !fake::menu);
     CHECK(gui::Has("p1 build") && gui::Has("p2 build",true));
-    CHECK(gui::Has("7 stone") && gui::Has("7 stone",true));
+    auto material=[](int owner,const char* label,const char* counts,const char* shortage) {
+        const auto& rows=gui::rows;
+        for(size_t i=0;i+2<rows.size();++i) {
+            const auto& name=rows[i]; const auto& pair=rows[i+1]; const auto& gap=rows[i+2];
+            if((name.x>=gui::width*.5)!=(owner==2) || name.value!=label ||
+               pair.value!=counts || gap.value!=shortage) continue;
+            CHECK(name.y==pair.y && name.y==gap.y && name.align==gui::kAlignLeft &&
+                  pair.align==gui::kAlignRight && gap.align==gui::kAlignRight);
+            auto width=[](const gui::Row& r){return 16*r.scale*home::Translate(r.value).size();};
+            CHECK(name.x+width(name)<pair.x-width(pair) && pair.x<gap.x-width(gap));
+            return true;
+        }
+        return false;
+    };
+    CHECK(gui::Has("have / need") && gui::Has("short",true));
+    CHECK(material(1,"stone","8 / 7","0") && material(2,"stone","8 / 7","0"));
     Frame(Down,XINPUT_GAMEPAD_RIGHT_SHOULDER); Frame();
-    CHECK(gui::Has("4 wood") && gui::Has("1 stone") && gui::Has("3 wood",true));
+    CHECK(material(1,"wood","10 / 4","0") && material(1,"stone","8 / 1","0"));
+    CHECK(material(2,"wood","10 / 3","0") && !material(2,"stone","8 / 1","0"));
     CHECK(!tabs && couch_build::Selected(1)==2 && couch_build::Selected(2)==5);
     fake::stonePrice=9;
     Frame(Up,XINPUT_GAMEPAD_LEFT_SHOULDER); Frame();
-    CHECK(gui::Has("9 stone") && gui::Has("9 stone",true));
+    CHECK(material(1,"stone","8 / 9","1") && material(2,"stone","8 / 9","1"));
+    CHECK(gui::Has("need materials") && gui::Has("need materials",true));
     Frame(A,A);Frame();
     CHECK(!fake::cursorCount && !fake::menu && !tabs && !fake::debits);
+    auto refreshBuild=[](){for(int tick=0;tick<15;++tick) Frame();};
+    fake::grid[1].amount=0;refreshBuild();
+    CHECK(material(1,"stone","0 / 9","9") && material(2,"stone","0 / 9","9"));
+    fake::storedStone=6;fake::stonePrice=7;refreshBuild();
+    CHECK(material(1,"stone","6 / 7","1") && material(2,"stone","6 / 7","1"));
+    fake::unreadableStone=true;refreshBuild();
+    CHECK(material(1,"stone","? / 7","?") && material(2,"stone","? / 7","?"));
+    fake::unreadableStone=false;fake::storedStone=12345678;fake::stonePrice=700000;refreshBuild();
+    CHECK(material(1,"stone","12345678 / 700000","0") && gui::Has("a place"));
+    fake::storedStone=0;fake::extraMaterials=true;
     fake::stonePrice=7;
+    refreshBuild();
+    CHECK(gui::Has("material 1/2") && gui::Has("material 1/2",true));
+    for(int tick=0;tick<70;++tick) Frame();
+    CHECK(gui::Has("material 2/2") && material(2,"wood","10 / 13","3"));
+    CHECK(!fake::cursorCount && !fake::debits);
+    fake::extraMaterials=false;fake::grid[1].amount=8;refreshBuild();
+    puts("PASS building stock includes storage, zero and unknown counts, discounted costs, paged shortages and no debits");
     for (auto dim : {std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160},{1024,768}}) {
         gui::width=dim.first; gui::height=dim.second;
         for (int view : {1,2,3}) {
             Frame(0,0,0,0,view);
             CHECK(gui::Has("p1 build") && gui::Has("p2 build",true));
+            CHECK(material(1,"stone","8 / 7","0") && material(2,"stone","8 / 7","0"));
         }
     }
-    CHECK(gui::Has("7 stone") && gui::Has("7 stone",true));
     Frame(R3,R3);Frame();
     CHECK(gui::Has("r3 untrack") && gui::Has("r3 untrack",true));
     CHECK(couch_build::Progress(1)=="furnace ready" && couch_build::Progress(2)=="furnace ready");
@@ -206,7 +276,7 @@ int main(){
     Frame(B,0);Frame();
     CHECK(!BagOpen(1) && BagOpen(2) && bTaps==2);
     std::puts("PASS two build panels, material labels, live price change, blocked A and panel bounds");
-    Frame(0,Y);Frame();
+    openFull(2);Frame();
     for(int k=0;k<25;++k) Frame();
     CHECK(fake::menu && SharedMenu() && tabs==1 && bTaps==3);
     Frame(0,B);Frame();Frame();
@@ -214,19 +284,33 @@ int main(){
     std::puts("PASS P1 native full menu, no repeated B, P2 build handoff and exactly one RB edge");
     Frame(kLT|A,kLT|A);
     CHECK(BagOpen(1) && BagOpen(2) && Neutral(nativeState.Gamepad));
-    Frame(); Frame(Down,Down);Frame();Frame(Right,Right);Frame();
+    sampleMenuHold=true;
+    Frame();Frame(XINPUT_GAMEPAD_START,0);Frame();
+    CHECK(couch_craft::BlocksFullMenu(1) && !couch_craft::BlocksFullMenu(2));
+    Frame(Y,Y);
+    CHECK(!MenuProgress(1) && MenuProgress(2));
+    Frame();Frame(0,XINPUT_GAMEPAD_START);Frame();
+    for(int tick=0;tick<55;++tick){
+        Frame(Y,Y);
+        CHECK(!MenuProgress(1) && !MenuProgress(2) && !SharedMenu() && !fake::menu);
+    }
+    Frame();Frame(B,B);Frame();
+    CHECK(!couch_craft::BlocksFullMenu(1) && !couch_craft::BlocksFullMenu(2));
+    CHECK(couch_craft::Active(1) && couch_craft::Active(2) && bTaps==4);
+    sampleMenuHold=false;
+    Frame(Down,Down);Frame();Frame(Right,Right);Frame();
     CHECK(gui::Has("a craft x2") && gui::Has("a craft x2",true));
     Frame(A,A);Frame();
     CHECK(fake::job==23 && fake::runs==2 && fake::grid[1].amount==4 && fake::grid[2].amount==2);
     CHECK(!BagOpen(1) && !BagOpen(2));
     std::puts("PASS two LT+A openers, simultaneous batch request, one queue and one material debit");
-    Frame(Up,4);Frame();
-    CHECK(home::SettingsOpen() && BagOpen(1));
-    CHECK(gui::Has("p1 backpack") && gui::Has("player 2 controls",true));
+    Frame(Up,Left);Frame();
+    CHECK(!home::SettingsOpen() && BagOpen(1) && BagOpen(2));
+    CHECK(gui::Has("p1 backpack") && gui::Has("team skills  p2",true) && gui::Has("b close",true));
     Frame(0,B);Frame();Frame();Frame(B);Frame();
-    CHECK(!home::SettingsOpen() && !BagOpen(1));
+    CHECK(!home::SettingsOpen() && !BagOpen(1) && !BagOpen(2));
     CHECK(bTaps==4);
-    std::puts("PASS P2 help leaves P1 menu open and B closes only its owner");
+    std::puts("PASS P2 skill shortcut leaves P1 menu open and B closes only its owner");
     Frame(Up,Up);Frame();
     for(auto dim : {std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160},{1024,768}}){
         gui::width=dim.first; gui::height=dim.second;
@@ -272,7 +356,9 @@ int main(){
         CHECK(!couch_land::Active(owner) && couch_build::Active(owner) && !fake::menu);
         Frame(owner==1?XINPUT_GAMEPAD_X:0,owner==2?XINPUT_GAMEPAD_X:0); Frame();
         CHECK(couch_land::Active(owner) && !SharedMenu() && bTaps==taps && tabs==before);
-        Frame(owner==1?A:0,owner==2?A:0);
+        Frame(owner==1?A:0,owner==2?A:0);Frame();
+        CHECK(couch_land::Active(owner) && !SharedMenu() && bTaps==taps && tabs==before);
+        openFull(owner);
         for (int i=0;i<68;++i) {
             Frame();
             CHECK(!(nativeState.Gamepad.wButtons & XINPUT_GAMEPAD_A));
@@ -283,7 +369,7 @@ int main(){
         Frame(owner==1?B:0,owner==2?B:0); Frame(); Frame();
         CHECK(!fake::menu && !SharedMenu() && bTaps==taps+2);
     }
-    std::puts("PASS private land X and B, adjacent A requests two native RB edges and sign focus without auto-buy");
+    std::puts("PASS private land X, B and A stay local, five-second Y requests two native RB edges and sign focus without auto-buy");
     for (int owner : {1,2}) {
         const int before=fake::cursorCount;
         Frame(Right,Right); Frame();
@@ -293,6 +379,16 @@ int main(){
         CHECK(couch_build::Active(3-owner) && !SharedMenu() && !fake::menu);
         Frame(owner==1?0:B,owner==2?0:B); Frame();
         CHECK(!BagOpen(3-owner) && fake::byOwner(owner) && !fake::menu);
+        if(owner==2) {
+            gui::rows.clear();home::Draw(fake::host,3);
+            bool lower=false;
+            for(const auto& row:gui::rows) if(row.value=="p2") {
+                CHECK(row.y>gui::height*.5 && row.x>gui::width*.8);
+                lower=true;
+            }
+            CHECK(lower);
+            puts("PASS horizontal split keeps the P2 vitals badge on the lower view during placement");
+        }
         CHECK(Frame(0,0,32000,32000)==(owner==2));
         CHECK(nativeState.Gamepad.sThumbLX==(owner==2?32000:0));
         Frame(owner==1?B:0,owner==2?B:0); Frame();
@@ -332,6 +428,13 @@ int main(){
         CHECK(gui::Has("return")==bool(owner==2));
         turn(0,Up);turn();
         CHECK(SideOpen(3-owner) && gui::Has(owner==1?"p2 pack":"p1 pack") && gui::Has("b back"));
+        const auto stock=home::Data().items;
+        home::nativeOverlayHidden=true;
+        turn(0,XINPUT_GAMEPAD_X);turn();
+        CHECK(!SideOpen(3-owner) && home::Data().items==stock);
+        turn(0,Up);turn();CHECK(!SideOpen(3-owner));
+        home::nativeOverlayHidden=false;
+        turn(0,Up);turn();CHECK(SideOpen(3-owner));
         for(auto dim:{std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160},{1024,768}}){
             gui::width=dim.first;gui::height=dim.second;
             turn();
@@ -347,6 +450,9 @@ int main(){
         home::Data().items[0]=1;
         turn(0,kRT);turn();
         CHECK(home::Data().items[0]==1);
+        home::Data().items[0]=2;
+        turn(0,XINPUT_GAMEPAD_X);turn();
+        CHECK(home::Data().items[0]==2);
         turn(0,kRT);turn();
         CHECK(home::Data().items[0]==22+owner);
         turn(0,4);turn();
@@ -366,6 +472,7 @@ int main(){
         CHECK(!BagOpen(3-owner));
     }
     std::puts("PASS either waiting controller can manage shares and close its side pack without affecting the native menu");
+    std::puts("PASS native dialogue and rewards block hidden side pack transfers and reopening for either controller");
     std::puts("PASS one-item transfers in either side pack, conflicting transfer edges ignored");
     std::puts("PASS both owners' status, pack hints and expanded packs stay left of the native settings panel at five sizes");
     Frame(Up);Frame();Frame(Y);
@@ -382,14 +489,14 @@ int main(){
     CHECK(gui::Has("no supplies in pack") && gui::Has("no supplies in pack",true));
     fake::grid[20]={84,200};Frame();
     CHECK(gui::Has("200 / 200") && gui::Has("0 / 200",true));
-    Frame(A);Frame();
+    Frame(XINPUT_GAMEPAD_X);Frame();
     CHECK(gui::Has("199 / 200") && gui::Has("1 / 200",true));
     fake::grid[19]={54,5};fake::hostHp=2;fake::hostEnergy=63;
     home::Data().items[54]=2;
     home::Data().hp=1;home::Data().energy=35;
     Frame(Up,Up);Frame();
     CHECK(gui::Has("3 / 5") && gui::Has("2 / 5",true));
-    Frame(kLT,kLT);Frame(kLT,kLT);Frame();
+    Frame(A,A);Frame(A,A);Frame();
     CHECK(fake::hostHp==3 && fake::hostEnergy==93);
     CHECK(fake::grid[19].amount==3 && home::Data().hp==2 && home::Data().energy==65);
     CHECK(gui::Has("2 / 3") && gui::Has("1 / 3",true) && !fake::menu);
@@ -424,7 +531,21 @@ int main(){
     puts("PASS RT in both tool panels opens private skills, two sticks and D-pads move independently and B returns");
 
     Frame(kRT,kRT);Frame();
-    for(int tick=0;tick<74;++tick) Frame(A,A);
+    for(int clear:{0,58}) {
+        for(int tick=0;tick<clear;++tick) Frame(A,A);
+        if(clear) CHECK(home::decisions[0].shownAt && home::decisions[1].shownAt);
+        {
+            gui::ContextHints hidden(false);
+            Frame(A,A);
+            CHECK(!home::decisions[0].shownAt && !home::decisions[1].shownAt);
+        }
+        for(int tick=0;tick<70;++tick) Frame(A,A);
+        CHECK(!fake::skillCalls && fake::points==2);
+        CHECK(!panels[0].skills.charge && !panels[1].skills.charge);
+        Frame();
+    }
+    puts("PASS a hidden first or penultimate skill warning cancels both holds until a fresh press");
+    for(int tick=0;tick<59;++tick) Frame(A,A);
     CHECK(!fake::skillCalls && gui::Has("learn for both") && gui::Has("learn for both",true));
     Frame(A,A);
     CHECK(fake::points==1 && fake::purchases==1 && fake::skillOwner==1 && fake::tree[0]==2);
@@ -435,7 +556,7 @@ int main(){
     fake::rejectSkill=true;
     for(int tick=0;tick<90;++tick) Frame(0,A);
     CHECK(fake::skillCalls==2 && fake::purchases==1 && fake::points==1);
-    CHECK(gui::Has("y for full tree",true) && gui::Has("use gear > skills",true));
+    CHECK(gui::Has("hold y for full tree",true) && gui::Has("use gear > skills",true));
     fake::rejectSkill=false;
     Frame();Frame(B,B);Frame();
     CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true));
@@ -490,13 +611,16 @@ int main(){
     Frame();Frame(0,XINPUT_GAMEPAD_BACK);Frame();
     CHECK(home::SettingsOpen() && gui::Has("team xp pace",true) && gui::Has("80% more effort",true));
     auto key=[](unsigned button){Frame(0,button);Frame();};
+    key(Y);
+    CHECK(gui::Has("tap for pack   hold to run",true) && gui::Has("dodge",true));
+    key(Y);
     key(Down);
-    CHECK(home::Config().xpPace==2 && gui::Has("5/9 team xp   solo unchanged",true));
-    CHECK(gui::Has("two at solo pace   11% faster",true));
+    CHECK(home::Config().xpPace==2 && gui::Has("5/9 team xp   full rod harvest",true));
+    CHECK(gui::Has("manual work   11% faster for two",true));
     key(Right);
     CHECK(home::Config().xpPace==0 && gui::Has("full team xp   solo unchanged",true));
     key(Right);
-    CHECK(home::Config().xpPace==1 && gui::Has("2/3 team xp   solo unchanged",true));
+    CHECK(home::Config().xpPace==1 && gui::Has("2/3 team xp   full rod harvest",true));
     key(Right);
     CHECK(home::Config().xpPace==2 && home::Config().view==0 && home::Config().progression==1);
     for(auto dim:{std::pair<int,int>{960,540},{1024,768},{1280,720},{1920,1080},{3840,2160}}) {
@@ -534,6 +658,47 @@ int main(){
     key(XINPUT_GAMEPAD_DPAD_LEFT);key(Up);key(Up);
     key(XINPUT_GAMEPAD_RIGHT_SHOULDER);key(Down);
     CHECK(gui::Has("p2 level",true) && gui::Has("team xp   one skill tree",true));
+    balance::ready=true;
+    key(XINPUT_GAMEPAD_RIGHT_SHOULDER);key(Up);
+    CHECK(gui::Has("combat preset",true) && gui::Has("original",true));
+    key(Right);CHECK(home::Config().combat.rescue==18 && gui::Has("casual",true));
+    key(Right);CHECK(home::Config().combat.boss==50 && gui::Has("balanced",true));
+    key(Right);CHECK(home::Config().combat.normal==25 && gui::Has("challenging",true));
+    key(Down);key(Right);CHECK(gui::Has("custom",true) && home::Config().combat.normal==0);
+    key(Down);key(Right);CHECK(gui::Has("67%",true) && home::Config().combat.boss==50);
+    key(Down);key(Right);CHECK(gui::Has("two alive",true));
+    key(Down);key(Right);CHECK(gui::Has("18 sec",true));
+    key(Down);key(Right);CHECK(home::Config().measure==1);
+    CHECK(home::Config().xpPace==2 && home::Config().progression==1 && home::Config().view==0);
+    key(Right);
+    for(auto dim:{std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160}}) {
+        gui::width=dim.first;gui::height=dim.second;
+        for(int view:{1,2,3}) for(int nl:{0,1}) {
+            home::Config().dutch=nl;
+            for(int i=0;i<6;++i) {
+                Frame(0,0,0,0,view);
+                bool panel=false;
+                double last=-1,edge=0;
+                for(const auto& item:gui::rows) {
+                    if(item.value=="couch co-op") panel=true;
+                    if(!panel) continue;
+                    const double width=16*item.scale*home::Translate(item.value).size();
+                    const double x=item.x-(item.align==gui::kAlignRight?width:item.align==gui::kAlignCenter?width/2:0);
+                    CHECK(x>=(view==3?0:gui::width/2) && x+width<=gui::width);
+                    CHECK(last!=item.y || x>edge);
+                    last=item.y;edge=x+width;
+                }
+                CHECK(panel);
+                if(i!=5) key(Up);
+            }
+            for(int i=0;i<5;++i) key(Down);
+        }
+    }
+    home::Config().dutch=0;home::Config().combat={};
+    for(int i=0;i<4;++i) key(Up);
+    key(XINPUT_GAMEPAD_LEFT_SHOULDER);
+    CHECK(gui::Has("p2 level",true));
+    puts("PASS gamepad combat presets, manual tuning, independent pacing and 144 simulated balance layouts");
     key(XINPUT_GAMEPAD_LEFT_SHOULDER);key(XINPUT_GAMEPAD_DPAD_LEFT);key(B);
     CHECK(!home::SettingsOpen() && home::savedPace==1 && home::Config().view==0 && home::Config().progression);
     CHECK(!SharedMenu() && !fake::menu);
@@ -541,6 +706,28 @@ int main(){
 
     constexpr unsigned inspect=XINPUT_GAMEPAD_START,prevItem=XINPUT_GAMEPAD_LEFT_SHOULDER,
         nextItem=XINPUT_GAMEPAD_RIGHT_SHOULDER;
+    for(int owner:{1,2}) {
+        Reset();home::Config()={};
+        fake::grid={};fake::grid[0]={237,2};fake::summon=yyc::Remove;
+        home::Data().items={{237,1}};
+        const int before=fake::debits;
+        auto turn=[&](unsigned button=0){return owner==1?Frame(button):Frame(0,button);};
+        turn();turn(Up);turn();turn(inspect);turn();
+        CHECK(BookmarkBag(owner).item==237);
+        for(int tick=0;tick<73;++tick) turn(A);
+        CHECK(gui::Has(owner==1?"p1  summoning boss":"p2  summoning boss",owner==1));
+        {
+            gui::ContextHints hidden(false);
+            turn(A);
+        }
+        for(int tick=0;tick<85;++tick) turn(A);
+        CHECK(BagOpen(owner) && fake::debits==before && fake::grid[0].amount==2);
+        turn();
+        for(int tick=0;tick<75;++tick) turn(A);
+        CHECK(!BagOpen(owner) && fake::debits==before+1 && fake::grid[0].amount==1);
+        turn();fake::summon=nullptr;
+    }
+    puts("PASS suppressed boss warning on step 74 cancels either sigil until release and a fresh visible hold");
     Reset();home::Config()={};
     fake::grid={};fake::grid[0]={54,5};fake::grid[1]={55,3};fake::grid[2]={31,2};
     fake::tree[42]=2;fake::tree[45]=-1;
@@ -627,4 +814,164 @@ int main(){
         Frame(B,B);Frame();
     }
     puts("PASS 4:3 detail bounds and shared servings protect the last berry and never spend the following row");
+
+    Reset();home::Config()={};home::Config().bags=1;
+    fake::grid={};fake::grid[0]={54,5};fake::grid[1]={88,2};
+    home::Data().items={{54,2},{88,1}};
+    fake::hostHp=2;fake::hostEnergy=20;fake::debits=0;
+    home::Data().hp=1;home::Data().energy=10;
+    Frame();Frame();
+    Frame(Down|kLT,Down|kLT);Frame();
+    CHECK(!fake::debits);
+    Frame(Down,Down);
+    CHECK(!(nativeState.Gamepad.wButtons & Down));
+    for(int i=0;i<80;++i) Frame(Down,Down);
+    Frame();
+    CHECK(fake::debits==2 && fake::grid[0].amount==3 && home::Data().items[54]==1);
+    CHECK(fake::hostEnergy==50 && home::Data().energy==40 && !fake::menu);
+    Frame(Up);Frame();Frame(Down,Down);Frame();
+    CHECK(fake::debits==3 && BagOpen(1) && !BagOpen(2));
+    CHECK(fake::hostEnergy==50 && home::Data().energy==70);
+    Frame(B);Frame();Frame(0,Up);Frame();Frame(Down,Down);Frame();
+    CHECK(fake::debits==4 && !BagOpen(1) && BagOpen(2));
+    CHECK(fake::hostEnergy==80 && home::Data().energy==70);
+    Frame(0,B);Frame();
+    Frame(0,Down);Frame();
+    CHECK(fake::debits==4 && fake::grid[1].amount==2 && !home::Data().items.count(54));
+    fake::menu=true;Frame();Frame(Down,Down);Frame();
+    CHECK(fake::debits==4 && fake::grid[0].amount==1);
+    fake::menu=false;Frame();Frame();
+    Frame(0,XINPUT_GAMEPAD_BACK);Frame();Frame(0,Down);Frame();
+    CHECK(home::SettingsOpen() && fake::debits==4);
+    Frame(Down);Frame();
+    CHECK(home::SettingsOpen() && fake::debits==5 && fake::hostEnergy==100);
+    Frame(Left);Frame();
+    CHECK(home::SettingsOpen() && BagOpen(1) && gui::Has("team skills  p1"));
+    home::Alert(1);home::Alert(2);Frame();
+    CHECK(gui::Has("p1 hit   b to return") && gui::Has("p2 hit   b to return",true));
+    Frame(B);Frame();CHECK(home::SettingsOpen() && !BagOpen(1));
+    puts("PASS P1 Down, Left, damage warning and B stay independent of P2 settings");
+    Frame(0,B);Frame();Frame();
+    CHECK(!home::SettingsOpen());
+    home::Config().bags=0;
+    Frame(Down,Down);Frame();
+    CHECK(fake::debits==5 && fake::grid[0].amount==0 && fake::grid[1].amount==2);
+    CHECK(fake::hostEnergy==100 && home::Data().energy==70);
+    puts("PASS Down alone eats once per seat, respects menus and shares and cannot double-spend a final berry");
+
+    fake::tree.fill(-1);fake::tree[0]=1;fake::points=1;
+    const int purchases=fake::purchases;
+    Frame(Left|kLT,Left|kLT);Frame();
+    CHECK(!BagOpen(1) && !BagOpen(2));
+    Frame(Left,Left);
+    CHECK(!(nativeState.Gamepad.wButtons & Left));
+    for(int i=0;i<45;++i) Frame(Left,Left);
+    CHECK(gui::Has("team skills  p1") && gui::Has("team skills  p2",true));
+    CHECK(gui::Has("b close") && gui::Has("b close",true));
+    CHECK(BookmarkBag(1).skill==0 && BookmarkBag(2).skill==0);
+    Frame();Frame(Down,Right);Frame();
+    CHECK(BookmarkBag(1).skill==32 && BookmarkBag(2).skill==16);
+    CHECK(fake::purchases==purchases && fake::debits==5);
+    Frame(B,0);Frame();
+    CHECK(!BagOpen(1) && BagOpen(2) && !fake::menu);
+    Frame(0,B);Frame();
+    CHECK(!BagOpen(1) && !BagOpen(2) && !fake::menu);
+    puts("PASS Left opens independent shared skill views without drifting or buying, B returns straight to play");
+
+    for(int actor:{0,1,2}) {
+        Frame(actor==1?0:Up,actor==1?Up:0);Frame();
+        CHECK(BagOpen(1)==(actor!=1) && BagOpen(2)==(actor==1));
+        for(auto size:{std::pair<int,int>{1024,768},{1280,720},{2560,1080}}) {
+            gui::width=size.first;gui::height=size.second;
+            for(int view:{1,2,3}) for(int hud:{0,1}) {
+                home::Config().hud=hud;
+                HudOffer(actor);
+                {
+                    gui::ContextHints hidden(false);
+                    gui::rows.clear();home::Draw(fake::host,view);
+                    CHECK(!HudOfferSeen());
+                }
+                gui::rows.clear();home::Draw(fake::host,view);
+                CHECK(HudOfferSeen());
+                int drawn=0;
+                for(const auto& row:gui::rows) if(row.value=="fixture confirmation") {
+                    const double radius=(8*row.value.size()+14)*row.scale;
+                    if(view==3) CHECK(actor==1?row.y<gui::height*.5:row.y>gui::height*.5);
+                    else CHECK(actor==1?row.x+radius<gui::width*.5:row.x-radius>gui::width*.5);
+                    ++drawn;
+                }
+                CHECK(drawn==1);
+                CancelOffer();
+            }
+        }
+        Frame(actor==1?0:B,actor==1?B:0);Frame();
+        CHECK(!BagOpen(1) && !BagOpen(2));
+    }
+    puts("PASS private and shared confirmations avoid either partner's panel, remain essential and cannot acknowledge hidden dialogue");
+    home::ResetPanel();
+    Frame();Frame(Left);Frame();CHECK(BagOpen(1));
+    Frame(0,XINPUT_GAMEPAD_BACK);Frame();
+    CHECK(home::SettingsOpen() && BagOpen(1));
+    for(auto size:{std::pair<int,int>{960,540},{1024,768},{1280,720},{2560,1080}}) {
+        gui::width=size.first;gui::height=size.second;
+        for(int view:{1,2,3}) for(int hud:{0,1}) {
+            home::Config().hud=hud;
+            home::Decision(1,"learn industry",15,60);
+            gui::rows.clear();home::Draw(fake::host,view);
+            CHECK(gui::Has("p1  learn industry",true) || gui::Has("p1  learn industry"));
+            double warning=-1,header=-1;
+            for(const auto& row:gui::rows) {
+                if(row.value=="couch co-op") header=row.y;
+                if(row.value!="p1  learn industry") continue;
+                warning=row.y;
+                const double r=(8*row.value.size()+14)*row.scale/.89;
+                CHECK(row.x-r>=(view==3?0:gui::width/2) && row.x+r<gui::width);
+                const double scale=(std::min)({gui::width/1120.,gui::height/650.,1.45});
+                CHECK(warning-15*scale>=(view==3?gui::height/2:64*scale));
+            }
+            CHECK(warning>0 && warning<header-20);
+            home::CancelDecision(1);
+            gui::rows.clear();home::Draw(fake::host,view);
+            for(const auto& row:gui::rows) {
+                CHECK(row.value!="p1  learn industry");
+                if(row.value=="couch co-op") CHECK(row.y==header);
+            }
+        }
+    }
+    puts("PASS P1 decision warning clears XP and P2 settings without moving rows across four resolutions and three camera layouts");
+
+    home::ResetPanel();Reset();home::Config()={};
+    gui::width=1280;gui::height=720;
+    fake::hostHp=2;home::Data().hp=1;Frame();Frame();
+    home::Config().bags=1;
+    fake::grid={};fake::grid[0]={54,1};fake::grid[1]={60,2};fake::grid[2]={88,2};
+    home::Data().items={{54,1},{60,1},{88,1}};
+    fake::hostEnergy=10;home::Data().energy=10;fake::debits=0;
+    Frame();Frame(Down,Down);Frame();
+    CHECK(fake::debits==2 && !fake::grid[0].amount && fake::grid[1].amount==1);
+    CHECK(home::Data().items.at(60)==1 && fake::hostEnergy==40 && home::Data().energy==40);
+    Frame(Down);Frame();CHECK(fake::debits==2 && fake::grid[1].amount==1);
+    Frame(0,Down);Frame();
+    CHECK(fake::debits==3 && !fake::grid[1].amount && fake::grid[2].amount==2);
+    CHECK(home::Data().energy==70 && fake::hostEnergy==40);
+    home::Config().bags=0;
+    puts("PASS Down prefers berries, falls back to owned eggs and never takes the partner's last egg or a potion");
+
+
+    // No View button is needed to recover from changing the co-op setting.
+    home::ResetPanel();
+    Reset();
+    home::Config().enabled=0;
+    constexpr unsigned Start=XINPUT_GAMEPAD_START, View=XINPUT_GAMEPAD_BACK;
+    Frame();Frame(0,Start|View);Frame(0,Start);Frame();
+    CHECK(!home::SettingsOpen() && !home::Config().enabled);
+    Frame(0,Start);Frame(0,Start);Frame();
+    CHECK(home::SettingsOpen() && !home::Config().enabled && gui::Has("disabled",true));
+    Frame(0,Right);Frame();
+    CHECK(home::Config().enabled && gui::Has("enabled",true));
+    Frame(0,B);Frame();
+    CHECK(!home::SettingsOpen() && home::Config().enabled);
+    Frame(0,Start);Frame();
+    CHECK(!home::SettingsOpen());
+    puts("PASS disabled co-op can be re-enabled using Start, Right and B on the second controller");
 }

@@ -1,4 +1,5 @@
 #include "couch_input.h"
+#include "intro.h"
 
 #include <atomic>
 #include <algorithm>
@@ -11,6 +12,16 @@
 #include "MinHook.h"
 #include "log.h"
 #include "couch_home.h"
+#ifdef COUCH_FOUR
+#include "party_rules.h"
+#endif
+#if !defined(COUCH_INPUT_SELFTEST) || defined(COUCH_MENU_INTEGRATION)
+#include "couch_craft.h"
+#include "couch_place.h"
+#endif
+#ifndef COUCH_INPUT_SELFTEST
+#include "couch.h"
+#endif
 #pragma comment(lib, "user32.lib")
 
 namespace couch_input {
@@ -44,7 +55,71 @@ struct RewardInput {
     bool ready=false;
 } reward;
 Pad previous, first, secondPhysical;
+unsigned menuFrame=0; // A skipped panel tick invalidates a hold, even through a short fade.
 int guestPhysical = -1;
+#ifdef COUCH_FOUR
+// Only the runner-facing masks are shared across threads. The roster,
+// seat reports and spare device samples belong to the game thread.
+std::atomic<bool> blockConfirm{false}, lockPair{false};
+std::atomic<unsigned> confirmHeld{0};
+constexpr unsigned menuKeys=XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_Y | XINPUT_GAMEPAD_START |
+    XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_DPAD_UP |
+    XINPUT_GAMEPAD_DPAD_RIGHT | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_DOWN;
+std::atomic<bool> combatLocked{false};
+// Poll and the runner need independent release masks. Neither consumer
+// can rearm a button held on a different physical controller.
+std::atomic<unsigned> combatNative[XUSER_MAX_COUNT]{};
+unsigned combatRaw[XUSER_MAX_COUNT]{};
+void CombatReport(int slot,Pad& pad,bool transition=false) {
+    if(slot<0 || slot>=XUSER_MAX_COUNT || !pad.connected) return;
+    auto& held=combatRaw[slot];
+    if(combatLocked.load()) {
+        held=pad.down & menuKeys;
+        combatNative[slot]=held;
+    } else {
+        // An unlock can run between a newer runner read and the next
+        // Poll. Never rearm it from a stale cached idle game report.
+        if(transition) held|=combatNative[slot].load();
+        const auto mask=held;
+        if(!transition) {
+            combatNative[slot]&=pad.down;
+            held&=pad.down;
+        }
+        pad.down&=~mask;
+        pad.pressed&=~mask;
+        pad.released&=~mask;
+    }
+}
+void CombatNative(DWORD device,XINPUT_GAMEPAD& pad) {
+    auto& held=combatNative[device];
+    if(combatLocked.load()) {
+        held=pad.wButtons & menuKeys;
+        // Let the rescue guard see the physical A to disallow attacks
+        // during assistance. GetState removes A after that guard runs.
+        pad.wButtons &= ~WORD(menuKeys & ~unsigned(XINPUT_GAMEPAD_A));
+    } else if(held.load()) {
+        const auto mask=held.fetch_and(pad.wButtons);
+        pad.wButtons &= ~WORD(mask);
+    }
+}
+struct GuestSeat {
+    Pad pad;
+    int device=-1;
+    unsigned held=0;
+    bool guard=false;
+};
+struct FourInputs {
+    GuestSeat extra[2];
+    unsigned ready=0;
+    ULONGLONG scan=0;
+    int pair=-1, swappedLead=-1;
+    Pad spare[XUSER_MAX_COUNT];
+    bool rearm=false;
+} four;
+bool ExtraDevice(int slot) {
+    return slot>=0 && (four.extra[0].device==slot || four.extra[1].device==slot);
+}
+#endif
 // Game-thread filters for the raw controls (the runner has separate masks).
 unsigned hostHeld=0, guestHeld=0;
 bool guestInPanel=false, leadSeen=false;
@@ -73,6 +148,7 @@ struct BorrowTap {
 
 #ifdef COUCH_INPUT_SELFTEST
 bool testForeground = true;
+bool testRescue = false;
 ULONGLONG consentClock=0;
 #endif
 std::atomic<bool> inFront{true};
@@ -91,6 +167,9 @@ bool Foreground() {
 #endif
     if (inFront.exchange(active) != active) {
         if (!active) {
+#ifdef COUCH_INPUT_TEST
+            if(coop::lab::choice.frame.load()) coop::lab::EndSelection();
+#endif
             ++focusEpoch;
             waitNeutral |= knownDevices.load();
             resetEdges = true;
@@ -244,7 +323,11 @@ DWORD WINAPI GetCaps(DWORD index, DWORD flags, XINPUT_CAPABILITIES* out) {
         return capabilities(device, flags, out);
     };
     DWORD result=query(owner);
-    if(result==ERROR_DEVICE_NOT_CONNECTED && owner!=base) result=query(base);
+    if(result==ERROR_DEVICE_NOT_CONNECTED && owner!=base
+#ifdef COUCH_FOUR
+       && !lockPair.load()
+#endif
+    ) result=query(base);
     if(result==ERROR_DEVICE_NOT_CONNECTED && primary.load()==int(index)) {
         LeadLost(owner);
         const int partner=standby.load();
@@ -260,10 +343,34 @@ DWORD WINAPI GetCaps(DWORD index, DWORD flags, XINPUT_CAPABILITIES* out) {
 // Only the runner's view is gated. Poll reads raw controls independently
 // so the pack and its navigation remain usable without moving the actor.
 void HostControls(XINPUT_GAMEPAD& pad) {
+#ifdef COUCH_INPUT_SELFTEST
+    const bool rescue=testRescue;
+#else
+    const bool rescue=coop::couch::BlockRescueA();
+#endif
+    if(rescue) {
+        // Poll still sees the raw A hold. Native gameplay must not talk,
+        // buy, enter a door or swing at the fallen partner. A report that
+        // stays held over the final frame remains consumed until release.
+        unsigned mask=XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_START|XINPUT_GAMEPAD_DPAD_DOWN;
+        if(pad.wButtons & XINPUT_GAMEPAD_A) mask|=XINPUT_GAMEPAD_X|kRT;
+        hostRelease|=Gestures(pad)&mask;
+        Gate(hostRelease,pad);
+        return;
+    }
+#ifdef COUCH_FOUR
+    // A native shortcut and a fighting action can share a report. Suppress
+    // only the shortcuts. Triggers, aim and weapon buttons stay live.
+    if(combatLocked.load()) {
+        Gate(hostRelease,pad);
+        return;
+    }
+#endif
     const Pack mode = pack.load();
     // Both sticks have a co-op meaning while walking. Never send the
     // gesture to native gameplay, or mask any ordinary solo/menu button.
-    if(mode==Pack::Available) pad.wButtons &= ~WORD(kStickClick);
+    if(mode==Pack::Available)
+        pad.wButtons &= ~WORD(kStickClick | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_DOWN);
     const bool opener = mode != Pack::Off &&
         ((pad.wButtons & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_RIGHT)) ||
          ((pad.wButtons & XINPUT_GAMEPAD_A) && pad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD));
@@ -276,6 +383,59 @@ void HostControls(XINPUT_GAMEPAD& pad) {
         // movement, aim or button without requiring a fully neutral pad.
         Gate(hostRelease,pad);
     }
+}
+
+// The Input Method screen can run before either Title or Poll. Some PCs
+// have an idle virtual pad in the first slot. Let one deliberate edge pick
+// a physical device while keeping the runner's logical XInput slot intact.
+std::atomic<bool> picking{true};
+std::atomic_flag scanning=ATOMIC_FLAG_INIT;
+struct InitialPads {
+    ULONGLONG nextScan=0;
+    unsigned neutral=0,epoch=0;
+} initial;
+DWORD PickInitial(DWORD owner,XINPUT_STATE& result) {
+    if(scanning.test_and_set()) return owner;
+    struct Unlock { ~Unlock(){scanning.clear();} } unlock;
+    const unsigned epoch=focusEpoch.load();
+    if(initial.epoch!=epoch) initial={0,0,epoch};
+    if(!picking.load() || !inFront.load() || (waitNeutral.load() & (1u<<owner)) ||
+       focusSticks[owner].load() || baseDevice.load()!=int(owner)) return owner;
+    if(!Neutral(result.Gamepad)) {
+        picking=false;
+        return owner;
+    }
+    const auto now=GetTickCount64();
+    const bool discover=now>=initial.nextScan;
+    if(discover) initial.nextScan=now+500;
+    const unsigned known=knownDevices.load();
+    unsigned neutral=0,active=0;
+    int choice=-1;
+    XINPUT_STATE selected{};
+    for(DWORD i=0;i<XUSER_MAX_COUNT;++i) {
+        const unsigned bit=1u<<i;
+        if(i==owner || (!discover && !(known & bit))) continue;
+        XINPUT_STATE state{};
+        if(ReadState(i,&state)!=ERROR_SUCCESS || (waitNeutral.load() & bit) || focusSticks[i].load()) continue;
+        if(Neutral(state.Gamepad)) { neutral|=bit; continue; }
+        ++active;
+        const unsigned controls=Gestures(state.Gamepad);
+        if((initial.neutral & bit) &&
+           (controls==XINPUT_GAMEPAD_DPAD_RIGHT || controls==XINPUT_GAMEPAD_START)) {
+            choice=int(i);
+            selected=state;
+        }
+    }
+    // Chords, simultaneous requests and newly connected held buttons
+    // all need a neutral sample before that controller can try again.
+    initial.neutral=neutral;
+    if(choice<0 || active!=1 || !inFront.load() || focusEpoch.load()!=epoch ||
+       !picking.exchange(false)) return owner;
+    baseDevice=choice;
+    generation+=0x100000u;
+    result=selected; // deliver this exact edge even for a one-poll tap
+    coop::Log("couch: input method selected physical slot %lu -> %d",owner,choice);
+    return DWORD(choice);
 }
 
 DWORD WINAPI GetState(DWORD index, XINPUT_STATE* out) {
@@ -298,7 +458,11 @@ DWORD WINAPI GetState(DWORD index, XINPUT_STATE* out) {
         result = ReadState(device, out);
         if (result == ERROR_SUCCESS && out) heldOnSwap = Gestures(out->Gamepad);
     }
-    if (result == ERROR_DEVICE_NOT_CONNECTED && owner != base && out) {
+    if (result == ERROR_DEVICE_NOT_CONNECTED && owner != base && out
+#ifdef COUCH_FOUR
+        && !lockPair.load()
+#endif
+    ) {
         // The title screen has no gameplay Poll(). Recover there too.
         // Suppress held gestures from the controller assuming the lead.
         device=base;
@@ -326,6 +490,15 @@ DWORD WINAPI GetState(DWORD index, XINPUT_STATE* out) {
     if (result == ERROR_SUCCESS) {
         Reserve(index);
         if (static_cast<int>(index) != primary.load()) return ERROR_DEVICE_NOT_CONNECTED;
+        if(picking.load() && guest<0 && replacement<0 && out) device=PickInitial(device,*out);
+#ifdef COUCH_FOUR
+        CombatNative(device,out->Gamepad);
+        // Track the physical button before any menu or pack filter can
+        // hide it. A vote cannot turn into a second A as control returns.
+        const unsigned bit=1u<<device;
+        if(!(out->Gamepad.wButtons & XINPUT_GAMEPAD_A)) confirmHeld&=~bit;
+        else if(blockConfirm.load()) confirmHeld|=bit;
+#endif
         if (guest >= 0) {
             out->Gamepad.wButtons &= ~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_BACK);
             Gate(heldOnBorrow,out->Gamepad);
@@ -341,7 +514,22 @@ DWORD WINAPI GetState(DWORD index, XINPUT_STATE* out) {
             if (tabPulse.load()) out->Gamepad.wButtons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
             if (rewardPulse.load()) out->Gamepad.wButtons |= XINPUT_GAMEPAD_A;
         }
+#ifdef COUCH_FOUR
+        if(combatLocked.load() || blockConfirm.load() || (confirmHeld.load() & bit))
+            out->Gamepad.wButtons &= ~WORD(XINPUT_GAMEPAD_A);
+#endif
         if(inspecting.load() || !inFront.load() || (waitNeutral.load() & (1u << device))) out->Gamepad={};
+#ifdef COUCH_INPUT_TEST
+        // Do this only for the runner, after all ordinary release/focus
+        // gates. An absent, blocked or non-neutral lab pad cannot confirm.
+        if(!device && coop::lab::choice.phase!=coop::lab::ControllerChoice::Done){
+            const auto sent=coop::lab::choice.Runner(device,
+                !inspecting.load() && inFront.load() && !(waitNeutral.load() & 1u) &&
+                !focusSticks[0].load() && guest<0 && replacement<0 && Neutral(out->Gamepad),
+                out->Gamepad.wButtons,out->dwPacketNumber);
+            if(sent==XINPUT_GAMEPAD_A) coop::Log("lab: confirmed controller after Right and release");
+        }
+#endif
         // A handoff is an input change even if both pads have equal packet numbers.
         out->dwPacketNumber += generation.load();
     }
@@ -371,6 +559,99 @@ Pad Decode(int i, const XINPUT_GAMEPAD& g) {
     return pad;
 }
 
+#ifdef COUCH_FOUR
+// Freeze the assignment, including an earlier deliberate P1/P2 swap,
+// while another guest is present. Losing a pad must never select the
+// next connected controller as an automatic replacement.
+void PairLock() {
+    const bool extended=coop::party::Extended();
+    if(extended && !lockPair.load()) {
+        four.pair=secondPhysical.slot;
+        four.swappedLead=swapped.load();
+    } else if(!extended) {
+        four.pair=four.swappedLead=-1;
+        four.rearm=false;
+    }
+    lockPair=extended;
+}
+
+// Sample each spare once. Both P2 claim and P3/P4 join consume this same
+// report. A quick tap must not be assigned to two different seats.
+void Spares() {
+    const auto now=GetTickCount64();
+    const bool discover=now>=four.scan;
+    if(discover) four.scan=now+250;
+    const unsigned known=knownDevices.load();
+    for(int i=0;i<XUSER_MAX_COUNT;++i) {
+        four.spare[i]={};
+        if(i==baseDevice.load() || i==secondPhysical.slot || i==four.pair) continue;
+        if(!discover && !(known & (1u<<i)) && !ExtraDevice(i)) continue;
+        XINPUT_STATE state{};
+        if(readPad && ReadState(i,&state)==ERROR_SUCCESS) four.spare[i]=Decode(i,state.Gamepad);
+    }
+}
+
+void Extras(bool eligible, bool guard, bool quiet) {
+    constexpr unsigned start=XINPUT_GAMEPAD_START, system=start|XINPUT_GAMEPAD_BACK;
+    unsigned reserved=0;
+    for(int seat=3;seat<=4;++seat) {
+        auto& e=four.extra[seat-3];
+        if(e.device<0) continue;
+        const int slot=e.device;
+        const unsigned bit=1u<<slot;
+        const Pad sample=four.spare[slot];
+        // An unplugged actor may be awaiting a rescue. Keep its assigned
+        // device while the roster retains it, and gate all held input on
+        // return. Leave and declined join both release ownership.
+        if(!coop::party::Joined(seat) || slot==secondPhysical.slot || slot==baseDevice.load()) {
+            StopPulse(slot);
+            e={};
+            continue;
+        }
+        reserved|=bit;
+        if(!sample.connected) {
+            StopPulse(slot);
+            e.pad={};
+            continue;
+        }
+        if(!e.pad.connected || quiet) e.held=Gestures(sample);
+        if(e.guard && !guard) e.held|=Gestures(e.pad);
+        e.guard=guard;
+        Pad next=sample;
+        const unsigned prior=e.pad.down;
+        const unsigned consumed=e.held;
+        Gate(e.held,next);
+        if(!quiet) {
+            next.pressed=next.down & ~prior;
+            next.released=prior & ~next.down & ~consumed;
+        }
+        CombatReport(slot,next);
+        e.pad=next;
+    }
+    const unsigned armed=four.ready;
+    four.ready=0;
+    for(int slot=0;slot<XUSER_MAX_COUNT;++slot) {
+        const unsigned bit=1u<<slot;
+        const Pad& sample=four.spare[slot];
+        if(!sample.connected || slot==secondPhysical.slot || slot==baseDevice.load() || (reserved&bit)) continue;
+        // Never allow held Start from the title, a menu, a focus transfer,
+        // an unplug, or a previous leave chord to double as a join.
+        if(!quiet && !(sample.down & system)) four.ready|=bit;
+        if(quiet || !eligible || guard || !(armed&bit) || (sample.down & system)!=start) continue;
+        for(int seat=3;seat<=4;++seat) {
+            auto& e=four.extra[seat-3];
+            if(e.device>=0 || coop::party::Joined(seat)) continue;
+            e.device=slot;
+            e.pad={true,slot};
+            e.pad.down=e.pad.pressed=start;
+            e.held=Gestures(sample)&~start;
+            coop::Log("couch: Start selected P%d slot %d",seat,slot);
+            break;
+        }
+    }
+}
+#endif
+
 Pad Physical() {
     Pad pad;
     if (!readPad) return pad;
@@ -383,6 +664,9 @@ Pad Physical() {
     if (!bound) lastScan = now;
     for (int i = 0; i < XUSER_MAX_COUNT; ++i) {
         if (i == baseDevice.load() || (bound && i != secondPhysical.slot)) continue;
+#ifdef COUCH_FOUR
+        if(ExtraDevice(i) || (four.pair>=0 && i!=four.pair)) continue;
+#endif
         XINPUT_STATE state{};
         if (ReadState(i, &state) != ERROR_SUCCESS) continue;
         Reserve(i);
@@ -393,11 +677,13 @@ Pad Physical() {
 }
 
 // Some systems expose extra XInput pads (including idle virtual devices).
-// Before joining, let Start choose P2 or let View open settings so a
-// player can re-enable co-op even with an idle pad in the first free slot.
+// Before joining, let Start or View choose the controller that actually
+// wants to play. Either button can reach settings while co-op is disabled.
 // Never remap a joined player, manual swap, menu or the primary device.
 bool ClaimGuest(bool allowed,bool enabled) {
+#ifndef COUCH_FOUR
     static DWORD scan=GetTickCount()-500;
+#endif
     static unsigned held=0;
     const unsigned known=knownDevices.load();
     if(!allowed || !secondPhysical.connected) {
@@ -405,9 +691,11 @@ bool ClaimGuest(bool allowed,bool enabled) {
         held=known;
         return false;
     }
+#ifndef COUCH_FOUR
     const DWORD now=GetTickCount();
     const bool discover=now-scan>=500;
     if(discover) scan=now;
+#endif
     int choice=-1;
     Pad selected;
     const unsigned systemButtons=XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_BACK;
@@ -421,16 +709,26 @@ bool ClaimGuest(bool allowed,bool enabled) {
         }
         // Disconnected slots can be slow to query. Check known pads every
         // frame for short taps, throttle empty-slot discovery to twice a second.
+#ifdef COUCH_FOUR
+        const Pad& sample=four.spare[i];
+        if(!sample.connected) {held|=bit;continue;}
+        const unsigned buttons=sample.down & systemButtons;
+#else
         if(!discover && !(known & bit)) continue;
         XINPUT_STATE state{};
         if(ReadState(i,&state)!=ERROR_SUCCESS) { held&=~bit; continue; }
         const unsigned buttons=state.Gamepad.wButtons & systemButtons;
+        const Pad sample=Decode(i,state.Gamepad);
+#endif
         if(!buttons) { held&=~bit; continue; }
-        const bool start=enabled && buttons==XINPUT_GAMEPAD_START;
-        const bool settings=Gestures(state.Gamepad)==XINPUT_GAMEPAD_BACK;
+#ifdef COUCH_FOUR
+        if(ExtraDevice(i)) {held|=bit;continue;}
+#endif
+        const bool start=buttons==XINPUT_GAMEPAD_START && (enabled || sample.down==buttons);
+        const bool settings=sample.down==XINPUT_GAMEPAD_BACK;
         if(choice<0 && !(held & bit) && (start || settings)) {
             choice=i;
-            selected=Decode(i,state.Gamepad);
+            selected=sample;
         }
         held|=bit;
     }
@@ -449,11 +747,17 @@ Pad ReadBase() {
     if (!readPad || old < 0) return {};
     XINPUT_STATE state{};
     if (ReadState(old, &state) == ERROR_SUCCESS) return Decode(old, state.Gamepad);
+#ifdef COUCH_FOUR
+    if(lockPair.load()) return {};
+#endif
     static DWORD scanned = GetTickCount() - 500;
     if (GetTickCount() - scanned < 250) return {};
     scanned = GetTickCount();
     for (int i = 0; i < XUSER_MAX_COUNT; ++i) {
         if (i == old || i == secondPhysical.slot) continue;
+#ifdef COUCH_FOUR
+        if(ExtraDevice(i)) continue;
+#endif
         const bool existing=(knownDevices.load() & (1u<<i))!=0;
         if (ReadState(i, &state) != ERROR_SUCCESS) continue;
         // A pad already present while P1 was connected isn't a replug.
@@ -480,7 +784,9 @@ void Refresh(DWORD index, TestDevice& device) {
     wchar_t file[MAX_PATH]{};
     DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", file, MAX_PATH);
     if (!len || len >= MAX_PATH - 24) return;
-    wcscat_s(file, index ? L"\\ForagerCouchInput.txt" : L"\\ForagerCouchInput1.txt");
+    constexpr const wchar_t* names[]={L"\\ForagerCouchInput1.txt", L"\\ForagerCouchInput.txt",
+                                     L"\\ForagerCouchInput3.txt", L"\\ForagerCouchInput4.txt"};
+    wcscat_s(file, names[index]);
     HANDLE f = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
@@ -514,11 +820,11 @@ void Refresh(DWORD index, TestDevice& device) {
 }
 
 bool Simulated(DWORD index, XINPUT_STATE& state, bool& connected) {
-    if (index >= 2) return false;
+    if (index >= XUSER_MAX_COUNT) return false;
     // Keep the last complete report while a writer replaces or truncates
     // its file. Write an explicit zero report for a disconnect.
     static SRWLOCK lock = SRWLOCK_INIT;
-    static TestDevice devices[2];
+    static TestDevice devices[XUSER_MAX_COUNT];
     AcquireSRWLockExclusive(&lock);
     TestDevice& d = devices[index];
     Refresh(index, d);
@@ -527,6 +833,10 @@ bool Simulated(DWORD index, XINPUT_STATE& state, bool& connected) {
         Reserve(0);
         state = d.state;
         connected = d.connected;
+        coop::lab::choice.Observe(index,connected && !state.Gamepad.wButtons &&
+            !state.Gamepad.bLeftTrigger && !state.Gamepad.bRightTrigger &&
+            !state.Gamepad.sThumbLX && !state.Gamepad.sThumbLY &&
+            !state.Gamepad.sThumbRX && !state.Gamepad.sThumbRY);
     }
     ReleaseSRWLockExclusive(&lock);
     return active;
@@ -570,6 +880,9 @@ bool Install() {
 #endif
 
 void Inspect(bool active) {
+#ifdef COUCH_FOUR
+    if(active && combatLocked.load()) return;
+#endif
     if (active) hostPulse = 0;
     if(inspecting.exchange(active)!=active) {
         if(!active) {
@@ -581,6 +894,14 @@ void Inspect(bool active) {
 }
 
 void Title() {
+#ifdef COUCH_FOUR
+    CombatLock(false);
+    BlockConfirm(false);
+    lockPair=false;
+    for(const auto& e:four.extra) if(e.device>=0) StopPulse(e.device);
+    four={};
+#endif
+    if(picking.load()) picking=false;
     Reward(0);
     Personal(false,false);
     standby=-1;
@@ -661,6 +982,8 @@ void Title() {
 }
 
 Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
+    ++menuFrame;
+    if(picking.load()) picking=false;
     atTitle=false;
     if(rewardPulse.exchange(false)) ++generation;
     const bool active = Foreground();
@@ -671,13 +994,23 @@ Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
     tick(bagPulse);
     tick(tabPulse);
     tick(hostPulse);
+#ifdef COUCH_FOUR
+    PairLock();
+#endif
     Pad base = ReadBase();
     // When the primary is missing, let ReadBase own discovery. Don't
     // silently turn its replacement into a second player on the next tick.
     if (base.connected || secondPhysical.connected || primary < 0) secondPhysical = Physical();
     const int index = baseDevice.load();
     auto& config = coop::home::Config();
-    const bool claimed=ClaimGuest(!guestJoined && !guestPanelOpen && !SharedMenu() &&
+#ifdef COUCH_FOUR
+    Spares();
+#endif
+    const bool claimed=ClaimGuest(
+#ifdef COUCH_FOUR
+        !lockPair.load() &&
+#endif
+        !guestJoined && !guestPanelOpen && !SharedMenu() &&
         !inspecting.load() && active && base.connected && swapped.load()<0,config.enabled!=0);
     const bool joined=guestJoined && config.enabled && base.connected && secondPhysical.connected;
     const bool stable=joined && seats.lead==base.slot && seats.other==secondPhysical.slot &&
@@ -694,7 +1027,11 @@ Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
     const bool waitingForBase=!base.connected && secondPhysical.connected &&
                               swapped.load()==secondPhysical.slot;
     const bool exchange=guestJoined && ((config.swap!=0)!=seats.inverted);
-    const int replacement = (exchange || waitingForBase) && config.enabled &&
+    const int replacement =
+#ifdef COUCH_FOUR
+                            lockPair.load() ? four.swappedLead :
+#endif
+                            (exchange || waitingForBase) && config.enabled &&
                             secondPhysical.connected ? secondPhysical.slot : -1;
     const bool changed = swapped.exchange(replacement) != replacement;
     // Both pads receive the same acknowledgement on a completed hold.
@@ -705,8 +1042,12 @@ Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
     consent.accepted=false;
     const auto now = GetTickCount64();
     for (int i = 0; i < XUSER_MAX_COUNT; ++i) {
-        if (pulses[i].timer && (!active || now >= pulses[i].until || (changed && !paired) || !config.rumble ||
-            !config.enabled || (base.slot != i && secondPhysical.slot != i))) StopPulse(i);
+        bool displaced=(changed && !paired) || (base.slot!=i && secondPhysical.slot!=i);
+#ifdef COUCH_FOUR
+        if(ExtraDevice(i)) displaced=false;
+#endif
+        if (pulses[i].timer && (!active || now >= pulses[i].until || displaced ||
+            !config.rumble || !config.enabled)) StopPulse(i);
     }
     if (changed) {
         generation += 0x100000u;
@@ -714,7 +1055,19 @@ Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
     }
     Pad next = replacement >= 0 ? secondPhysical : base;
     Pad current = replacement >= 0 ? base : secondPhysical;
-    standby=guestJoined && config.enabled && current.connected ? current.slot : -1;
+    int partner=guestJoined && config.enabled && current.connected ? current.slot : -1;
+#ifdef COUCH_FOUR
+    if(partner<0 && config.enabled) {
+        for(int seat=3;seat<=4;++seat) {
+            const int slot=four.extra[seat-3].device;
+            if(coop::party::Joined(seat) && slot>=0 && four.spare[slot].connected) {
+                partner=slot;
+                break;
+            }
+        }
+    }
+#endif
+    standby=partner;
     const bool newLead=changed || (leadSeen && next.connected && next.slot!=first.slot);
     if(next.connected) leadSeen=true;
     if(newLead) heldOnSwap=hostHeld=Gestures(next);
@@ -729,12 +1082,25 @@ Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
         guestHeld |= Gestures(previous) & ~systemButtons;
     }
     guestInPanel=guestPanelOpen || SharedMenu() || inspecting.load();
+#ifdef COUCH_FOUR
+    if(lockPair.load()) {
+        if(!current.connected) four.rearm=true;
+        else if(four.rearm) {
+            guestHeld|=Gestures(current);
+            four.rearm=false;
+        }
+    }
+#endif
     const unsigned consumed=guestHeld;
     Gate(guestHeld,current);
     guestPhysical = current.slot;
     // Expose a stable logical P2 id so exchanging the two controllers
     // doesn't trigger a leave or discard the current character.
-    if (current.connected) current.slot = secondPhysical.slot;
+    if (current.connected) current.slot =
+#ifdef COUCH_FOUR
+        lockPair.load() ? four.pair :
+#endif
+        secondPhysical.slot;
     const unsigned priorFirst = newLead ? next.down : first.down;
     next.pressed = next.down & ~priorFirst;
     next.released = priorFirst & ~next.down;
@@ -747,9 +1113,14 @@ Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
                            current.slot == previous.slot ? previous.down : 0;
     current.pressed = current.down & ~prior;
     current.released = prior & ~current.down & ~consumed;
-    if (resetEdges.exchange(false) || !active) {
+    const bool quiet=resetEdges.exchange(false) || !active;
+    if (quiet) {
         first.pressed = first.released = current.pressed = current.released = 0;
     }
+#ifdef COUCH_FOUR
+    CombatReport(first.slot,first);
+    CombatReport(guestPhysical,current);
+#endif
     // Sample both controls on the same tick, including any physical
     // gestures still suppressed by a menu exit or assignment change.
     // Never count an unchecked tick, a focus transfer or a long stall.
@@ -777,7 +1148,11 @@ Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
     // handoff. Only a short P2 tap released in the same context borrows.
     // Keep Tools, the tester and returning already-borrowed controls
     // immediate. Suppress the press even if consent isn't armed yet.
-    const bool reserve=joined && !SharedMenu() && !inspecting.load() &&
+    const bool reserve=
+#ifdef COUCH_FOUR
+        !combatLocked.load() &&
+#endif
+        joined && !SharedMenu() && !inspecting.load() &&
                        (!guestPanelOpen || nativeMenu);
     const bool clear=reserve && stable && !changed && active && !guestHeld &&
                      !(lead&kStickClick) && !(follower&~kStickClick);
@@ -793,11 +1168,24 @@ Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
             borrowTap={};
         }
     }
+#ifdef COUCH_FOUR
+    const bool entering=(current.pressed & XINPUT_GAMEPAD_START) && !(current.down & XINPUT_GAMEPAD_BACK);
+    const bool open=config.enabled && first.connected && current.connected &&
+                    (coop::party::Joined(2) || entering) && !guestPanelOpen && !blockConfirm.load();
+    Extras(open,nativeMenu || SharedMenu() || inspecting.load(),quiet);
+    if(blockConfirm.load()) {
+        if(first.connected && (first.down&XINPUT_GAMEPAD_A)) confirmHeld|=1u<<first.slot;
+        if(current.connected && (current.down&XINPUT_GAMEPAD_A)) confirmHeld|=1u<<guestPhysical;
+    }
+#endif
     previous = current;
     return current;
 }
 
 int Exchange(bool allowed) {
+#ifdef COUCH_FOUR
+    if(combatLocked.load() || lockPair.load() || four.extra[0].device>=0 || four.extra[1].device>=0) allowed=false;
+#endif
     if(!consent.pending) return 0;
     consent.pending=false;
     if(!allowed || !consent.valid || !inFront.load() || FocusEpoch()!=consent.epoch ||
@@ -828,6 +1216,36 @@ int Exchange(bool allowed) {
 }
 
 const Pad& Primary() { return first; }
+#ifdef COUCH_FOUR
+const Pad& Extra(int seat) {
+    static const Pad absent{};
+    return seat==3 || seat==4 ? four.extra[seat-3].pad : absent;
+}
+void BlockConfirm(bool active) {
+    if(blockConfirm.exchange(active)!=active) ++generation;
+}
+void CombatLock(bool active) {
+    if(combatLocked.exchange(active)==active) return;
+    if(active) {
+        // A pending B/RB pulse or borrowed controller cannot reach a
+        // fight. Revoke the lend without gating movement on the host.
+        shared=-1;
+        heldOnBorrow=0;
+        if(pack.exchange(Pack::Off)==Pack::Open || hostPulse.load()) hostRelease=0;
+        inspecting=false;
+        hostPulse=bagPulse=tabPulse=0;
+        rewardPulse=false;
+        consent.Cancel();
+        borrowTap={};
+    }
+    // A lock can begin or end after Poll. Consume the matching sample on
+    // both boundaries, including an A+B frame on the last boss hit.
+    CombatReport(first.slot,first,true);
+    CombatReport(guestPhysical,previous,true);
+    for(auto& e:four.extra) CombatReport(e.device,e.pad,true);
+    generation+=0x100000u;
+}
+#endif
 #ifdef COUCH_INPUT_TEST
 bool LabFocused() { return inFront.load() && !waitNeutral.load(); }
 #endif
@@ -867,8 +1285,25 @@ void Reward(int instance) {
     }
     reward={instance,guestPhysical,epoch,clear && !input && !hostA};
 }
-void GuardGuestExit() {guestInPanel=true;}
+void GuardHostAction() {
+    // An A held over entry to a native screen must not choose the first option.
+    hostRelease|=first.down & XINPUT_GAMEPAD_A;
+    ++generation;
+}
+void GuardGuestExit() {
+#ifdef COUCH_FOUR
+    const int seat=coop::party::Seat();
+    if(seat==3 || seat==4) {
+        four.extra[seat-3].guard=true;
+        return;
+    }
+#endif
+    guestInPanel=true;
+}
 void Personal(bool available, bool open) {
+#ifdef COUCH_FOUR
+    if(combatLocked.load()) return;
+#endif
     const Pack target = !available ? Pack::Off : open ? Pack::Open : Pack::Available;
     if (!available && hostPulse.exchange(0)) ++generation;
     const Pack old = pack.exchange(target);
@@ -877,7 +1312,109 @@ void Personal(bool available, bool open) {
     ++generation;
 }
 
+// Inspect press edges only after Poll has tracked the physical reports.
+// A Y held from opening P2's own pack must never initiate a shared menu.
+namespace {
+constexpr ULONGLONG menuDuration=5000;
+constexpr ULONGLONG menuSampleLimit=250;
+struct MenuHold {
+    ULONGLONG elapsed=0,sample=0;
+    int slot=-1;
+    unsigned epoch=0;
+    int Progress() const {
+        return slot<0?0:(std::max)(1,int(elapsed*100/menuDuration));
+    }
+    void Step(Pad& p,bool open,unsigned focus,ULONGLONG time,bool allowed=true) {
+        if(!open || !p.connected) { *this={};return; }
+        constexpr unsigned key=XINPUT_GAMEPAD_Y;
+        const bool begin=p.pressed==key;
+        const bool alone=p.down==key;
+        if((p.down|p.pressed|p.released)&key) {
+            // A concurrent confirm must never leak to a purchase underneath Y.
+            constexpr unsigned keep=XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_START;
+            p.pressed &= keep;
+            p.down &= keep|key;
+        }
+        if(!alone || !allowed) { *this={};return; }
+        if(begin) {elapsed=0;sample=time;slot=p.slot;epoch=focus;return;}
+        if(slot<0 || p.slot!=slot || epoch!=focus) {*this={};return;}
+        const auto gap=time-sample;
+        sample=time;
+        // A hitch can happen while the pad and panel stay active. Pause
+        // the countdown until fresh samples arrive. Never count the hitch
+        // itself as held time or require a release to recover from it.
+        if(gap<=menuSampleLimit) elapsed+=gap;
+        if(elapsed>=menuDuration) {
+            p.pressed|=key;
+            *this={};
+        }
+    }
+};
+MenuHold menuHolds[2];
+unsigned menuSample=0;
+#ifdef COUCH_FOUR
+unsigned menuRoster=0;
+#endif
+bool PanelAllowsMenu(int seat){
+#if defined(COUCH_INPUT_SELFTEST) && !defined(COUCH_MENU_INTEGRATION)
+    (void)seat; // The standalone input fixture has no world or panels.
+    return true;
+#else
+    return !coop::couch_place::Active(seat) && !coop::couch_craft::BlocksFullMenu(seat);
+#endif
+}
+bool MenuAllowed(){
+#ifdef COUCH_FOUR
+    if(combatLocked.load() || blockConfirm.load() || coop::party::Fallen() ||
+       coop::party::Voting() || coop::party::Fighting()) return false;
+#endif
+    return inFront.load() && !inspecting.load() && !SharedMenu();
+}
+} // namespace
+
+int MenuProgress(int seat){
+    if((seat!=1 && seat!=2) || menuFrame!=menuSample || !MenuAllowed()) return 0;
+#ifdef COUCH_FOUR
+    if(menuRoster!=coop::party::revision) return 0;
+#endif
+    const auto& hold=menuHolds[seat-1];
+    return hold.slot>=0 && hold.epoch==FocusEpoch() && PanelAllowsMenu(seat)?hold.Progress():0;
+}
+void PanelButtons(Pad& guest,bool left,bool right) {
+    bool interrupted=menuFrame-menuSample!=1;
+    menuSample=menuFrame;
+#ifdef COUCH_FOUR
+    interrupted|=menuRoster!=coop::party::revision;
+    menuRoster=coop::party::revision;
+#endif
+    if(interrupted) menuHolds[0]=menuHolds[1]={};
+#ifdef COUCH_INPUT_SELFTEST
+    const auto now=consentClock;
+#else
+    const auto now=GetTickCount64();
+#endif
+    const auto focus=FocusEpoch();
+    // Only one warning may claim the screen. Keep the first caller
+    // through completion, with P1 breaking a same-tick tie. The other
+    // pad can still use its own panel or cancel the local action.
+    const bool allowed=!interrupted && MenuAllowed();
+    const bool guestFirst=menuHolds[1].Progress()!=0;
+    bool taken=false;
+    auto step=[&](int i,Pad& pad,bool open){
+        // Unsupported panels still consume Y chords. They cannot start
+        // a countdown, block the other caller or carry a hold to Browse.
+        menuHolds[i].Step(pad,open,focus,now,open && allowed && !taken && PanelAllowsMenu(i+1));
+        if(open && (menuHolds[i].Progress() || (pad.pressed & XINPUT_GAMEPAD_Y))) taken=true;
+    };
+    if(guestFirst) step(1,guest,right);
+    step(0,first,left);
+    if(!guestFirst) step(1,guest,right);
+}
+
 void FullMenu() {
+#ifdef COUCH_FOUR
+    if(combatLocked.load()) return;
+#endif
     if (pack.load() == Pack::Off || SharedMenu() || inspecting.load() || !Foreground() || !first.connected) return;
     hostRelease |= Gestures(first);
     hostPulse = 4;
@@ -885,6 +1422,9 @@ void FullMenu() {
 }
 
 void SetSharedMenu(bool active, bool openBag) {
+#ifdef COUCH_FOUR
+    if(combatLocked.load()) active=openBag=false;
+#endif
     if (active) hostPulse = 0;
     bagPulse = openBag ? 4u : 0u;
     tabPulse = 0;
@@ -902,6 +1442,9 @@ void SetSharedMenu(bool active, bool openBag) {
 
 bool SharedMenu() { return shared.load() >= 0; }
 void BuildTab() {
+#ifdef COUCH_FOUR
+    if(combatLocked.load()) return;
+#endif
     if (!bagPulse.load() && !hostPulse.load() && !inspecting.load() && Foreground()) {
         tabPulse = 4;
         ++generation;
@@ -909,7 +1452,12 @@ void BuildTab() {
 }
 
 void Vibrate(int player, float intensity, int ms) {
-    const int slot = player == 1 ? first.slot : player == 2 ? guestPhysical : -1;
+    const int slot = player == 1 ? first.slot : player == 2 ? guestPhysical :
+#ifdef COUCH_FOUR
+        Extra(player).slot;
+#else
+        -1;
+#endif
     if (slot < 0 || slot >= XUSER_MAX_COUNT) return;
     const auto& config = coop::home::Config();
     if (!Foreground() || !config.enabled || !config.rumble || !std::isfinite(intensity) || intensity <= 0 || ms <= 0) {
@@ -937,6 +1485,9 @@ void Vibrate(int player, float intensity, int ms) {
 // cl /std:c++17 /EHsc /Gy /DCOUCH_INPUT_SELFTEST /I..\third_party\minhook\include
 //    ..\src\couch_input.cpp /link /OPT:REF
 #if defined(COUCH_INPUT_SELFTEST) && !defined(COUCH_MENU_INTEGRATION)
+#ifdef COUCH_FOUR
+#include "couch_filter.h"
+#endif
 #include <cassert>
 #include <cstdlib>
 // Keep a failing build non-interactive when running in the background.
@@ -950,8 +1501,10 @@ home::Settings& home::Config() { static home::Settings c; return c; }
 namespace {
 XINPUT_GAMEPAD reports[4]{};
 bool plugged[4] = {true,true,false,false};
+unsigned reads[4]{};
 XINPUT_VIBRATION motors[4]{};
 DWORD WINAPI FakeRead(DWORD device, XINPUT_STATE* out) {
+    if(device<4) ++reads[device];
     if (device >= 4 || !plugged[device]) return ERROR_DEVICE_NOT_CONNECTED;
     *out = {1, reports[device]};
     return ERROR_SUCCESS;
@@ -969,6 +1522,7 @@ DWORD WINAPI FakeWrite(DWORD device, XINPUT_VIBRATION* out) {
     return ERROR_SUCCESS;
 }
 }
+#ifndef COUCH_HIDDEN_TEST
 int main() {
     using namespace couch_input;
     exeEnd = UINTPTR_MAX;
@@ -976,8 +1530,70 @@ int main() {
     capabilities = FakeCaps;
     writePad = FakeWrite;
     Reserve(0);
+    {
+        constexpr WORD right=XINPUT_GAMEPAD_DPAD_RIGHT,start=XINPUT_GAMEPAD_START;
+        const auto read=[]() {
+            XINPUT_STATE state{};
+            assert(GetState(0,&state)==ERROR_SUCCESS);
+            return state;
+        };
+        auto idle=[&]() {assert(Neutral(read().Gamepad) && baseDevice==0);};
+        auto restart=[]() {
+            for(auto& report:reports) report={};
+            initial={};picking=true;baseDevice=0;knownDevices=0;
+        };
+        plugged[2]=plugged[3]=true;
+        reports[2].wButtons=right;idle();idle(); // already held on first scan
+        reports[2]={};idle();
+        reports[2].wButtons=XINPUT_GAMEPAD_A;idle();
+        reports[2].wButtons=right|start;idle();
+        reports[2].wButtons=start;idle(); // releasing one button isn't a fresh request
+        reports[2]={};idle();
+        reports[2].sThumbRX=26000;idle();
+        reports[2].wButtons=right;idle();
+        reports[2]={};idle();
+        reports[2].wButtons=start;reports[2].bLeftTrigger=200;idle();
+        reports[2]={};idle();
+        reports[2].wButtons=right;reports[3].wButtons=start;idle();
+        reports[3]={};idle();reports[2]={};idle();
+        const auto packet=read().dwPacketNumber;
+        reports[2].wButtons=right;
+        const auto picked=read();
+        assert(picked.Gamepad.wButtons==right && picked.dwPacketNumber!=packet);
+        assert(!picking && baseDevice==2 && primary==0);
+        XINPUT_STATE hidden{};
+        assert(GetState(2,&hidden)==ERROR_DEVICE_NOT_CONNECTED);
+        reports[2]={};reports[0].wButtons=start;
+        assert(Neutral(read().Gamepad) && baseDevice==2);
+        reports[2].wButtons=XINPUT_GAMEPAD_A;
+        assert(read().Gamepad.wButtons==XINPUT_GAMEPAD_A);
+        puts("PASS input picker accepts one fresh Right from slot 2 on logical 0, ignoring held, mixed and competing input");
+
+        restart();plugged[3]=false;idle();
+        const unsigned scans=reads[3];
+        initial.nextScan=~0ull;
+        idle();idle();assert(reads[3]==scans);
+        plugged[3]=true;reports[3].wButtons=start;initial.nextScan=0;idle();
+        reports[3]={};idle();
+        testForeground=false;reports[3].wButtons=start;idle();
+        testForeground=true;idle();
+        reports[3]={};idle();
+        reports[3].wButtons=start;
+        assert(read().Gamepad.wButtons==start && baseDevice==3 && primary==0 && !picking);
+        puts("PASS empty ports are throttled, replug and focus require release, then Start reaches the input picker");
+
+        restart();idle();
+        reports[0].wButtons=XINPUT_GAMEPAD_A;reports[2].wButtons=right;
+        assert(read().Gamepad.wButtons==XINPUT_GAMEPAD_A && !picking);
+        reports[0]=reports[2]={};idle();reports[2].wButtons=right;idle();
+        restart();idle();Title();assert(!picking);
+        reports[2].wButtons=right;idle();
+        restart();resetEdges=false;plugged[2]=plugged[3]=false;
+        puts("PASS primary input and Title each permanently close the initial picker");
+    }
     reports[1].wButtons = XINPUT_GAMEPAD_START;
     assert(Poll().pressed == XINPUT_GAMEPAD_START);
+    assert(!picking && baseDevice==0);
     assert(Poll().pressed == 0);
     XINPUT_STATE out{};
     assert(GetState(1,&out) == ERROR_DEVICE_NOT_CONNECTED);
@@ -1020,11 +1636,154 @@ int main() {
         reports[0]={};prize(0,0);
         puts("PASS native reward confirmation accepts one fresh A and gates focus, hold, exit and chords");
     }
+    {
+        MenuHold gate;
+        Pad p{};p.slot=0;p.connected=true;
+        const unsigned key=XINPUT_GAMEPAD_Y;
+        p.down=p.pressed=key;
+        gate.Step(p,false,0,1);assert(p.pressed==key);
+        p.pressed=0;gate.Step(p,true,0,700);assert(!p.pressed);
+        p.pressed=key;gate.Step(p,true,0,800);assert(!p.pressed);
+        gate.Step(p,true,0,1050);assert(!p.pressed);
+        gate.Step(p,true,0,1249);assert(!p.pressed);
+        for(int t=1250;t<5800;t+=250){
+            gate.Step(p,true,0,t);
+            assert(!p.pressed && gate.Progress()==(t-800)/50);
+        }
+        gate.Step(p,true,0,5799);assert(!p.pressed && gate.Progress()==99);
+        gate.Step(p,true,0,5800);assert(p.pressed==key && !gate.Progress());
+        p.pressed=0;gate.Step(p,true,0,5900);assert(!p.pressed && !gate.Progress());
+        for(int cancel=0;cancel<5;++cancel) {
+            p.pressed=p.down=key;p.slot=0;p.connected=true;
+            gate.Step(p,true,1,2000);
+            if(cancel==0) p.down|=XINPUT_GAMEPAD_A;
+            if(cancel==1) p.slot=2;
+            if(cancel==2) p.connected=false;
+            gate.Step(p,cancel!=3,cancel==4?2:1,2100);
+            p.down=key;p.slot=0;p.connected=true;
+            gate.Step(p,true,1,2300);assert(!p.pressed);
+            gate.Step(p,true,1,2450);assert(!p.pressed);
+        }
+        p.down=p.pressed=key|XINPUT_GAMEPAD_A;
+        gate.Step(p,true,1,3000);assert(!p.pressed && p.down==key);
+        p.released=key;p.down=p.pressed=XINPUT_GAMEPAD_A;
+        gate.Step(p,true,1,3010);assert(!p.pressed && !p.down);
+        puts("PASS shared menu needs one fresh Y hold scoped to a connected pad, focus and panel");
+    }
+    {
+        constexpr unsigned key=XINPUT_GAMEPAD_Y;
+        MenuHold gate;
+        for(int device:{0,2}) {
+            Pad p{};p.slot=device;p.connected=true;
+            p.down=p.pressed=key;
+            gate.Step(p,true,1,100);assert(!p.pressed);
+            gate.Step(p,true,1,350);assert(!p.pressed && gate.Progress()==5);
+            gate.Step(p,true,1,601);assert(!p.pressed && gate.Progress()==5);
+            gate.Step(p,true,1,6001);assert(!p.pressed && gate.Progress()==5);
+            for(int t=6251;t<10751;t+=250){
+                gate.Step(p,true,1,t);
+                assert(!p.pressed);
+            }
+            gate.Step(p,true,1,10750);assert(!p.pressed && gate.Progress()==99);
+            gate.Step(p,true,1,10751);assert(p.pressed==key);
+            p.down=p.pressed=0;
+            gate.Step(p,true,1,10800);assert(!gate.Progress());
+        }
+        puts("PASS stalled Y holds pause without resetting or counting missing input on either controller");
+    }
+    {
+        const auto old=consentClock;
+        constexpr WORD y=XINPUT_GAMEPAD_Y;
+        auto frame=[&](WORD p1,WORD p2,int ms=100,bool sample=true) {
+            consentClock+=ms;
+            reports[0].wButtons=p1;reports[1].wButtons=p2;
+            auto p=Poll(true);
+            if(sample) PanelButtons(p,true,true);
+            return int(bool(Primary().pressed&y))+2*int(bool(p.pressed&y));
+        };
+        frame(0,0);
+        for(int caller:{1,2}) {
+            for(int t=0;t<5000;t+=100){
+                assert(!frame(t || caller==1?y:0,y));
+                assert(MenuProgress(caller)==(std::max)(1,t/50));
+                assert(!MenuProgress(3-caller) && !MenuProgress(3) && !MenuProgress(4));
+            }
+            assert(!frame(y,y,99) && MenuProgress(caller)==99);
+            assert(frame(y,y,1)==caller && !MenuProgress(caller));
+            for(int i=0;i<55;++i) assert(!frame(y,y));
+            frame(0,0);
+        }
+        assert(!frame(0,y) && MenuProgress(2));
+        frame(0,y,16,false);assert(!MenuProgress(2));
+        for(int i=0;i<55;++i) assert(!frame(0,y) && !MenuProgress(2));
+        frame(0,0);
+#ifdef COUCH_FOUR
+        for(int event=0;event<4;++event){
+            assert(!frame(y,0) && MenuProgress(1));
+            if(event==0) ++coop::party::revision;
+            if(event==1) coop::party::game.vote.caller=1;
+            if(event==2) coop::party::game.falls[2].left=1;
+            if(event==3) coop::party::combat.engaged=true;
+            assert(!frame(y,y) && !MenuProgress(1) && !MenuProgress(2));
+            coop::party::game={};coop::party::combat={};
+            for(int i=0;i<55;++i) assert(!frame(y,y));
+            frame(0,0);
+        }
+#endif
+        consentClock=old;
+        puts("PASS one five-second menu warning, first caller wins, no repeats, stale and interrupted holds cancel");
+    }
+    {
+        reports[0]={};Poll();
+        testRescue=true;
+        reports[0].wButtons=XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_X;
+        reports[0].sThumbLX=27000;
+        reports[0].bRightTrigger=200;
+        Poll();
+        const auto masked=native();
+        assert(!masked.wButtons && !masked.bRightTrigger && masked.sThumbLX==27000);
+        assert(Primary().down==(kRT|XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_X));
+        reports[0].wButtons|=XINPUT_GAMEPAD_DPAD_DOWN;
+        Poll();assert(!native().wButtons && Primary().pressed==XINPUT_GAMEPAD_DPAD_DOWN);
+        testRescue=false;
+        assert(!native().wButtons && !native().bRightTrigger);
+        reports[0]={};Poll();assert(Neutral(native()));
+        reports[0].wButtons=XINPUT_GAMEPAD_A;
+        assert(native().wButtons==XINPUT_GAMEPAD_A);
+        reports[0]={};Poll();
+        puts("PASS rescue reads P1 A separately while native interactions and held attacks stay blocked until release");
+    }
+    {
+        reports[0].wButtons=XINPUT_GAMEPAD_A;
+        Poll();GuardHostAction();
+        assert(!native().wButtons && Primary().down==XINPUT_GAMEPAD_A);
+        Poll();assert(!native().wButtons);
+        reports[0]={};Poll();assert(Neutral(native()));
+        reports[0].wButtons=XINPUT_GAMEPAD_A;
+        Poll();assert(native().wButtons==XINPUT_GAMEPAD_A);
+        reports[0]={};Poll();
+        puts("PASS held P1 confirmation cannot select a native menu option until released and pressed again");
+    }
     // Solo B and ordinary co-op attacks pass through. Both openers and the
     // quick-furnace chord must disappear before native Step consumes them.
     reports[0].wButtons = XINPUT_GAMEPAD_B;
     assert(native().wButtons == XINPUT_GAMEPAD_B);
     Personal(true,false);
+    for(WORD shortcut:{WORD(XINPUT_GAMEPAD_DPAD_LEFT), WORD(XINPUT_GAMEPAD_DPAD_DOWN)}) {
+        reports[0]={};
+        Poll();
+        reports[0].wButtons=shortcut;
+        reports[0].sThumbLX=28000;
+        auto walking=native();
+        assert(!walking.wButtons && walking.sThumbLX==28000);
+        Poll();
+        assert(Primary().pressed==shortcut && Primary().x>.5f);
+        Poll();
+        assert(!Primary().pressed);
+        Personal(false,false);
+        assert(native().wButtons==shortcut);
+        Personal(true,false);
+    }
     for (WORD opener : {WORD(XINPUT_GAMEPAD_B), WORD(XINPUT_GAMEPAD_DPAD_UP)}) {
         reports[0] = {};
         Poll();
@@ -1429,6 +2188,8 @@ int main() {
     coop::home::Config().enabled=0;
     Sleep(510);
     assert(Poll(false,false).slot==0);
+    reports[2].wButtons=XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_START;
+    assert(Poll(false,false).slot==0);
     reports[2].wButtons=XINPUT_GAMEPAD_START;
     assert(Poll(false,false).slot==0);
     reports[2].wButtons=XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_START;
@@ -1438,14 +2199,25 @@ int main() {
     reports[2]={};
     Poll(false,false);
     reports[2].wButtons=XINPUT_GAMEPAD_BACK;
+    reports[2].sThumbRX=12000; // Off-centre stick cannot hide View.
     auto settings=Poll(false,false);
     assert(settings.slot==2 && settings.pressed==XINPUT_GAMEPAD_BACK);
     reports[2]={};
     assert(Poll(false,false).released==XINPUT_GAMEPAD_BACK && Primary().slot==1);
+    reports[0].wButtons=XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_A;
+    assert(Poll(false,false).slot==2);
+    reports[0]={};
+    Poll(false,false);
+    reports[0].wButtons=XINPUT_GAMEPAD_START;
+    auto recovery=Poll(false,false);
+    assert(recovery.slot==0 && recovery.pressed==XINPUT_GAMEPAD_START && Neutral(native()));
+    assert(!Poll(false,false).pressed);
+    reports[0]={};
+    Poll(false,false);
     coop::home::Config().enabled=1;
     reports[2].wButtons=XINPUT_GAMEPAD_START;
     assert(Poll(false,false).pressed==XINPUT_GAMEPAD_START);
-    puts("PASS View on an extra controller can reach settings while co-op disabled, no accidental chord takeover");
+    puts("PASS View or Start on a spare can reach settings while co-op is disabled, without a chord takeover");
 
     reports[2]={};
     coop::home::Config().swap=1;
@@ -1638,5 +2410,9 @@ int main() {
     Title();
     assert(!seats.inverted && swapped.load()<0 && config.swap==0);
     puts("PASS temporary exchange ends on solo, unplug, explicit controller preference change and title, preserving saved settings");
+#ifdef COUCH_FOUR
+#include <four.inc>
+#endif
 }
+#endif
 #endif

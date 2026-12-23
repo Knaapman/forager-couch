@@ -65,7 +65,17 @@ void Test(const fs::path& root) {
     const auto profile=root/L"TestMod"/L"Profiles"/L"partner.txt";
     const auto controls=profile.parent_path()/L"controls.txt";
     const auto backups=profile.parent_path()/L"Backups";
-    using coop::home::Snapshot;
+    using coop::home::BackupResult;
+    const auto digest=[](const Bytes& bytes){
+        coop::home::WorldDigest d;
+        d.Add(bytes.data(),bytes.size());
+        return d.Finish();
+    };
+    auto expectedStamp=digest(Cinder(1));
+    std::string record;
+    const auto Snapshot=[&](int slot,const fs::path& path){
+        return coop::home::Snapshot(slot,path,expectedStamp,record)==BackupResult::Saved;
+    };
     CHECK(!Snapshot(-1,profile) && !Snapshot(100,profile) && !Snapshot(7,{}));
     CHECK(!Snapshot(7,profile));
     CHECK(!fs::exists(world));
@@ -77,7 +87,7 @@ void Test(const fs::path& root) {
     Put(world.parent_path()/L"saveData8"/L"Data.cin",Cinder(4));
     const Tree original=Contents(world.parent_path());
     const auto stamp=fs::last_write_time(data);
-    CHECK(Published(backups).empty());
+    CHECK(!fs::exists(backups));
     CHECK(Snapshot(7,profile));
     const auto first=Published(backups);
     CHECK(first.size()==1);
@@ -92,7 +102,10 @@ void Test(const fs::path& root) {
 
     // Fixture edits simulate a later game save and two optional companion files.
     Put(data,Cinder(9));
-    Put(profile,{'p','2','\n'});
+    expectedStamp=digest(Cinder(9));
+    record="v1 1 4 25 100 8 9 114 4 1 0 1\n54 901\npersonal 1 0\nworld "+std::to_string(expectedStamp)+"\nend\n";
+    const Bytes profileBytes(record.begin(),record.end());
+    Put(profile,profileBytes);
     Put(controls,{'o','n'});
     const auto previousStamp=fs::last_write_time(old/L"saveData7"/L"Data.cin");
     const Tree secondInput=Contents(world.parent_path());
@@ -102,7 +115,7 @@ void Test(const fs::path& root) {
     CHECK(both.size()==2 && both.erase(old)==1);
     Tree newer=expected;
     newer[L"saveData7/Data.cin"]=Cinder(9);
-    newer[L"Profiles/partner.txt"]={'p','2','\n'};
+    newer[L"Profiles/partner.txt"]=profileBytes;
     newer[L"Profiles/controls.txt"]={'o','n'};
     CHECK(Contents(*both.begin())==newer);
     CHECK(Contents(old)==expected && fs::last_write_time(old/L"saveData7"/L"Data.cin")==previousStamp);
@@ -116,6 +129,19 @@ void Test(const fs::path& root) {
         CHECK(!Snapshot(7,profile));
         CHECK(Contents(root)==before && Published(backups)==snapshots);
     };
+    CHECK(coop::home::Snapshot(7,profile,expectedStamp,{})==BackupResult::Changed);
+    CHECK(coop::home::Snapshot(7,profile,digest(Cinder(1)),record)==BackupResult::Changed);
+    CHECK(fs::remove(profile));
+    CHECK(coop::home::Snapshot(7,profile,expectedStamp,record)==BackupResult::Changed);
+    auto edited=profileBytes;
+    edited[3]='3';
+    reject(profile,edited);
+    Put(profile,profileBytes);
+    reject(data,Cinder(1));
+    Put(data,Cinder(9));
+    CHECK(Published(backups)==snapshots);
+    std::puts("PASS stale world, external partner edits and unexpected or missing records cannot publish");
+
     auto bytes=Cinder(2);
     for (size_t n=0; n<bytes.size(); ++n)
         reject(zone,Bytes(bytes.begin(),bytes.begin()+n));
@@ -132,7 +158,7 @@ void Test(const fs::path& root) {
 
     reject(profile,{});
     reject(profile,Bytes(1024*1024+1,0x7f));
-    Put(profile,{'p','2','\n'});
+    Put(profile,profileBytes);
     reject(controls,{});
     Put(controls,{'o','n'});
     HANDLE locked=CreateFileW(zone.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
@@ -143,6 +169,15 @@ void Test(const fs::path& root) {
     CHECK(Contents(old)==expected && Contents(*both.begin())==newer);
     CHECK(Contents(world.parent_path())==secondInput);
     std::puts("PASS invalid sidecars and locked world refused, both prior backups retained");
+
+    // The total includes all zones. An oversized set is rejected before
+    // allocating buffers for the world's payloads or creating a stage.
+    fs::resize_file(extra,coop::home::worldLimit);
+    CHECK(coop::home::Snapshot(7,profile,expectedStamp,record)==BackupResult::Oversize);
+    CHECK(Published(backups)==snapshots);
+    Put(extra,Cinder(3));
+    CHECK(Contents(world.parent_path())==secondInput);
+    std::puts("PASS combined 64 MiB world budget includes nested zones, no partial directory created");
 }
 
 int main() {

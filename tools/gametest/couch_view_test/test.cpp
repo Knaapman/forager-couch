@@ -1,3 +1,4 @@
+#define COUCH_HOLD_FIXTURE
 // Exercise the real camera controller, land panels and marker projections
 // against in-memory views. No hook installation or game assets.
 #include "yyc.h"
@@ -10,6 +11,12 @@
 #define CHECK(e) do { if(!(e)) { std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#e); std::exit(1); } } while(false)
 namespace yyc {
 struct CInstance {int id; double x,y; int object=22;};
+#ifdef COUCH_FOUR
+inline int viewCurrent=0;
+template<> const int* At<const int*>(uint32_t addr) {
+    CHECK(addr==0x01b8e118);return &viewCurrent;
+}
+#endif
 template<> ScriptFn At<ScriptFn>(uint32_t);
 template<> EventFn At<EventFn>(uint32_t);
 using Element=RValue*(__cdecl*)(RValue*,int);
@@ -26,13 +33,27 @@ struct Cam {
     bool visible=false;
     int surface=-1;
 };
-Cam cameras[3];
+#ifdef COUCH_FOUR
+yyc::CInstance three{5,673,672},four{6,674,672};
+bool aim3=false;
+yyc::CInstance* ghostFor[4]{};
+yyc::CInstance boss{55,840,570,27};
+bool bossHere=false;
+int ids[]={100,101,102,103,104};
+#endif
+Cam cameras[5];
 int room=yyc::kRoomGame,mode=0;
 int mainId=100,portraits=0,hearts=0,partials=0,frames=0;
 double spriteWidth=32;
 double width=1280,height=720;
-bool browsing[2]{},missing=false,shared=false,settings=false,aim=false,firstAim=false;
+bool browsing[4]{},missing=false,shared=false,settings=false,aim=false,firstAim=false;
+bool menu=false,death=false,hints=true;
+int covering=-1,originalPasses=0,hudPasses=0,beginPasses=0,endPasses=0,assetQueries=0;
+std::string scriptText;
 std::vector<std::string> labels;
+struct Arrow {double x,y;int color;};
+std::vector<Arrow> arrows;
+double pinX[2]{};
 std::map<int,yyc::RValue> edges;
 int writes=0;
 unsigned epoch=0;
@@ -53,11 +74,23 @@ namespace yyc {
 using sim::islands;
 uintptr_t g_imageDelta=0;
 RValue Real(double x){RValue v{};v.real=x;return v;}
+RValue String(const char* text) {
+    sim::scriptText=text;
+    RValue value{};value.kind=kString;return value;
+}
+std::string ToString(const RValue& value) {
+    CHECK(value.kind==kString);
+    return sim::scriptText;
+}
 double ToReal(const RValue& x){return x.real;}
 bool IsNumber(const RValue& x){return x.kind==kReal;}
 void Free(RValue*){}
 RValue* GlobalVar(int slot){return &sim::edges[slot];}
+bool IsDeactivated(const CInstance*){return false;}
 CInstance* FindInstance(int id){
+#ifdef COUCH_FOUR
+    if(id==sim::boss.id && sim::bossHere) return &sim::boss;
+#endif
     if(islands.receiver && id==islands.helper.id) return &islands.helper;
     for(auto& o:islands.signs) if(o.id==id) return &o;
     return id==1?&sim::one:id==2 && !sim::missing?&sim::two:nullptr;
@@ -105,6 +138,19 @@ template<> EventFn At<EventFn>(uint32_t addr) {
     return MakeOffers;
 }
 bool CallBuiltin(const char* name,CInstance* p,int n,RValue* args,RValue* out) {
+    if(std::string(name)=="asset_get_index") {
+        CHECK(n==1 && args->kind==kString);++sim::assetQueries;
+        const auto text=ToString(*args);
+        *out=Real(text=="objText"?410:text=="objNewBuff"?412:text=="objNewSeed"?413:
+                  text=="assetCollision"?411:text=="fractional"?410.1:-1);
+        return true;
+    }
+    if(std::string(name)=="object_get_name") {
+        CHECK(n==1 && (args->real==410 || args->real==411 || args->real==412 || args->real==413));
+        *out=String(args->real==410?"objText":args->real==412?"objNewBuff":
+                    args->real==413?"objNewSeed":"objUnrelated");
+        return true;
+    }
     CHECK(std::string(name)=="array_length_1d" && p==&sim::one && n==1 && args[0].kind==kArray);
     *out=Real(islands.shortTable?77:80);
     return true;
@@ -164,8 +210,17 @@ template<> ScriptFn At<ScriptFn>(uint32_t addr) {
 }
 double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     const std::string name(fn); auto a=args.begin();
+    if(name=="instance_exists") {
+        CHECK(args.size()==1 && (a[0]==289 || a[0]==265 || a[0]==287 || a[0]==324 ||
+              a[0]==212 || a[0]==261 || a[0]==267 || a[0]==410 || a[0]==412 || a[0]==413));
+        return sim::covering==a[0];
+    }
     if(name=="display_get_gui_width") return sim::width;
     if(name=="display_get_gui_height") return sim::height;
+#ifdef COUCH_FOUR
+    if(name=="instance_number" && (a[0]==24 || a[0]==27 || a[0]==45)) return a[0]==27 && sim::bossHere;
+    if(name=="instance_find" && a[0]==27 && sim::bossHere) return sim::boss.id;
+#endif
     if(name=="instance_number") return a[0]==229 ? double(islands.signs.size()) : a[0]==228 && islands.native;
     if(name=="instance_find") {
         CHECK(a[0]==229 && args.size()==2);
@@ -194,9 +249,13 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     const int id=int(a[0]);
     const bool cam=name.rfind("camera_",0)==0;
     const int i=cam?(id==sim::mainId?0:id-100):id;
-    CHECK(i>=0 && i<3);
+    CHECK(i>=0 && i<5);
     auto& c=sim::cameras[i];
+#ifdef COUCH_FOUR
+    if(name=="view_get_camera") return i?sim::ids[i]:sim::mainId;
+#else
     if(name=="view_get_camera") return i?100+i:sim::mainId;
+#endif
     if(name=="view_get_visible") return c.visible;
     if(name=="view_get_surface_id") return c.surface;
     if(name=="camera_get_view_width") return c.w;
@@ -219,17 +278,41 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     return 0;
 }
 }
-extern "C" MH_STATUS WINAPI MH_CreateHook(LPVOID,LPVOID,LPVOID*){CHECK(false);return MH_UNKNOWN;}
+// A fixture can never install a hook. Treat any attempt as a failure.
+extern "C" MH_STATUS WINAPI MH_CreateHook(LPVOID target,LPVOID,LPVOID*){
+    CHECK(!target);return MH_UNKNOWN;
+}
 namespace coop {void Log(const char*,...){}}
+#ifdef COUCH_FOUR
+namespace coop::puppet {
+yyc::CInstance* Instance(net::PeerId p) {
+    CHECK(p>=1 && p<=3);
+    return p==3?&sim::four:p==2?&sim::three:&sim::two;
+}
+}
+#else
 namespace coop::puppet {yyc::CInstance* Instance(net::PeerId){return &sim::two;}}
-namespace coop::couch {bool Active(){return true;} bool P1Down(){return false;} bool NativeDeathActive(){return false;}}
+#endif
+namespace coop::couch {bool Active(){return true;} bool P1Down(){return false;} bool NativeDeathActive(){return sim::death;}}
 namespace coop::couch_place {
 yyc::CInstance* Focus(int i){
+#ifdef COUCH_FOUR
+    if(auto* preview=sim::ghostFor[party::Owner(i)-1]) return preview;
+    if(i==2 && party::Seat()>2) return party::Seat()==3 && sim::aim3?&sim::preview:nullptr;
+#endif
     if(i==1 && sim::firstAim) return &sim::firstPreview;
     return i==2 && sim::aim?&sim::preview:nullptr;
 }
 }
-namespace coop::couch_items {bool BagOpen(int n){return sim::browsing[n-1];}}
+namespace coop::couch_items {
+bool BagOpen(int n){
+#ifdef COUCH_FOUR
+    if(n==2) n=party::Seat();
+#endif
+    return sim::browsing[n-1];
+}
+bool FullScreenMenu(yyc::CInstance* first) {return first && sim::menu;}
+}
 namespace couch_input {
 bool SharedMenu(){return sim::shared;}
 unsigned FocusEpoch(){return sim::epoch;}
@@ -241,22 +324,46 @@ bool SettingsOpen(){return sim::settings;}
 void Notify(const std::string&,int){}
 void SaveSettings(){}
 int Color(int n){return n;}
-void Draw(yyc::CInstance*,int m){sim::mode=m;}
+void Draw(yyc::CInstance*,int m,int){
+    sim::mode=m;++sim::hudPasses;
+    sim::hints=gui::ContextHintsAllowed();
+}
 }
 namespace coop::gui {
-void Begin(yyc::CInstance*){}
-void End(){}
+void Begin(yyc::CInstance*){++sim::beginPasses;}
+void End(){++sim::endPasses;}
 double GuiWidth(){return sim::width;}
 double GuiHeight(){return sim::height;}
 void Text(double x,double y,const std::string& str,double scale,int,int) {
     CHECK(x>=0 && x<=sim::width && y>=0 && y<=sim::height && scale>0);
     sim::labels.push_back(str);
+    if(str=="1" || str=="2") sim::pinX[str=="1"?0:1]=x;
 }
 void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
-void Fill(const Rect& r,int,double) {
+void Fill(const Rect& r,int tint,double alpha) {
     ++sim::frames;
     CHECK(r.x1>=0 && r.y1>=0 && r.x1<=r.x2 && r.y1<=r.y2 &&
           r.x2<=sim::width && r.y2<=sim::height);
+#ifndef COUCH_FOUR
+    // A compact arrow is five outlined strips, then five coloured
+    // insets. Sample the whole silhouette, independent of direction.
+    static int step=0;
+    static Rect bounds{};
+    if(alpha!=.97) {step=0;return;}
+    if((tint==Rgb(14,26,44))!=(step<5)) step=0;
+    if(step==0 && tint!=Rgb(14,26,44)) return;
+    if(!step) bounds=r;
+    bounds.x1=(std::min)(bounds.x1,r.x1);bounds.x2=(std::max)(bounds.x2,r.x2);
+    bounds.y1=(std::min)(bounds.y1,r.y1);bounds.y2=(std::max)(bounds.y2,r.y2);
+    if(++step==10) {
+        const double unit=(std::min)({sim::width/1120.,sim::height/650.,1.45});
+        if(std::abs(bounds.x2-bounds.x1-12*unit)<.001 && std::abs(bounds.y2-bounds.y1-12*unit)<.001)
+            sim::arrows.push_back({(bounds.x1+bounds.x2)*.5,(bounds.y1+bounds.y2)*.5,tint});
+        step=0;
+    }
+#else
+    (void)tint;(void)alpha;
+#endif
 }
 void SpritePart(int sprite,int frame,double,double,double w,double h,double x,double y,double sx,double sy,int tint) {
     if(sprite==1269) {
@@ -274,6 +381,9 @@ void SpritePart(int sprite,int frame,double,double,double w,double h,double x,do
     ++sim::portraits;
 }
 }
+#ifdef COUCH_FOUR
+#include "party.inc"
+#else
 int main() {
     using namespace sim;
     using namespace coop;
@@ -291,7 +401,8 @@ int main() {
     }
     puts("PASS horizontal split arrows stay by the divider, clear both actors and leave room for XP");
     cameras[0].visible=true;
-    original=originalGui=[](yyc::CInstance*,yyc::CInstance*){};
+    original=[](yyc::CInstance*,yyc::CInstance*){};
+    originalGui=[](yyc::CInstance*,yyc::CInstance*){++originalPasses;arrows.clear();};
     auto frame=[](){
         labels.clear();edges.clear();
         SetViews(&one,&two,false);
@@ -335,16 +446,75 @@ int main() {
     }
     puts("PASS 10800 moving frames, 6 resolutions, split and merge, preview focus, cull bounds and restoration");
     home::Config().view=2;two.x=1120;frame();
-    CHECK(labels.size()==2 && labels[0]=="p2" && labels[1]=="p1");
-    browsing[0]=true;frame();CHECK(labels.size()==1 && labels[0]=="p1");
-    browsing[0]=false;shared=true;frame();CHECK(labels.empty());
-    shared=false;settings=true;frame();CHECK(labels.empty());
-    settings=false;missing=true;frame();CHECK(cameras[0].visible && labels.empty());
+    CHECK(labels.empty() && arrows.size()==2 && arrows[0].color==home::Config().color2 && arrows[1].color==home::Config().color1);
+    {
+        const int before=originalPasses,draws=hudPasses,paint=frames;
+        // Feed only Draw GUI, just as when a native item card suspends
+        // player steps. A second reward must not briefly expose the HUD.
+        labels.clear();
+        const int covers[]={289,289,412,413,265,287,324,212,261,267};
+        for(int id:covers) {
+            covering=id;
+            WorldGui(&one,&one);
+            CHECK(labels.empty() && arrows.empty() && frames==paint && hudPasses==draws && home::nativeOverlayHidden);
+        }
+        covering=-1;death=true;WorldGui(&one,&one);
+        CHECK(originalPasses==before+int(std::size(covers))+1 && hudPasses==draws && frames==paint);
+        death=false;WorldGui(&one,&one);
+        CHECK(originalPasses==before+int(std::size(covers))+2 && hudPasses==draws+1 && hints && arrows.size()==2);
+        CHECK(beginPasses==hudPasses && endPasses==hudPasses);
+    }
+    puts("PASS rewards, popups, trivia, leaderboards, travel and death screens preserve original GUI and suppress couch HUD until clear");
+    {
+        const int draws=hudPasses;
+        covering=410;browsing[0]=true;frame();
+        CHECK(!hints && labels.empty() && arrows.empty() && hudPasses==draws+1 && browsing[0] && gui::ContextHintsAllowed());
+        const int painted=frames;
+        menu=true;frame();menu=false;
+        shared=true;frame();shared=false;
+        CHECK(labels.empty() && arrows.empty() && hudPasses==draws+1 && frames==painted && browsing[0] && home::nativeOverlayHidden);
+        covering=411;frame();CHECK(hints && arrows.size()==1 && browsing[0] && !home::nativeOverlayHidden);
+        covering=-1;menu=true;frame();CHECK(!hints && labels.empty() && arrows.empty());
+        menu=false;shared=true;frame();CHECK(!hints && labels.empty() && arrows.empty());
+        shared=false;browsing[0]=false;
+        covering=287;room=9;WorldGui(&one,&one);
+        CHECK(hudPasses==draws+5 && hints && beginPasses==endPasses && assetQueries==3);
+        for(const auto invalid:{"assetCollision","fractional","missing"})
+            CHECK(CoverObject(&one,invalid)==-1);
+        room=yyc::kRoomGame;covering=-1;frame();CHECK(hints && arrows.size()==2);
+    }
+    puts("PASS native dialogue hides HUD for both owners, ambient text preserves private panels, skill handoff still works");
+    browsing[0]=true;frame();CHECK(coop::couch::HostCueHidden());CHECK(arrows.size()==1 && arrows[0].color==home::Config().color1);
+    browsing[0]=false;shared=true;frame();CHECK(labels.empty() && arrows.empty());
+    shared=false;settings=true;frame();CHECK(labels.empty() && arrows.empty());
+    settings=false;missing=true;frame();CHECK(cameras[0].visible && labels.empty() && arrows.empty());
     missing=false;frame();room=14;frame();CHECK(cameras[0].visible && !cameras[1].visible);
     room=yyc::kRoomGame;frame();StopViews(&one);
     cameras[1].visible=true;frame();CHECK(cameras[0].visible && cameras[1].visible);
     cameras[1].visible=false;StopViews(&one);
     puts("PASS direction cues, menu suppression, missing actors, dungeon transition and occupied camera fallback");
+    {
+        const auto color=home::Config().color2;
+        home::Config().color2=home::Config().color1;
+        two.x=one.x;two.y=one.y;home::Config().view=0;frame();
+        CHECK(labels.empty() && arrows.size()==2 && arrows[0].color==arrows[1].color);
+        CHECK(std::abs(arrows[1].x-arrows[0].x)>width*.02);
+        const double normal=arrows[1].y;
+        const double gx=cameras[1].x+cameras[1].w*arrows[1].x/width;
+        const double gy=cameras[1].y+cameras[1].h*normal/height;
+        home::RememberGlyph(gx,gy);
+        frame();
+        CHECK(arrows.size()==2 && arrows[0].y==arrows[1].y && arrows[1].y<normal-20);
+        CHECK(!home::actionGlyph.visible);
+        frame();CHECK(arrows.size()==2 && arrows[1].y==normal);
+        puts("PASS close player badges clear an action glyph for its visible frame only");
+        browsing[0]=true;frame();CHECK(labels.empty() && arrows.empty());
+        browsing[0]=false;menu=true;frame();CHECK(labels.empty() && arrows.empty());
+        menu=false;two.x=one.x+42;frame();CHECK(labels.empty() && arrows.empty());
+        home::Config().color2=color;
+        StopViews(&one);
+    }
+    puts("PASS overlapping players have separated pointers, even with matching colors, hidden during menus");
     using namespace couch_land;
     two.x=686;home::Config().view=0;
     CHECK(Open(&one,1) && Open(&one,2));
@@ -355,7 +525,21 @@ int main() {
     CHECK(!press(1,4) && !press(2,8));
     CHECK(!press(1,128|4096) && !press(2,128));
     CHECK(Marker(1)==23 && Marker(2)==25 && !writes);
+    two.x=one.x+42;
     frame();CHECK(labels.size()==2);
+    for(auto bounds:{std::pair<int,int>{1024,768},{1280,720},{2560,1080}}) {
+        width=cameras[0].pw=bounds.first; height=cameras[0].ph=bounds.second;
+        for(int i:{0,1}) {
+            browsing[i]=true;
+            frame();
+            CHECK(mode==1 && labels.size()==2 && labels.front()==(i?"1":"2"));
+            const double cover=456.*(std::min)({width/1000.,height/660.,1.4});
+            for(double x:pinX) CHECK(i?x<width-cover-8:x>cover+8);
+            browsing[i]=false;
+        }
+    }
+    puts("PASS shared view reprojects both pins clear of either backpack and prioritizes the playing partner");
+    two.x=686;
     couch_land::Draw(1,false);couch_land::Draw(2,true);
     CHECK(!press(1,128) && Marker(1)==-1 && Marker(2)==25);
     pins[1].until=0;CHECK(Marker(2)==-1);
@@ -365,14 +549,31 @@ int main() {
 
     {
         constexpr unsigned accept=XINPUT_GAMEPAD_A,back=XINPUT_GAMEPAD_B,map=XINPUT_GAMEPAD_Y;
+        home::requireDecisionDraw=false; // Quote-only cases below.
         auto fresh=[](){
             couch_land::Reset();islands=Islands{};
             edges[0x41a].kind=edges[0x415].kind=yyc::kArray;
             CHECK(Resume(&one,1,23) && Resume(&one,2,23));
             CHECK(!islands.receiver && islands.signs.empty() && islands.generated==2);
         };
+        auto maintain=[&](int owner,int ticks){
+            couch_input::Pad p{};p.connected=true;p.down=accept;
+            while(ticks-->0) CHECK(!couch_land::Step(&one,p,owner));
+        };
+        fresh();
+        CHECK(!press(1,accept));maintain(1,70);
+        CHECK(!islands.debits);
+        couch_land::Draw(1,false);
+        CHECK(!press(1,0) && !press(1,accept));maintain(1,58);
+        CHECK(!islands.debits && panels[0].quote.held==59);
+        CHECK(!press(1,0));maintain(1,70);CHECK(!islands.debits);
+        CHECK(!press(1,accept));maintain(1,59);
+        CHECK(islands.debits==1 && islands.saves==1);
+        puts("PASS island quote needs a visible continuous 60-step hold, interruption never spends");
         auto tap=[&](int owner,unsigned b=XINPUT_GAMEPAD_A){
+            const auto prior=panels[owner-1].quote;
             CHECK(!press(owner,b));
+            if(b==accept && prior.shown && prior.epoch==epoch && couch_land::Active(owner)) maintain(owner,59);
             CHECK(!islands.receiver && islands.signs.empty());
             if(b) couch_land::Draw(owner,false);
         };
@@ -388,7 +589,7 @@ int main() {
             tap(owner,XINPUT_GAMEPAD_RIGHT_THUMB|accept);tap(owner);
             CHECK(!islands.debits);
             fresh(); tap(owner);
-            CHECK(shows(owner,"a buy c4") && shows(owner,"left 70"));
+            CHECK(shows(owner,"hold a buy c4") && shows(owner,"left 70"));
             CHECK(shows(3-owner,"a review c4") && !islands.debits);
             tap(owner,back);
             CHECK(Selection(owner)==23 && shows(owner,"a review c4"));
@@ -444,7 +645,7 @@ int main() {
             if(variant==5) islands.region=-1;
             if(variant==6) islands.amount=std::numeric_limits<double>::quiet_NaN();
             tap(2);tap(2);
-            CHECK(!islands.debits && !islands.saves && !islands.spawns && shows(2,"use y to buy"));
+            CHECK(!islands.debits && !islands.saves && !islands.spawns && shows(2,"hold y to buy"));
         }
         fresh();islands.failedDebit=true;tap(2);tap(2);
         CHECK(!islands.spawns && !islands.saves && islands.wallet==100);
@@ -453,6 +654,26 @@ int main() {
         CHECK(shows(1,"purchase failed"));
         couch_land::Reset();islands=Islands{};
         puts("PASS land repricing, stale balance, world and sign validation, fallback, debit failure and refund");
+        home::requireDecisionDraw=true;
+        // This fixture owns the quote renderer but stubs the home GUI.
+        // Model the partner draw separately, including a missed last tick.
+        for(int owner:{1,2}) for(int hide:{1,59,0}) {
+            fresh();
+            for(int step=1;step<=70;++step) {
+                home::BeginDecisionFrame();
+                if(step==1) CHECK(!press(owner,accept));
+                else maintain(owner,1);
+                couch_land::Draw(owner,false);
+                auto& d=home::decisions[owner-1];
+                if(step<60 && (!hide || step<=hide)) {
+                    CHECK(d.held==step && d.action=="land c4  30 coins");
+                    if(step!=hide) d.shownAt=GetTickCount64();
+                } else CHECK(!d.held);
+            }
+            CHECK(islands.debits==(hide?0:1) && islands.saves==islands.debits);
+        }
+        couch_land::Reset();islands=Islands{};
+        puts("PASS both owners need visible land warnings through the penultimate step before payment");
     }
 
     StopViews(&one);
@@ -460,7 +681,7 @@ int main() {
         labels.clear();edges.clear();
         SetViews(nullptr,nullptr,false);EndWorld(&one,&one);WorldGui(&one,&one);
         CHECK(cameras[0].visible && !cameras[1].visible && !cameras[2].visible);
-        CHECK(mode==1 && labels.empty());
+        CHECK(mode==1 && labels.empty() && arrows.empty());
     };
     two.x=1250;two.y=390;
     frame();verify(cameras[2],two);
@@ -529,10 +750,21 @@ int main() {
                 CHECK(mode!=1);
                 verify(cameras[1],one);verify(cameras[1],firstPreview);
                 verify(cameras[2],two);verify(cameras[2],preview);
+                for(int seat:{0,1}) {
+                    const auto& area=coop::couch_place::previews[seat];
+                    const double scale=(std::min)({width/1000.,height/660.,1.4});
+                    const double half=23*scale/(mode==3 ? height*.5 : height);
+                    auto* cursor=seat?&preview:&firstPreview;
+                    CHECK(area.height>0);
+                    CHECK(std::abs(area.cursor-(cursor->y-cameras[seat+1].y)/area.height)<.001);
+                    const auto hint=area.HintY(half,mode==3);
+                    CHECK(hint<0 || mode!=3 || hint-half>=.39 || hint+half<=.25);
+                    CHECK(hint<0 || (hint>half && hint+half<1 && !area.Covers(hint,half)));
+                }
             }
             firstPreview.x=120;firstPreview.y=1220;preview.x=1230;preview.y=150;
             frame();verify(cameras[1],firstPreview);verify(cameras[2],preview);
-            CHECK(labels.size()==2 && labels[0]=="p1" && labels[1]=="p2");
+            CHECK(arrows.size()==2 && arrows[0].color==home::Config().color1 && arrows[1].color==home::Config().color2);
             CHECK(edges[yyc::slot::cameraTop].real<one.y && edges[yyc::slot::cameraBottom].real>two.y);
             firstAim=aim=browsing[0]=browsing[1]=false;
             frame();
@@ -651,7 +883,7 @@ int main() {
         for(int energy:{0,25,100,200}) {
             hearts=partials=frames=0;
             home::vitals::Draw(width,height,stacked,1.5,cap,energy,100,true,0,1,false);
-            CHECK(hearts==cap && partials==1 && frames==(energy?4:2));
+            CHECK(hearts==cap && partials==1 && frames==4+(energy?4:2)); // 2 backgrounds and 2 badge stripes
         }
     }
     puts("PASS mirrored P2 HUD, 128 cases for heart upgrades, half hearts, stamina limits and stacked views");
@@ -704,4 +936,54 @@ int main() {
     shared=false;frame();CHECK(layout.active);
     room=9;frame();CHECK(!layout.active && cameras[0].visible);
     puts("PASS occupied indoor views and render targets untouched, native menu handoff and skill screen restoration");
+    home::Decision(1,"learn magic",20,60);
+    home::Decision(2,"buy land",30,60);
+    home::Decision(3,"ignore",40,60);
+    CHECK(home::decisions[0].action=="learn magic" && home::decisions[1].held==30);
+    home::CancelDecision(1);CHECK(!home::decisions[0].held && home::decisions[1].held==30);
+    home::Decision(2,"buy land",60,60);CHECK(!home::decisions[1].held);
+    for(auto res:{std::pair{640,360},{1024,768},{1280,720},{1920,1080},{3840,2160}}) {
+        width=res.first;height=res.second;
+        const double s=(std::min)({width/1120.,height/650.,1.45});
+        for(int p:{1,2}) for(bool stacked:{false,true}) {
+            const auto lane=home::vitals::Feedback(width,height,stacked,p,true,true);
+            const double a=lane.x-lane.width*.5,b=lane.x+lane.width*.5;
+            CHECK(0<=a && a<b && b<=width);
+            if(stacked){
+                if(p==1) {
+                    const auto freeLane=home::vitals::Feedback(width,height,true,p,false,true);
+                    CHECK(lane.y-15*s>height*.30 && freeLane.y-15*s>height*.30);
+                }
+                const double ps=(std::min)({width/1000.,height/878.,1.4});
+                CHECK(p==1?a>(width>1.55*height?.109*width:24*ps)+432*ps:b<width-456*ps);
+            } else {
+                CHECK(lane.y+18*s<height*.5-207*(std::min)({width/1000.,height/660.,1.4}));
+                // The native feat banner occupies the centre above both
+                // bags. Check the full lane including long warnings.
+                CHECK(p==1?b<=width*.35+.001:a>=width*.65-.001);
+                CHECK(p==1?a>0:b<width);
+            }
+            labels.clear();
+            home::vitals::DecisionMeter(lane,"buy land",3-p,19,60,0,s);
+            CHECK(labels.size()==1 && labels[0]==(p==1?"p2  buy land":"p1  buy land"));
+        }
+    }
+    puts("PASS independent spend warnings, cancellation and completion, partner ID and clearance around personal panels");
+    for(int owner:{1,2}) for(int failure=0;failure<=6;++failure) {
+        home::BeginDecisionFrame();
+        CHECK(home::Decision(owner,"summoning boss",74,75,0));
+        auto& d=home::decisions[owner-1];
+        if(failure!=1) d.shownAt=GetTickCount64();
+        if(failure==2) d.shownAt-=300;
+        if(failure==3) d.action="learn magic";
+        if(failure==4) d.held=73;
+        if(failure==5) d.limit=60;
+        home::BeginDecisionFrame();
+        home::nativeOverlayHidden=failure==6;
+        CHECK(home::Decision(owner,"summoning boss",75,75,74)==(failure==0));
+        home::nativeOverlayHidden=false;
+        CHECK(!home::decisions[owner-1].held);
+    }
+    puts("PASS shared confirmation blocks missing, stale, mismatched and covered sigil warnings for either owner");
 }
+#endif

@@ -1,5 +1,6 @@
 /native/build/
 /native/lab/
+/native/study/
 /tools/GamepadCheck/ControllerCheck.exe
 /tools/gametest/*/build/
 /tools/gametest/deploy_test/fixture*/

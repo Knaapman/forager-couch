@@ -11,11 +11,15 @@ namespace coop::files {
 namespace fs = std::filesystem;
 
 bool IsCompleteCinder(const uint8_t* data, size_t size) {
+    return IsCompleteCinderHeader(data, size, size);
+}
+
+bool IsCompleteCinderHeader(const uint8_t* data, size_t available, size_t size) {
     constexpr size_t header = 10;
     constexpr size_t entrySize = 12;
-    if (size < header || memcmp(data, "cndr", 4) != 0) return false;
+    if (!data || available < header || available > size || memcmp(data, "cndr", 4) != 0) return false;
     const size_t count = data[6] | (static_cast<size_t>(data[7]) << 8);
-    if (count == 0 || count > (size - header) / entrySize) return false;
+    if (count == 0 || count > (available - header) / entrySize) return false;
     const size_t tableEnd = header + count * entrySize;
     const auto read32 = [](const uint8_t* p) -> uint32_t {
         return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24);

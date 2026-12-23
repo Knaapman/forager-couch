@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="226" viewBox="0 0 960 226" role="img" aria-labelledby="title description">
+  <title id="title">How the camera divides one screen</title>
+  <desc id="description">P3 and P4 head north and share the top half. P4 heads east and takes the upper right. When P2 goes east too, only the lower view divides.</desc>
+  <defs>
+    <g id="screen">
+      <rect width="288" height="162" rx="8" fill="#203f54" stroke="#486678" stroke-width="2"/>
+      <path d="M1 81h286" stroke="#0c1a29" stroke-width="5"/>
+    </g>
+    <g id="p1"><circle r="16" fill="#67dfe3"/><text y="5">P1</text></g>
+    <g id="p2"><circle r="16" fill="#ffc366"/><text y="5">P2</text></g>
+    <g id="p3"><circle r="16" fill="#d0a2ff"/><text y="5">P3</text></g>
+    <g id="p4"><circle r="16" fill="#7deca3"/><text y="5">P4</text></g>
+    <g id="north">
+      <path d="M144 1v80" stroke="#0c1a29" stroke-width="5"/>
+      <use xlink:href="#p3" x="69" y="46"/>
+      <use xlink:href="#p4" x="219" y="46"/>
+    </g>
+  </defs>
+  <rect width="960" height="226" rx="14" fill="#0c1a29"/>
+  <g font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#0c1a29">
+    <g transform="translate(20 16)">
+      <use xlink:href="#screen"/>
+      <use xlink:href="#p3" x="121" y="35"/>
+      <use xlink:href="#p4" x="167" y="52"/>
+      <use xlink:href="#p1" x="121" y="120"/>
+      <use xlink:href="#p2" x="167" y="120"/>
+      <text x="144" y="191" font-size="17" fill="#e9f4f9">P3 and P4 head north</text>
+    </g>
+    <g transform="translate(336 16)">
+      <use xlink:href="#screen"/>
+      <use xlink:href="#north"/>
+      <use xlink:href="#p1" x="104" y="120"/>
+      <use xlink:href="#p2" x="184" y="120"/>
+      <text x="144" y="191" font-size="17" fill="#e9f4f9">The top pair splits up</text>
+    </g>
+    <g transform="translate(652 16)">
+      <use xlink:href="#screen"/>
+      <use xlink:href="#north"/>
+      <path d="M144 81v80" stroke="#0c1a29" stroke-width="5"/>
+      <use xlink:href="#p1" x="69" y="120"/>
+      <use xlink:href="#p2" x="219" y="120"/>
+      <text x="144" y="191" font-size="17" fill="#e9f4f9">P2 heads east</text>
+    </g>
+    <path d="M317 91l6 6-6 6M633 91l6 6-6 6" fill="none" stroke="#8db0c5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

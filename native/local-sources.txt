@@ -1,4 +1,6 @@
 local.cpp
+intro.cpp
+couch_combat.cpp
 local_events.cpp
 dllmain.cpp
 yyc.cpp
@@ -13,6 +15,7 @@ couch_backup.cpp
 couch_bag.cpp
 couch_build.cpp
 couch_craft.cpp
+couch_trade.cpp
 couch_dig.cpp
 couch_home.cpp
 couch_input.cpp

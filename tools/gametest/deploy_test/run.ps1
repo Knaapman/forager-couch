@@ -32,6 +32,16 @@ function Assert-Installed([string]$Expected) {
 }
 try {
     . (Join-Path $here '..\..\..\Deploy.ps1')
+    # Pin the previous development digest before substituting the fixtures.
+    $known = Get-CouchHashes
+    Assert-Fixture ($known.PartyAlpha6 -eq 'F2229EA622192F1045F148E7F0FA4CAD2C473EC566DA3476CAAD160447A022A5') 'wrong 2.0.0-alpha.6-dev upgrade digest'
+    Assert-Fixture ($known.PartyAlpha5 -eq '86B1F8F0080DDD86CDE53B65DEC9E46A53255FB09169DF7DEF9F17EF9ACDAAD6') 'wrong 2.0.0-alpha.5-dev upgrade digest'
+    Assert-Fixture ($known.PartyAlpha4 -eq 'A080C6A6BE19AE5207793B74C090E37BD10571E800B25F12B0760566D7910048') 'wrong 2.0.0-alpha.4-dev upgrade digest'
+    Assert-Fixture ($known.PartyAlpha3 -eq '8BBDAE57CDD4121A6E9D96B08BE9A1790FFDBBC51DAB2CEE00CD3479918620E3') 'wrong 2.0.0-alpha.3-dev upgrade digest'
+    Assert-Fixture ($known.PartyAlpha2 -eq 'FD8ED2114D3BB4BC927B3F2C03AE7DFEECCA432739E13C0F3BD468759AA3C2D8') 'wrong 2.0.0-alpha.2-dev upgrade digest'
+    Assert-Fixture ($known.PartyAlpha1 -eq 'B9761B29CF47B3C5ED70484AE5285A7BCC2FC29DF79FFCBB3C792C1C2A78724A') 'wrong 2.0.0-alpha.1-dev upgrade digest'
+    Assert-Fixture ($known.Sigils -eq '9F86650D0E8C15099E9BD1F7183686F9249451E7DD1E20DB5DEB8497C2255852') 'wrong 1.3.6-dev upgrade digest'
+    Assert-Fixture ($known.Continuity -eq '86B5797A004C4BEC27B1A7C21E9AF6C32EA7254FEFFF42FD24D203634050F97F') 'wrong 1.3.5-dev upgrade digest'
     # Replace machine-specific checks before calling the functions under test.
     function Get-CouchHashes { return $script:fixtureHashes }
     function Assert-CouchClosed {
@@ -54,7 +64,7 @@ try {
     $null = [IO.Directory]::CreateDirectory($game)
     $bridge = Join-Path $sandbox 'catch_error.dll'
     $marker = Join-Path $mod 'installed.sha256'
-    $backup = Join-Path $mod 'Forager-Couch-1.1.0.rollback'
+    $backup = Join-Path $mod 'Forager-Couch-1.2.0.rollback'
     $installed = Join-Path $game 'version.dll'
     $manifest = Join-Path $other 'steamapps\appmanifest_751780.acf'
     $acf = '"appid" "751780" "installdir" "Forager" "buildid" "6160665"'
@@ -73,6 +83,29 @@ try {
     Write-Fixture $installed $prior
     $script:fixtureHashes = @{ Previous = Get-CouchDigest $installed; Exe = Get-CouchDigest $exe; Data = Get-CouchDigest $data }
     $legacy = $script:fixtureHashes.Previous
+    $devBuilds = [ordered]@{
+        partyAlpha6 = '2.0.0-alpha.6-dev'
+        partyAlpha5 = '2.0.0-alpha.5-dev'
+        partyAlpha4 = '2.0.0-alpha.4-dev'
+        partyAlpha3 = '2.0.0-alpha.3-dev'
+        partyAlpha2 = '2.0.0-alpha.2-dev'
+        partyAlpha1 = '2.0.0-alpha.1-dev'
+        sigils = '1.3.6-dev'
+        continuity = '1.3.5-dev'
+        review = '1.3.4-dev'
+        audit = '1.3.3-dev'
+        parity = '1.3.2-dev'
+        session = '1.3.1-dev'
+        polish = '1.3.0-dev-polish'
+        recipes = '1.3.0-dev-recipes'
+        cues = '1.3.0-dev-cues'
+    }
+    $priorText = @{}
+    foreach($version in $devBuilds.Keys) {
+        $priorText[$version] = "fixture $version couch hooks %s GetFileVersionInfoByHandle"
+        Write-Fixture $dll $priorText[$version]
+        $script:fixtureHashes[$version] = Get-CouchDigest $dll
+    }
     Write-Fixture $dll $production
     $normal = Get-CouchDigest $dll
     Write-Fixture "$dll.sha256" $normal
@@ -99,12 +132,61 @@ try {
     Assert-Refused Install 'checksum missing'
     Write-Fixture $dll $prior
     Write-Fixture "$dll.sha256" $legacy
-    Assert-Refused Install 'packaged DLL is still 1.1.0'
+    Assert-Refused Install 'packaged DLL is still 1.2.0'
     Assert-Fixture ((Get-CouchDigest $installed) -eq $legacy) 'incomplete package changed installed DLL'
     Assert-Fixture (!(Test-Path -LiteralPath $marker)) 'invalid package produced a receipt'
     Write-Fixture $dll $production
     Write-Fixture "$dll.sha256" $normal
     Write-Output 'PASS missing binary or checksum and previous release in the new package rejected'
+
+    # Distinct rollback files also cover builds that share a version.
+    foreach($version in $devBuilds.Keys) {
+        $text = $priorText[$version]
+        $digest = $script:fixtureHashes[$version]
+        $backupName = "Forager-Couch-$($devBuilds[$version]).rollback"
+        $copy = Join-Path $mod $backupName
+        Write-Fixture $installed $text
+        Write-Fixture $dll $text
+        Write-Fixture "$dll.sha256" $digest
+        Assert-Refused Install 'packaged DLL is still'
+        Write-Fixture $dll $production
+        Write-Fixture "$dll.sha256" $normal
+        Assert-Refused Rollback 'No backup found'
+        Invoke-Fixture
+        Assert-Installed $normal
+        Assert-Fixture ((Get-CouchDigest $copy) -eq $digest) 'wrong development backup'
+        Invoke-Fixture
+        Assert-Installed $normal
+        Write-Fixture $copy $prior
+        Assert-Refused Rollback 'verified .* backup'
+        Assert-Installed $normal
+        Write-Fixture $copy $text
+        Invoke-Fixture Rollback
+        Assert-Installed $digest
+        Invoke-Fixture Rollback
+        Assert-Installed $digest
+        Invoke-Fixture
+        Assert-Installed $normal
+        Invoke-Fixture Uninstall
+        Assert-Installed ''
+        Assert-Fixture ((Get-CouchDigest $copy) -eq $digest) 'development backup missing after removal'
+        Remove-Item -LiteralPath $copy
+        Write-Output "PASS $($devBuilds[$version]) upgrade, verified rollback, repeated operations and preserved backup"
+    }
+    Write-Fixture $installed $priorText.Recipes
+    Write-Fixture $backup $prior
+    Assert-Refused Install 'different rollback'
+    Assert-Refused Rollback 'different build'
+    Write-Fixture $copy $priorText.Cues
+    Assert-Refused Install 'Multiple rollback'
+    Assert-Refused Rollback 'Multiple rollback'
+    Assert-Fixture ((Get-CouchDigest $installed) -eq $script:fixtureHashes.Recipes) 'mixed rollback folder changed DLL'
+    Assert-Fixture ((Get-CouchDigest $backup) -eq $legacy) 'mixed rollback folder changed legacy copy'
+    Assert-Fixture ((Get-CouchDigest $copy) -eq $script:fixtureHashes.Cues) 'mixed rollback folder changed dev copy'
+    Remove-Item -LiteralPath $copy
+    Remove-Item -LiteralPath $backup
+    Write-Fixture $installed $prior
+    Write-Output 'PASS wrong rollback folder and ambiguous backups preserve every build'
 
     Invoke-Fixture
     Assert-Installed $normal
@@ -121,7 +203,7 @@ try {
     Assert-Installed $normal
     Write-Output 'PASS idempotent install, repaired receipt, verified rollback and repeat upgrade'
     Write-Fixture $backup 'unknown backup'
-    Assert-Refused Rollback 'verified 1.1.0 backup'
+    Assert-Refused Rollback 'verified 1.2.0 backup'
     Assert-Installed $normal
     Write-Fixture $installed $prior
     Assert-Refused Install 'unexpected backup'
@@ -139,7 +221,7 @@ try {
     Assert-Fixture ((Get-CouchDigest $installed) -eq $legacy) 'unknown marker changed installed file'
     Write-Fixture $marker $legacy
     Write-Output 'PASS foreign DLL with matching receipt and stale unknown receipt both rejected'
-    foreach($tag in 'COOP_DEBUG_PORT','ForagerCouchInput','LabProfiles') {
+    foreach($tag in 'COOP_DEBUG_PORT','ForagerCouchInput','LabProfiles','couch: growth study') {
         foreach($enc in [Text.Encoding]::ASCII,[Text.Encoding]::Unicode) {
             [IO.File]::WriteAllText($dll,$production+$tag,$enc)
             Write-Fixture "$dll.sha256" (Get-CouchDigest $dll)

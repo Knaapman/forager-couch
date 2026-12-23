@@ -1,4 +1,9 @@
 #include "couch_home.h"
+#include <array>
+#include <string_view>
+#ifdef COUCH_FOUR
+#include "party_seats.h"
+#endif
 #include "log.h"
 #include "files.h"
 #include "couch.h"
@@ -8,6 +13,7 @@
 #include <iomanip>
 #include <cmath>
 #include <locale>
+#include <memory>
 #ifndef COUCH_PROFILE_TEST
 #pragma comment(lib,"Advapi32.lib")
 #endif
@@ -57,10 +63,19 @@ bool ParseConfig(const std::string& bytes,Settings& c){
     }
     return false;
 }
-Partner data;
+// Promote on the first extra guest change. One world stamp, lock, rename,
+// .previous and backup cover all three guests, including disconnected seats.
+using Guests=std::array<Partner,3>;
+Guests guests{};
+#ifdef COUCH_FOUR
+fs::path partyPath;
+#endif
+bool expanded=false, expanding=false;
+unsigned inDungeonSeats=0;
 bool dirty=false, blocked=false, inDungeon=false;
 int slot=-1;
-DWORD account=0;
+DWORD account=0, firstUser=0;
+bool unverifiedJoin=false;
 // basePath binds this session to its original account, slot and directory.
 // path may select a separate partner record after slot reuse.
 fs::path path, basePath;
@@ -71,7 +86,7 @@ ULONGLONG pendingReminder=0;
 // the next draw. Show the final save result on the next visit as well.
 DWORD failedOwner=0;
 int failedSlot=-1;
-bool failedSaved=false;
+bool failedSaved=false, failedParty=false;
 // Empty means the record did not exist. An existing empty file is an error.
 std::string committed;
 ULONGLONG next=0, backupAt=0;
@@ -80,7 +95,7 @@ bool backupWarned=false, identityWarned=false, writeWarned=false, previousWarned
 // switch. Its directory creation time then stays the same for both users.
 // Only use a local numeric account as a filename component. Never change
 // the Steam marker or import an unowned record from an older version.
-DWORD Account() {
+DWORD Account(DWORD* observedUser=nullptr) {
 #ifdef COUCH_PROFILE_TEST
     const DWORD active=TestActiveAccount();
 #else
@@ -88,6 +103,7 @@ DWORD Account() {
     if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\Valve\\Steam\\ActiveProcess",L"ActiveUser",
                     RRF_RT_REG_DWORD,nullptr,&active,&bytes)!=ERROR_SUCCESS) return 0;
 #endif
+    if(observedUser) *observedUser=active;
     const auto base=Local();
     if(!active || base.empty() || !Safe(base/L"Forager")) return 0;
     const auto marker=base/L"Forager"/L"steam_autocloud.vdf";
@@ -105,6 +121,20 @@ DWORD Account() {
        close!="}" || (in>>extra) || !in.eof()) return 0;
     return active;
 }
+// The account or cloud marker can be momentarily unavailable at load.
+// Only retry before a guest has played or changed this session. Once a
+// user ID has been seen, a different one must reopen the world to bind.
+bool VerifyPendingOwner() {
+    if(slot<0 || account || dirty || blocked || unverifiedJoin || couch::Active() ||
+       !path.empty() || !committed.empty()) return false;
+    DWORD observedUser=0;
+    const DWORD verified=Account(&observedUser);
+    if(!firstUser) firstUser=observedUser;
+    if(!verified || verified!=firstUser) return false;
+    account=verified;
+    identityWarned=false;
+    return true;
+}
 fs::path Identity(int index){
     auto local=Local();
     if(local.empty() || !account || Account()!=account) return {};
@@ -115,25 +145,27 @@ fs::path Identity(int index){
     const auto t=(ULONGLONG(a.ftCreationTime.dwHighDateTime)<<32) | a.ftCreationTime.dwLowDateTime;
     return Root() / (L"player2-"+std::to_wstring(account)+L"-"+std::to_wstring(index)+L"-"+std::to_wstring(t)+L".txt");
 }
-constexpr DWORD maxRecord=128*1024; // 4096 item pairs plus stats, with room for CRLF.
+constexpr DWORD maxPartner=128*1024; // 4096 item pairs plus stats, with room for CRLF.
+constexpr DWORD maxRecord=3*maxPartner+256;
 fs::path Previous(){ return fs::path(path).concat(L".previous"); }
 // Guard the check and staging against edits. Windows requires closing
 // the destination handle immediately before the atomic rename.
-struct ProfileRead {
+struct ReadHandle {
     HANDLE handle=INVALID_HANDLE_VALUE;
-    std::string bytes;
-    ProfileRead()=default;
-    ProfileRead(const ProfileRead&)=delete;
-    ProfileRead& operator=(const ProfileRead&)=delete;
+    ReadHandle()=default;
+    ReadHandle(const ReadHandle&)=delete;
+    ReadHandle& operator=(const ReadHandle&)=delete;
     void Close() {
         if(handle!=INVALID_HANDLE_VALUE) CloseHandle(handle);
         handle=INVALID_HANDLE_VALUE;
     }
-    ~ProfileRead(){Close();}
-    bool Open(const fs::path& target,bool world=false) {
+    ~ReadHandle(){Close();}
+};
+struct ProfileRead:ReadHandle {
+    std::string bytes;
+    bool Open(const fs::path& target) {
         if(!Safe(target.parent_path().parent_path()) || !Safe(target.parent_path())) return false;
-        const DWORD share=FILE_SHARE_READ | (world ? FILE_SHARE_WRITE|FILE_SHARE_DELETE : 0);
-        handle=CreateFileW(target.c_str(),GENERIC_READ,share,nullptr,
+        handle=CreateFileW(target.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,
                            OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
         if(handle==INVALID_HANDLE_VALUE) {
             const auto code=GetLastError();
@@ -142,30 +174,94 @@ struct ProfileRead {
         BY_HANDLE_FILE_INFORMATION info{};
         if(!GetFileInformationByHandle(handle,&info) ||
            (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)) ||
-           info.nFileSizeHigh || !info.nFileSizeLow || info.nFileSizeLow>(world ? 8*1024*1024 : maxRecord)) return false;
+           info.nFileSizeHigh || !info.nFileSizeLow || info.nFileSizeLow>maxRecord) return false;
         bytes.resize(info.nFileSizeLow);
         DWORD got=0;
         if(!ReadFile(handle,bytes.data(),info.nFileSizeLow,&got,nullptr) || got!=info.nFileSizeLow) return false;
-        if(!world) return true;
-        WIN32_FILE_ATTRIBUTE_DATA latest{};
-        return GetFileAttributesExW(target.c_str(),GetFileExInfoStandard,&latest) &&
-               latest.nFileSizeLow==got && !latest.nFileSizeHigh &&
-               !CompareFileTime(&info.ftLastWriteTime,&latest.ftLastWriteTime) &&
-               !CompareFileTime(&info.ftCreationTime,&latest.ftCreationTime);
+        return true;
     }
 };
 // Data.cin has no guaranteed immutable world ID. Match its last observed
 // contents on entry, then follow normal in-session saves until menu return.
-// This FNV-1a checksum is a local change detector, not authentication.
-uint64_t WorldStamp(){
-    if(!account || slot<0 || Account()!=account) return 0;
-    ProfileRead file;
-    if(!file.Open(Local()/L"Forager"/(L"saveData"+std::to_wstring(slot))/L"Data.cin",true)
-       || file.bytes.empty()) return 0;
-    if(!files::IsCompleteCinder(reinterpret_cast<const uint8_t*>(file.bytes.data()),file.bytes.size())) return 0;
-    uint64_t value=14695981039346656037ull;
-    for(unsigned char c:file.bytes) { value^=c; value*=1099511628211ull; }
-    return value ? value : 1;
+enum class WorldIssue { None, Waiting, Busy, Incomplete, Oversize };
+WorldIssue issue=WorldIssue::Waiting, reported=WorldIssue::None;
+struct Revision {
+    BY_HANDLE_FILE_INFORMATION info{};
+    LONGLONG changed=0;
+    bool operator==(const Revision& other) const {
+        const auto& b=other.info;
+        return changed==other.changed && info.nFileSizeLow==b.nFileSizeLow &&
+            info.dwVolumeSerialNumber==b.dwVolumeSerialNumber &&
+            info.nFileIndexHigh==b.nFileIndexHigh && info.nFileIndexLow==b.nFileIndexLow &&
+            !CompareFileTime(&info.ftLastWriteTime,&b.ftLastWriteTime) &&
+            !CompareFileTime(&info.ftCreationTime,&b.ftCreationTime);
+    }
+};
+struct WorldRead:ReadHandle {
+    Revision revision;
+    WorldIssue Open(const fs::path& file){
+        // Never block a native autosave or atomic rename.
+        handle=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+            nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+        if(handle==INVALID_HANDLE_VALUE){
+            const auto code=GetLastError();
+            return (code==ERROR_FILE_NOT_FOUND || code==ERROR_PATH_NOT_FOUND) ? WorldIssue::Waiting : WorldIssue::Busy;
+        }
+        auto& i=revision.info;
+        if(!GetFileInformationByHandle(handle,&i) ||
+           (i.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))) return WorldIssue::Busy;
+        if(i.nFileSizeHigh || i.nFileSizeLow>worldLimit) return WorldIssue::Oversize;
+        if(!i.nFileSizeLow) return WorldIssue::Incomplete;
+        FILE_BASIC_INFO basic{};
+        if(GetFileInformationByHandleEx(handle,FileBasicInfo,&basic,sizeof(basic)))
+            revision.changed=basic.ChangeTime.QuadPart;
+        return WorldIssue::None;
+    }
+};
+struct ObservedWorld {
+    Revision revision;
+    uint64_t digest=0;
+    ULONGLONG until=0;
+} observed;
+uint64_t Unavailable(WorldIssue why){
+    issue=why;
+    observed={};
+    return 0;
+}
+uint64_t WorldStamp(bool fresh=false){
+    if(!account || slot<0 || Account()!=account) return Unavailable(WorldIssue::Busy);
+    const auto target=Local()/L"Forager"/(L"saveData"+std::to_wstring(slot))/L"Data.cin";
+    if(!Safe(target.parent_path().parent_path()) || !Safe(target.parent_path())) return Unavailable(WorldIssue::Busy);
+    WorldRead input;
+    issue=input.Open(target);
+    if(issue!=WorldIssue::None) return Unavailable(issue);
+    const auto& r=input.revision;
+    const auto& info=r.info;
+    // Reopen every time so a missing, locked or replaced file is detected.
+    // Reuse a large digest only inside this session with an unchanged file
+    // ID and Windows change time. Recompute on entry, exit and periodically.
+    const auto now=GetTickCount64();
+    constexpr DWORD chunk=1024u*1024; // fits the maximum 65535-entry Cinder table
+    if(!fresh && info.nFileSizeLow>=chunk && r.changed && (info.nFileIndexHigh || info.nFileIndexLow) &&
+       observed.digest && now<observed.until && observed.revision==r) return observed.digest;
+    DWORD left=info.nFileSizeLow;
+    std::unique_ptr<uint8_t[]> buffer(new(std::nothrow) uint8_t[left<chunk ? left : chunk]);
+    if(!buffer) return Unavailable(WorldIssue::Busy);
+    WorldDigest digest;
+    while(left){
+        const DWORD n=left<chunk ? left : chunk;
+        DWORD got=0;
+        if(!ReadFile(input.handle,buffer.get(),n,&got,nullptr) || got!=n) return Unavailable(WorldIssue::Busy);
+        if(left==info.nFileSizeLow && !files::IsCompleteCinderHeader(buffer.get(),n,left))
+            return Unavailable(WorldIssue::Incomplete);
+        digest.Add(buffer.get(),n);
+        left-=n;
+    }
+    // Check the path as well as the original handle in case of replacement.
+    WorldRead latest;
+    if(latest.Open(target)!=WorldIssue::None || !(latest.revision==r)) return Unavailable(WorldIssue::Busy);
+    observed={r,digest.Finish(),now+60000};
+    return observed.digest;
 }
 // Keep the v2 controls file readable after rolling back to 0.7. Pace is
 // a machine preference, independent of the world and partner save format.
@@ -191,13 +287,75 @@ bool CommitPace(const fs::path& root,int pace) {
     file.Close();
     return Write(target,"v1 "+std::to_string(pace)+"\n");
 }
+// Remain compatible with both the 1.2 controls and the XP preference.
+constexpr wchar_t balanceFile[]=L"balance.txt";
+bool ParseBalance(const std::string& bytes,Settings& c) {
+    std::istringstream stream(bytes);
+    stream.imbue(std::locale::classic());
+    balance::Rules r;
+    int measure=0;
+    std::string version;
+    if(!(stream>>version>>r.normal>>r.boss>>r.together>>r.rescue>>measure) ||
+       version!="v1" || !r.Valid() || !Valid(measure,1)) return false;
+    stream>>std::ws;
+    if(!stream.eof()) return false;
+    c.combat=r;c.measure=measure;
+    return true;
+}
+bool CommitBalance(const fs::path& root,const Settings& c) {
+    const auto target=root/balanceFile;
+    ProfileRead file;
+    Settings old;
+    const auto& r=c.combat;
+#ifdef COUCH_FOUR
+    old.measure=0; // Default for a two-player install without balance.txt.
+#endif
+    if(!r.Valid() || !Valid(c.measure,1) || !file.Open(target) ||
+       (!file.bytes.empty() && !ParseBalance(file.bytes,old))) return false;
+#ifdef COUCH_FOUR
+    const int measure=old.measure; // Never change the other branch's opt-in.
+#else
+    const int measure=c.measure;
+#endif
+    if(old.combat==r && old.measure==measure) return true;
+    file.Close();
+    return Write(target,"v1 "+std::to_string(r.normal)+" "+std::to_string(r.boss)+" "+
+        std::to_string(r.together)+" "+std::to_string(r.rescue)+" "+std::to_string(measure)+"\n");
+}
+#ifdef COUCH_FOUR
+constexpr wchar_t measureFile[]=L"party-measure.txt";
+bool ReadMeasure(const fs::path& root, ProfileRead& file, int& value) {
+    value=Settings{}.measure;
+    return file.Open(root/measureFile) &&
+        (file.bytes.empty() || (ParsePace(file.bytes,value) && Valid(value,1)));
+}
+bool CommitMeasure(const fs::path& root,int measure) {
+    ProfileRead file;
+    int previous=0;
+    if(!Valid(measure,1) || !ReadMeasure(root,file,previous)) return false;
+    if(previous==measure) return true;
+    file.Close();
+    return Write(root/measureFile,"v1 "+std::to_string(measure)+"\n");
+}
+#endif
 Settings LoadConfig(){
     auto root=Root();
-    ProfileRead file,pace;
+    ProfileRead file,pace,combat;
     Settings c;
+#ifdef COUCH_FOUR
+    c.bags=0;
+#endif
     if(root.empty()) return c;
     if(!file.Open(root/L"controls.txt") || !ParseConfig(file.bytes,c)) c={};
     if(pace.Open(root/paceFile)) ParsePace(pace.bytes,c.xpPace);
+    if(combat.Open(root/balanceFile)) ParseBalance(combat.bytes,c);
+#ifdef COUCH_FOUR
+    ProfileRead measure;
+    if(!ReadMeasure(root,measure,c.measure)) c.measure=0;
+    // v2 stored ownership labels within the native total. Dropping
+    // the labels exposes every item exactly once, with no grants.
+    c.bags=0;
+#endif
     return c;
 }
 bool CommitConfig(const fs::path& target,const std::string& bytes){
@@ -211,10 +369,16 @@ bool CommitConfig(const fs::path& target,const std::string& bytes){
     current.Close();
     return Write(target,bytes);
 }
-bool ParsePartner(const std::string& bytes,Partner& p,uint64_t* world=nullptr){
-    if(bytes.empty() || bytes.size()>maxRecord) return false;
-    std::istringstream in(bytes);
-    in.imbue(std::locale::classic());
+bool ReadWorldEnd(std::istream& in,std::string tag,uint64_t* world){
+    uint64_t worldId=0;
+    if(tag=="world"){
+        in>>std::ws;
+        if(!world || in.peek()<'0' || in.peek()>'9' || !(in>>worldId>>tag) || !worldId) return false;
+    }
+    if(world) *world=worldId;
+    return tag=="end";
+}
+bool ReadPartner(std::istream& in,Partner& p,uint64_t* world){
     std::string tag;
     int count=0;
     if(!(in>>tag>>p.hp>>p.hpMax>>p.energy>>p.energyMax>>p.x>>p.y>>p.tool>>p.level>>p.xp>>p.cosmetic>>count) ||
@@ -231,40 +395,64 @@ bool ParsePartner(const std::string& bytes,Partner& p,uint64_t* world=nullptr){
         if(!(in>>p.personalLevel>>p.personalXP>>tag) || p.personalLevel<1 || p.personalLevel>10000 ||
            !Valid(p.personalXP,10*p.personalLevel)) return false;
     }
-    uint64_t observed=0;
-    if(tag=="world" && (!(in>>observed>>tag) || !observed)) return false;
-    if(world) *world=observed;
-    if(tag!="end") return false;
+    return ReadWorldEnd(in,tag,world);
+}
+bool ParsePartner(const std::string& bytes,Partner& p,uint64_t* world=nullptr){
+    if(bytes.empty() || bytes.size()>maxPartner) return false;
+    std::istringstream in(bytes);
+    in.imbue(std::locale::classic());
+    uint64_t discarded=0;
+    if(!ReadPartner(in,p,world?world:&discarded)) return false;
+    in>>std::ws;
+    return in.eof();
+}
+bool ParseRecord(const std::string& bytes,Guests& members,bool partyFile,uint64_t* world=nullptr){
+    if(!partyFile) return ParsePartner(bytes,members[0],world);
+    if(bytes.empty() || bytes.size()>maxRecord) return false;
+    std::istringstream in(bytes);
+    in.imbue(std::locale::classic());
+    std::string tag;
+    if(!(in>>tag) || tag!="party-v1") return false;
+    for(int i=0;i<3;++i) {
+        int seat=0;
+        if(!(in>>tag>>seat) || tag!="seat" || seat!=i+2 ||
+           !ReadPartner(in,members[i],nullptr)) return false;
+    }
+    uint64_t discarded=0;
+    if(!(in>>tag) || !ReadWorldEnd(in,tag,world?world:&discarded)) return false;
     in>>std::ws;
     return in.eof();
 }
 // A replaced world keeps its original profile and .previous in place.
 // Each additional world gets a distinct filename. Find its current stamp
 // inside the record because every normal autosave can change the bytes.
-bool Load(){
+bool Load(const fs::path& base,bool partyFile){
+    path=base;
     ProfileRead current;
     if(!current.Open(path)) return false;
-    Partner p;
+    Guests loaded{};
     uint64_t found=0;
-    if(!current.bytes.empty() && !ParsePartner(current.bytes,p,&found)) return false;
+    if(!current.bytes.empty() && (!ParseRecord(current.bytes,loaded,partyFile,&found) ||
+                                   (partyFile && !found))) return false;
     if(found!=stamp){
-        const auto prefix=basePath.stem().wstring()+L"-W";
-        const auto parent=basePath.parent_path();
+        const auto prefix=base.stem().wstring()+L"-W";
+        const auto parent=base.parent_path();
         std::error_code ec;
         if(fs::exists(parent,ec)){
             fs::directory_iterator it(parent,ec);
             for(;!ec && it!=fs::directory_iterator();it.increment(ec)){
                 const auto& file=it->path();
                 if(file.extension()!=L".txt" || file.filename().wstring().compare(0,prefix.size(),prefix)!=0) continue;
-                Partner candidate;
+                Guests candidate{};
                 ProfileRead alt;
                 uint64_t id=0;
-                if(!alt.Open(file) || !ParsePartner(alt.bytes,candidate,&id)) return false;
+                if(!alt.Open(file) || !ParseRecord(alt.bytes,candidate,partyFile,&id) ||
+                   (partyFile && !id)) return false;
                 if(id!=stamp) continue;
                 if(found==stamp) return false; // ambiguous copies
                 found=id;
                 path=file;
-                p=std::move(candidate);
+                loaded=std::move(candidate);
                 current.bytes=std::move(alt.bytes);
             }
         }
@@ -294,20 +482,50 @@ bool Load(){
     // replace a previously unseen record, or overwrite live changes with it.
     if(dirty) return false;
     committed=std::move(current.bytes);
-    if(!Config().progression){p.level=p.personalLevel;p.xp=p.personalXP;}
-    data=std::move(p);
-    Log("couch: restored p2 slot %d level %d xp %d health %.1f energy %.1f tool %d stacks %u",slot,data.level,data.xp,data.hp,data.energy,data.tool,unsigned(data.items.size()));
+    if(!Config().progression) for(auto& p:loaded){p.level=p.personalLevel;p.xp=p.personalXP;}
+    guests=std::move(loaded);
+    expanded=partyFile;
+    Log("couch: restored %s profile slot %d",expanded?"party":"p2",slot);
     return true;
+}
+bool LoadWorld(){
+#ifdef COUCH_FOUR
+    // A party revision wins over a retained two-player migration source
+    // only when the world stamp matches. Never trust a stale sibling.
+    auto name=basePath.filename().wstring();
+    name.replace(0,std::wstring_view(L"player2").size(),L"party");
+    if(!Load(basePath.parent_path()/name,true)) return false;
+    partyPath=path;
+    if(expanded) return true;
+    const bool separateParty=separateWorld;
+    separateWorld=false;
+    if(!Load(basePath,false)) return false;
+    if(separateParty && committed.empty()) separateWorld=true;
+    return true;
+#else
+    return Load(basePath,false);
+#endif
+}
+bool PartyRecord(){
+    return expanded || expanding || (blocked && path.filename().wstring().find(L"party-")==0);
+}
+void ProfileNotice(std::string message) {
+    if(PartyRecord()){
+        const auto i=message.find("P2");
+        if(i!=std::string::npos) message.replace(i,2,"Party");
+        else if(message.find("p2 ")==0) message.replace(0,2,"party");
+    }
+    Notify(message);
 }
 void Bind(){
     basePath=Identity(slot);
-    stamp=basePath.empty()?0:WorldStamp();
+    stamp=basePath.empty()?Unavailable(WorldIssue::Waiting):WorldStamp(true);
     if(!stamp) return;
     path=basePath;
-    if(!Load()){
+    if(!LoadWorld()){
         blocked=true;
-        Log("couch: p2 profile unavailable, original preserved slot %d",slot);
-        Notify("p2 profile unreadable");
+        Log("couch: profile unavailable, original preserved slot %d",slot);
+        ProfileNotice("p2 profile unreadable");
     }
 }
 bool Publish(const fs::path& target,const std::string& bytes,ProfileRead& current,bool rescue=false){
@@ -334,8 +552,8 @@ bool RememberPrevious(){
     ProfileRead previous;
     if(!previous.Open(Previous())) return false;
     if(previous.bytes==committed) return true;
-    Partner checked;
-    if(!previous.bytes.empty() && !ParsePartner(previous.bytes,checked)) return false;
+    Guests checked{};
+    if(!previous.bytes.empty() && !ParseRecord(previous.bytes,checked,expanded)) return false;
     return Publish(Previous(),committed,previous);
 }
 struct ProfileLock {
@@ -349,8 +567,8 @@ struct ProfileLock {
     ~ProfileLock(){if(handle!=INVALID_HANDLE_VALUE) CloseHandle(handle);}
 };
 bool Commit(const std::string& bytes,bool metadataOnly=false){
-    Partner checked;
-    if(!ParsePartner(bytes,checked)) return false;
+    Guests checked{};
+    if(!ParseRecord(bytes,checked,expanded || expanding)) return false;
     if(!Safe(path.parent_path().parent_path()) || !Safe(path.parent_path())) return false;
     std::error_code ec;
     if(committed.empty()) fs::create_directories(path.parent_path(),ec);
@@ -360,10 +578,25 @@ bool Commit(const std::string& bytes,bool metadataOnly=false){
     ProfileRead current;
     if(!current.Open(path)) return false;
     if(current.bytes!=committed) {
-        Log("couch: P2 profile changed outside this session, preserving disk copy slot %d",slot);
+        Log("couch: profile changed outside this session, preserving disk copy slot %d",slot);
         blocked=true;
         return false;
     }
+#ifdef COUCH_FOUR
+    if(expanding && !expanded) {
+        // Keep the old v1 record and .previous exactly as rollback found
+        // them. Hold its lock and read handle until the new primary exists.
+        if(partyPath.empty() || partyPath.parent_path()!=path.parent_path()) return false;
+        ProfileRead dest,older;
+        if(!dest.Open(partyPath) || !dest.bytes.empty() ||
+           !older.Open(fs::path(partyPath).concat(L".previous")) || !older.bytes.empty() ||
+           !Publish(partyPath,bytes,dest)) return false;
+        path=partyPath;
+        expanded=true;
+        committed=bytes;
+        return true;
+    }
+#endif
     if(bytes==committed) return true;
     if(committed.empty()){
         ProfileRead older;
@@ -371,7 +604,7 @@ bool Commit(const std::string& bytes,bool metadataOnly=false){
     } else if(!metadataOnly && Config().backups && !RememberPrevious() && !previousWarned) {
         // A damaged/locked older copy stays intact. The verified primary can
         // still be updated independently, just as when snapshots are disabled.
-        Log("couch: previous P2 revision unavailable slot %d",slot);
+        Log("couch: previous profile revision unavailable slot %d",slot);
         Notify("check backup folder");
         previousWarned=true;
     }
@@ -379,15 +612,25 @@ bool Commit(const std::string& bytes,bool metadataOnly=false){
     committed=bytes;
     return true;
 }
-std::string Serialize(uint64_t world){
-    std::ostringstream s;
-    s.imbue(std::locale::classic());
-    s<<std::setprecision(9)<<"v1 "<<data.hp<<" "<<data.hpMax<<" "<<data.energy<<" "<<data.energyMax<<" "<<(inDungeon?0:data.x)<<" "<<(inDungeon?0:data.y)<<" "
+void PutPartner(std::ostream& s,const Partner& data,bool clearLocation){
+    s<<std::setprecision(9)<<"v1 "<<data.hp<<" "<<data.hpMax<<" "<<data.energy<<" "<<data.energyMax<<" "<<(clearLocation?0:data.x)<<" "<<(clearLocation?0:data.y)<<" "
         <<data.tool<<" "<<data.level<<" "<<data.xp<<" "<<data.cosmetic<<" "<<data.items.size()<<"\n";
     for(auto& it:data.items) s<<it.first<<" "<<it.second<<"\n";
     const int level=Config().progression ? data.personalLevel : data.level;
     const int xp=Config().progression ? data.personalXP : data.xp;
     s<<"personal "<<level<<" "<<xp<<"\n";
+}
+std::string Serialize(uint64_t world){
+    std::ostringstream s;
+    s.imbue(std::locale::classic());
+    if(expanded || expanding) {
+        s<<"party-v1\n";
+        for(int i=0;i<3;++i) {
+            s<<"seat "<<i+2<<"\n";
+            PutPartner(s,guests[i],(inDungeonSeats&(1u<<i))!=0);
+            s<<"end\n";
+        }
+    } else PutPartner(s,guests[0],inDungeon);
     if(world) s<<"world "<<world<<"\n";
     s<<"end\n";
     return s ? s.str() : std::string();
@@ -400,43 +643,60 @@ bool Rescue(){
     const auto folder=root/L"Recovery";
     if(root.empty() || !Safe(root.parent_path()) || !Safe(root) || !Safe(folder)) return false;
     auto bytes=Serialize(0);
-    Partner checked;
-    if(!ParsePartner(bytes,checked)) return false;
+    Guests checked{};
+    if(!ParseRecord(bytes,checked,expanded || expanding)) return false;
     std::error_code ec;
     fs::create_directories(folder,ec);
     if(ec || !Safe(root.parent_path()) || !Safe(root) || !Safe(folder)) return false;
     FILETIME now{};
     GetSystemTimeAsFileTime(&now);
     const auto time=(ULONGLONG(now.dwHighDateTime)<<32) | now.dwLowDateTime;
-    const auto filename=L"recovery-"+std::to_wstring(account)+L"-"+std::to_wstring(slot)+L"-"+
-                        std::to_wstring(time)+L"-"+std::to_wstring(GetCurrentProcessId())+L".txt";
-    ProfileRead absent;
-    return Publish(folder/filename,bytes,absent,true);
+    // Two quick failures can fall in one clock tick. Never replace the first
+    // recovery or change the filename format expected by the recovery tool.
+    for(unsigned attempt=0;attempt<16;++attempt){
+        const auto filename=(expanded || expanding?L"party-recovery-":L"recovery-")+std::to_wstring(account)+L"-"+std::to_wstring(slot)+L"-"+
+                            std::to_wstring(time+attempt)+L"-"+std::to_wstring(GetCurrentProcessId())+L".txt";
+        const auto target=folder/filename;
+        if(GetFileAttributesW(target.c_str())!=INVALID_FILE_ATTRIBUTES) continue;
+        ProfileRead absent;
+        if(Publish(target,bytes,absent,true)) return true;
+        if(GetFileAttributesW(target.c_str())==INVALID_FILE_ATTRIBUTES) break;
+    }
+    return false;
 }
 void Waiting(){
     const auto now=GetTickCount64();
-    if(!pendingWarned || now>=pendingReminder) {
-        Notify("P2 profile waiting for world save");
-        Log("couch: P2 profile waiting for save directory and Data.cin in slot %d",slot);
+    if(!pendingWarned || reported!=issue || now>=pendingReminder) {
+        const char* message="P2 profile waiting for world save";
+        if(issue==WorldIssue::Oversize) message="P2 save off - Data.cin over 64 MiB";
+        if(issue==WorldIssue::Incomplete) message="P2 save pending - incomplete file";
+        if(issue==WorldIssue::Busy) message="P2 save pending - file busy";
+        ProfileNotice(message);
+        Log("couch: %s in slot %d",message,slot);
+        reported=issue;
         pendingReminder=now+60000;
     }
     pendingWarned=true;
 }
-void Flush(){
+void Flush(bool final=false){
     if(blocked || (!dirty && committed.empty())) return;
     if(path.empty()) { if(account && Account()==account) Waiting(); return; }
     if(Identity(slot)!=basePath) {
         if(!identityWarned) {
-            Log("couch: save folder changed, P2 write suspended for slot %d",slot);
-            Notify("p2 profile write failed");
+            Log("couch: save folder changed, profile write suspended for slot %d",slot);
+            ProfileNotice("p2 profile write failed");
         }
         identityWarned=true;
         return;
     }
     identityWarned=false;
-    const auto current=WorldStamp();
+    const auto current=WorldStamp(final);
     if(!current) { Waiting(); return; }
-    if(!dirty && stamp==current) return;
+    if(!dirty && stamp==current) {
+        if(pendingWarned) ProfileNotice("P2 profile saved");
+        pendingWarned=false;
+        return;
+    }
     // Keep an already-loaded partner associated during solo saves and
     // after they leave. Do not change their stats or rotate .previous.
     std::string bytes;
@@ -448,54 +708,91 @@ void Flush(){
     } else bytes=Serialize(current);
     if(Commit(bytes,!dirty)) {
         stamp=current;
-        if(pendingWarned) Notify("P2 profile saved");
+        if(pendingWarned) ProfileNotice("P2 profile saved");
         pendingWarned=false;
-        if(dirty && !Config().progression) {data.personalLevel=data.level;data.personalXP=data.xp;}
+        if(dirty && !Config().progression) for(auto& data:guests) {
+            data.personalLevel=data.level;
+            data.personalXP=data.xp;
+        }
+        expanding=false;
         dirty=false;
         writeWarned=false;
     } else if(!writeWarned) {
-        Log("couch: failed to commit p2 profile");
-        Notify("p2 profile write failed");
+        Log("couch: failed to commit profile");
+        ProfileNotice("p2 profile write failed");
         writeWarned=true;
     }
 }
 }
 Settings& Config(){ static Settings c=LoadConfig();return c; }
-Partner& Data(){return data;}
+#ifdef COUCH_FOUR
+Partner& Data(int seat){return guests.at(size_t(seat-2));}
+Partner& Data(){return Data(party::Seat());}
+void Dirty(int seat){
+    if(seat<2 || seat>4) return;
+    if(seat>2 && !expanded) expanding=true;
+    if(inDungeon) inDungeonSeats|=1u<<(seat-2);
+    dirty=true;
+}
+void Dirty(){Dirty(party::Seat());}
+#else
+Partner& Data(){return guests[0];}
 void Dirty(){dirty=true;}
+#endif
 void SaveSettings(){
     const auto& c=Config();
     std::ostringstream s;
     s.imbue(std::locale::classic());
     s<<"v2 "<<c.enabled<<" "<<c.view<<" "<<c.bags<<" "<<c.color1<<" "<<c.color2<<" "<<c.friendly<<" "<<c.difficulty<<" "<<c.progression<<" "<<c.hud<<" "<<c.swap<<" "<<c.rumble<<" "<<c.dutch<<" "<<c.backups<<"\n";
     auto root=Root();
-    if(root.empty() || !s || !CommitConfig(root/L"controls.txt",s.str()) || !CommitPace(root,c.xpPace))
+    if(root.empty() || !s || !CommitConfig(root/L"controls.txt",s.str()) || !CommitPace(root,c.xpPace) ||
+       !CommitBalance(root,c)
+#ifdef COUCH_FOUR
+       || !CommitMeasure(root,c.measure)
+#endif
+       )
         Notify("settings write failed");
     else Log("couch: team xp pace %d settings %s",c.xpPace,s.str().c_str());
 }
 void BeforeJoin(){
+    if(!account && slot>=0 && !VerifyPendingOwner()) unverifiedJoin=true;
     if(slot>=0 && (!account || Account()!=account)){
-        if(!identityWarned || !couch::Active()) Notify("P2 save off - check Steam profile");
+        if(!identityWarned || !couch::Active()) ProfileNotice("P2 save off - check Steam profile");
         identityWarned=true;
         return;
     }
+    // A first autosave or read lock can clear before the next 2 s poll.
+    // Retry while the seat is still untouched, before spawning P2 dirties it.
+    if(slot>=0 && path.empty() && !blocked && !dirty && !couch::Active()) Bind();
     // Joined() clears the loading-screen toast. Reissue it when the
     // player actually joins, without repeating it on every periodic check.
-    if(blocked && !couch::Active()) Notify("p2 profile unreadable");
+    if(blocked && !couch::Active()) ProfileNotice("p2 profile unreadable");
     if(slot>=0 && path.empty()) {
         if(!couch::Active()) pendingReminder=0;
         Waiting();
         return;
     }
     if(separateWorld && !blocked && !couch::Active()) Notify("New P2 profile - old copy kept");
-    if(blocked || !Config().backups || slot<0 || GetTickCount64()<backupAt) return;
-    if(Identity(slot)==basePath && Snapshot(slot,path)){
+    if(blocked || !Config().backups || slot<0 || GetTickCount64()<backupAt || couch::Reviving()) return;
+    // Validate the on-disk pair, not the current in-memory character. During
+    // an autosave the world may advance before its matching P2 commit.
+    Guests check{};
+    uint64_t bound=0;
+    auto result=BackupResult::Changed;
+    if(Identity(slot)==basePath && (committed.empty() || (ParseRecord(committed,check,expanded,&bound) && bound==stamp)))
+        result=Snapshot(slot,path,stamp,committed);
+    if(result==BackupResult::Saved){
         backupAt=GetTickCount64()+20*60*1000;
         backupWarned=false;
     } else {
-        backupAt=GetTickCount64()+60*1000;
-        Log("couch: backup deferred slot %d",slot);
-        if(!backupWarned) Notify("check backup folder");
+        backupAt=GetTickCount64()+(result==BackupResult::Changed?10000:60000);
+        const char* message="check backup folder";
+        if(result==BackupResult::Changed) message="P2 backup waiting for matching save";
+        if(result==BackupResult::Oversize) message="backup off - world over 64 MiB";
+        if(result==BackupResult::Budget) message="backup folder at 512 MiB limit";
+        if(result==BackupResult::Space) message="backup paused - low disk space";
+        Log("couch: backup deferred slot %d - %s",slot,message);
+        if(!backupWarned) ProfileNotice(message);
         backupWarned=true;
     }
 }
@@ -507,20 +804,29 @@ void BeginFrame(yyc::CInstance* p){
     const double raw=yyc::ToReal(*v);
     if(!(raw>=0 && raw<=99 && raw==std::floor(raw))) return;
     int now=int(raw);
-    if(slot!=now) {
+    const bool opening=slot!=now;
+    if(opening) {
         EndSession();
         slot=now;
-        account=Account();
-        if(!account) Log("couch: unverified save owner, P2 persistence suspended for slot %d",slot);
+        account=Account(&firstUser);
+        if(!account) Log("couch: unverified save owner, profile persistence suspended for slot %d",slot);
     }
     // Tick restores the overworld actor after this frame's first possible flush.
-    if(inDungeon && room==yyc::kRoomGame) data.x=data.y=0;
+    if(inDungeon && room==yyc::kRoomGame) {
+        // Never leak one actor's dungeon coordinates into a later flush
+        // caused by another guest. A partner at home keeps their position.
+        for(int i=0;i<3;++i)
+            if(!(expanded || expanding) || (inDungeonSeats&(1u<<i))) guests[i].x=guests[i].y=0;
+        inDungeonSeats=0;
+    }
     inDungeon=room!=yyc::kRoomGame;
     if(GetTickCount64()<next) return;
     next=GetTickCount64()+2000;
+    if(!opening && !account) VerifyPendingOwner();
     if(path.empty()) Bind();
     if(account && failedOwner==account && failedSlot==slot && Account()==account){
-        Notify(failedSaved ? "Last P2 profile in Recovery" : "Last P2 profile save failed");
+        if(failedParty) Notify(failedSaved ? "Last party profile in Recovery" : "Last party profile save failed");
+        else Notify(failedSaved ? "Last P2 profile in Recovery" : "Last P2 profile save failed");
         failedOwner=0;
     }
     Flush();
@@ -529,20 +835,29 @@ void BeginFrame(yyc::CInstance* p){
 void EndSession(){
     if(slot<0) return;
     if(path.empty() && dirty) Bind();
-    Flush();
+    Flush(true);
     if(dirty){
         const bool kept=Rescue();
-        Log("couch: P2 final write failed for slot %d, manual recovery copy %s",slot,kept?"saved":"unavailable");
+        Log("couch: final profile write failed for slot %d, manual recovery copy %s",slot,kept?"saved":"unavailable");
         if(account && Account()==account){
             failedOwner=account;
             failedSlot=slot;
             failedSaved=kept;
+            failedParty=expanded || expanding;
         }
     }
-    stamp=0; basePath.clear(); pendingReminder=0; pendingWarned=separateWorld=false;
-    Log("couch: closed p2 slot %d dirty %d",slot,int(dirty));
+    stamp=0; observed={}; issue=WorldIssue::Waiting; reported=WorldIssue::None;
+    basePath.clear(); pendingReminder=0; pendingWarned=separateWorld=false;
+    Log("couch: closed profile slot %d dirty %d",slot,int(dirty));
     backupAt=0;backupWarned=identityWarned=writeWarned=previousWarned=false;
     inDungeon=false;
-    slot=-1;account=0;dirty=blocked=false;next=0;path.clear();committed.clear();data={};ResetPanel();
+    firstUser=0;unverifiedJoin=false;
+    slot=-1;account=0;dirty=blocked=false;next=0;path.clear();committed.clear();guests={};
+#ifdef COUCH_FOUR
+    partyPath.clear();
+#endif
+    expanded=expanding=false;
+    inDungeonSeats=0;
+    ResetPanel();
 }
 }

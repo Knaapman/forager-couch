@@ -8,10 +8,14 @@ $original=$worker.PriorityClass
 try {
     $worker.PriorityClass='Idle'
     $total=0
-    $required=@{input=12; bag=123; actor=57; view=16; craft=35; place=11; save=22; backup=4; learn=10; xp=13; dig=10; meals=13}
-    foreach($part in 'input','bag','actor','view','craft','place','save','backup','learn','xp','dig','meals') {
-        $script=Join-Path $PSScriptRoot ("couch_"+$part+"_test\run.cmd")
-        $report=@(& $script)
+    $required=@{input=49; bag=165; actor=94; view=53; motion=16; hud=23; craft=147; trade=15; place=32; save=31; backup=6; learn=10; xp=16; dig=10; meals=23; combat=25; buffs=15; spawn=8; party=31; saveParty=38; mealsParty=43}
+    $suites=@('input','bag','actor','view','motion','hud','craft','trade','place','save','backup','learn','xp','dig','meals','combat','buffs','spawn','saveParty','mealsParty','party')
+    foreach($part in $suites) {
+        $name=$part -creplace 'Party$',''
+        $script=Join-Path $PSScriptRoot ("couch_"+$name+"_test\run.cmd")
+        if($part -eq 'motion') { $script=Join-Path $PSScriptRoot 'couch_view_test\motion.cmd' }
+        if($part -eq 'hud') { $script=Join-Path $PSScriptRoot 'couch_view_test\hud.cmd' }
+        $report=if($name -cne $part){@(& $script party)}else{@(& $script)}
         $exit=$LASTEXITCODE
         $passed=@($report | Where-Object {$_ -match '^PASS'}).Count
         if($exit -ne 0 -or $passed -lt $required[$part]) {
@@ -22,12 +26,17 @@ try {
         Write-Output "$part passed $passed $unit"
         $total+=$passed
     }
+    $recovery=@(& (Join-Path $PSScriptRoot 'couch_save_test\Recover.ps1') -SelfTest)
+    $recoveryChecks=@($recovery | Where-Object {$_ -match '^PASS'}).Count
+    if($recoveryChecks -lt 2) { throw 'Offline recovery fixture returned too few passing checks' }
+    Write-Output "recovery passed $recoveryChecks groups"
+    $total+=$recoveryChecks
     $deploy=@(& (Join-Path $PSScriptRoot 'deploy_test\run.ps1'))
     $installedChecks=@($deploy | Where-Object {$_ -match '^PASS'}).Count
-    if($installedChecks -lt 12) { throw 'Offline installer fixture returned too few passing checks' }
+    if($installedChecks -lt 28) { throw 'Offline installer fixture returned too few passing checks' }
     Write-Output "deployment passed $installedChecks groups"
     $total+=$installedChecks
-    Write-Output "All thirteen offline suites passed ($total groups). This command checks simulated cases only."
+    Write-Output "All $($suites.Count+2) offline runs passed ($total group results across builds). This command checks simulated cases only."
 } finally {
     $worker.PriorityClass=$original
 }

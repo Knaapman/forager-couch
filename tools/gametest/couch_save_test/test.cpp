@@ -14,8 +14,9 @@ namespace home = coop::home;
 static DWORD account = 0;
 static int room = yyc::kRoomGame;
 static double slotNumber = 3;
-static int snapshots = 0;
+static bool active = false, reviving = false;
 static int notices = 0;
+static std::string lastNotice;
 #define CHECK(expr) do { if (!(expr)) throw std::runtime_error( \
     "line " + std::to_string(__LINE__) + " failed: " #expr); } while (0)
 
@@ -35,14 +36,16 @@ double ToReal(const RValue& v) { return v.real; }
 }
 namespace coop {
 void Log(const char*, ...) {}
-namespace couch { bool Active() { return false; } }
+namespace couch {
+bool Active() { return active; }
+bool Reviving() { return reviving; }
+}
 namespace home {
 #ifndef COUCH_ACCOUNT_PROBE
 DWORD TestActiveAccount() { return ::account; }
 #endif
-bool Snapshot(int, const fs::path&) { ++snapshots; return true; }
 void ResetPanel() {}
-void Notify(const std::string&, int) { ++notices; }
+void Notify(const std::string& message, int) { lastNotice=message; ++notices; }
 }
 }
 
@@ -168,6 +171,31 @@ static void run(const fs::path& root) {
     CHECK(state(profiles) == saved);
     std::cout << "PASS two accounts, same slot and creation time, independent totals, no legacy import\n";
 
+    home::Config().backups=0;
+    account=0;home::BeginFrame(nullptr);verify({});
+    account=111;home::BeforeJoin();verify(a);home::EndSession();
+    put(marker,"partial");home::BeginFrame(nullptr);verify({});
+    put(marker,vdf(111));home::next=0;home::BeginFrame(nullptr);verify(a);home::EndSession();
+    auto initialLock=CreateFileW(worldFile.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    CHECK(initialLock!=INVALID_HANDLE_VALUE);
+    home::BeginFrame(nullptr);CHECK(home::path.empty() && home::account==111);verify({});
+    CHECK(CloseHandle(initialLock));
+    home::BeforeJoin();verify(a);home::EndSession();
+    std::cout << "PASS first-frame world read lock clears before join without losing the saved partner\n";
+    // Never import a new account over an earlier observed login, or a
+    // verified record over changes made while ownership was unknown.
+    put(marker,"partial");home::BeginFrame(nullptr);
+    account=222;put(marker,vdf(222));home::BeforeJoin();verify({});
+    CHECK(!home::account);home::EndSession();
+    account=0;home::BeginFrame(nullptr);home::BeforeJoin();
+    account=222;home::next=0;home::BeginFrame(nullptr);verify({});
+    CHECK(!home::account);home::EndSession();
+    account=0;home::BeginFrame(nullptr);home::Data()=a;home::Dirty();
+    account=222;home::BeforeJoin();verify(a);CHECK(!home::account);home::EndSession();
+    CHECK(state(profiles)==saved && !fs::exists(profiles/"Recovery"));
+    account=111;put(marker,vdf(111));home::Config().backups=1;
+    std::cout << "PASS transient identity recovers before joining, never after a different user, unverified play or dirty data\n";
+
     auto refused = [&](DWORD id) {
         account = id;
         const auto markerState = fs::exists(marker) ? readBytes(marker) : std::string();
@@ -175,7 +203,7 @@ static void run(const fs::path& root) {
         verify({});
         home::BeforeJoin();
         finishWith(b);
-        CHECK(state(profiles) == saved && snapshots == 0);
+        CHECK(state(profiles) == saved && !fs::exists(profiles/"Backups"));
         CHECK(markerState.empty() ? !fs::exists(marker) : readBytes(marker) == markerState);
     };
     refused(0);
@@ -246,6 +274,7 @@ static void run(const fs::path& root) {
     invalidFile(legacyBytes + "junk");
     invalidFile(legacyBytes + std::string("\0",1));
     invalidFile(legacyBytes + std::string(128*1024,' '));
+    invalidFile(legacyBytes.substr(0,legacyBytes.size()-4)+"world -1\nend\n");
     CHECK(fs::remove(first));
     home::BeginFrame(nullptr);
     verify({});
@@ -401,6 +430,33 @@ static void run(const fs::path& root) {
     CHECK(fs::remove(temp));
     home::SaveSettings();
     CHECK(home::LoadConfig().view==0 && readBytes(controls).find("v2 ")==0);
+    {
+        const auto file=profiles/"balance.txt",staged=profiles/"balance.txt.tmp";
+        const auto old=readBytes(controls);
+        CHECK(!fs::exists(file) && home::LoadConfig().combat==coop::balance::presets[0]);
+        home::Config().combat={25,75,0,9};
+        home::Config().measure=1;
+        notices=0;
+        home::SaveSettings();
+        CHECK(!notices && home::LoadConfig().combat==home::Config().combat && home::LoadConfig().measure==1);
+        CHECK(readBytes(controls)==old && !fs::exists(profiles/"xp-pace.txt"));
+        put(staged,"pending");
+        home::Config().combat={};
+        home::Config().measure=0;
+        home::SaveSettings();
+        CHECK(notices==1 && home::LoadConfig().measure==1 && readBytes(staged)=="pending");
+        CHECK(fs::remove(staged));
+        for(auto* bad:{"v1 1 50 1 12 0","v1 25 125 1 12 0","v1 0 0 1 0 0","v2 0 0 0 12 1",
+                      "v1 0 0 0 12 1 x","v1 50 0 0 12 -1","v1 0 0 2 12 1",""}) {
+            put(file,bad);notices=0;
+            home::SaveSettings();
+            const auto loaded=home::LoadConfig();
+            CHECK(notices==1 && readBytes(file)==bad && loaded.combat==coop::balance::presets[0] && loaded.measure==home::Settings{}.measure);
+        }
+        CHECK(fs::remove(file));
+        notices=0;
+        std::cout << "PASS 1.3 combat defaults, custom save and malformed and pending balance files preserved\n";
+    }
     {
         const auto pace=profiles/"xp-pace.txt";
         const auto pending=profiles/"xp-pace.txt.tmp";
@@ -607,11 +663,11 @@ static void run(const fs::path& root) {
     home::Data()=b;
     home::Dirty();
     home::Flush();
-    CHECK(home::dirty && readBytes(home::path)==lastGood);
+    CHECK(home::dirty && readBytes(home::path)==lastGood && lastNotice=="P2 save pending - file busy");
     CHECK(CloseHandle(busy));
     put(file,"bad header");
     home::Flush();
-    CHECK(home::dirty && readBytes(home::path)==lastGood);
+    CHECK(home::dirty && readBytes(home::path)==lastGood && lastNotice=="P2 save pending - incomplete file");
     put(file,worldBytes("back in service"));
     home::Flush();
     CHECK(!home::dirty);
@@ -620,6 +676,141 @@ static void run(const fs::path& root) {
     verify(b);
     home::EndSession();
     std::cout << "PASS locked or damaged world cannot replace a good pairing, normal retry after repair\n";
+
+    // The full 16-bit table fits in a single read. Never validate against
+    // bytes outside the supplied prefix, even if the file itself is larger.
+    constexpr size_t entries=65535, tableEnd=10+12*entries;
+    std::string prefix(tableEnd,0);
+    prefix.replace(0,4,"cndr");
+    prefix[6]=prefix[7]=char(-1);
+    const auto set32=[](std::string& bytes,size_t at,uint32_t value){
+        for(unsigned j=0;j<4;++j) bytes[at+j]=char(value>>(8*j));
+    };
+    for(size_t offset=10;offset<tableEnd;offset+=12) set32(prefix,offset+8,tableEnd);
+    const auto* header=reinterpret_cast<const uint8_t*>(prefix.data());
+    CHECK(coop::files::IsCompleteCinderHeader(header,tableEnd,home::worldLimit));
+    CHECK(!coop::files::IsCompleteCinderHeader(header,tableEnd-1,home::worldLimit));
+    CHECK(!coop::files::IsCompleteCinderHeader(header,tableEnd,tableEnd-1));
+    set32(prefix,tableEnd-8,home::worldLimit-tableEnd+1);
+    CHECK(!coop::files::IsCompleteCinderHeader(header,tableEnd,home::worldLimit));
+    std::cout << "PASS maximum-size Cinder table, short prefix and out-of-file payload rejected\n";
+
+    slotNumber=5;
+    const auto bigDir=root/"Forager"/"saveData5", large=bigDir/"Data.cin";
+    CHECK(fs::create_directory(bigDir));
+    auto block=worldBytes("Z");
+    block.resize(8*1024*1024+113,'x');
+    set32(block,14,uint32_t(block.size()-22));
+    put(large,block);
+    home::BeginFrame(nullptr);
+    CHECK(!home::path.empty() && home::stamp!=0);
+    uint64_t legacyStamp=14695981039346656037ull;
+    for(unsigned char ch:block) legacyStamp=(legacyStamp^ch)*1099511628211ull;
+    CHECK(legacyStamp==home::stamp);
+    const auto bigProfile=home::path;
+    home::Data()=a;
+    home::Dirty();
+    home::Flush();
+    CHECK(!home::dirty);
+    const auto& revision=home::observed.revision;
+    if(revision.changed && (revision.info.nFileIndexLow || revision.info.nFileIndexHigh)){
+        home::observed.until=UINT64_MAX;
+        CHECK(home::WorldStamp()==legacyStamp && home::observed.until==UINT64_MAX);
+        home::observed.until=0;
+        CHECK(home::WorldStamp()==legacyStamp && home::observed.until!=0);
+    }
+    const auto oldTime=fs::last_write_time(large);
+    block.back()='y';
+    const auto replacementData=bigDir/"replacement";
+    put(replacementData,block);
+    fs::last_write_time(replacementData,oldTime);
+    CHECK(MoveFileExW(replacementData.c_str(),large.c_str(),MOVEFILE_REPLACE_EXISTING));
+    home::Flush();
+    CHECK(home::stamp!=legacyStamp && home::stamp!=0);
+    home::EndSession();
+    home::BeginFrame(nullptr);
+    verify(a);
+    home::EndSession();
+    std::cout << "PASS streamed world above 8 MiB, legacy stamp, cache expiry and same-size replacement\n";
+
+    const auto goodLarge=readBytes(bigProfile);
+    fs::resize_file(large,home::worldLimit);
+    home::BeginFrame(nullptr);
+    CHECK(home::stamp && !home::path.empty() && home::separateWorld);
+    home::EndSession();
+    CHECK(readBytes(bigProfile)==goodLarge);
+    std::cout << "PASS 64 MiB Data.cin boundary recognized without replacing an earlier island\n";
+
+    fs::resize_file(large,home::worldLimit+1);
+    home::BeginFrame(nullptr);
+    home::BeforeJoin();
+    CHECK(lastNotice=="P2 save off - Data.cin over 64 MiB" && home::path.empty());
+    const auto beforeOversize=state(recovery).size();
+    finishWith(b);
+    CHECK(state(recovery).size()==beforeOversize+1 && readBytes(bigProfile)==goodLarge);
+    put(large,block);
+    home::BeginFrame(nullptr);
+    verify(a);
+    home::EndSession();
+    std::cout << "PASS over 64 MiB diagnosed, existing pairing untouched, manual recovery saved\n";
+
+    slotNumber=6;
+    const auto island=root/"Forager"/"saveData6", source=island/"Data.cin";
+    const auto archives=profiles/"Backups";
+    CHECK(fs::create_directories(island/"Zones"));
+    put(source,worldBytes("island one"));
+    put(island/"Zones"/"Forager.main.cin",worldBytes("overworld"));
+    home::Config().backups=1;
+    home::BeginFrame(nullptr);
+    const auto pairedPath=home::path;
+    auto down=b;
+    down.hp=0;
+    home::Data()=down;
+    home::Dirty();
+    active=true;
+    reviving=true;
+    home::next=0;
+    home::BeginFrame(nullptr);
+    CHECK(!home::dirty && fs::exists(pairedPath) && !fs::exists(archives));
+    reviving=false;
+    home::next=0;
+    home::BeginFrame(nullptr);
+    CHECK(!home::backupWarned && fs::exists(archives));
+    const auto firstSnapshot=fs::directory_iterator(archives)->path();
+    const auto inside=firstSnapshot/"Profiles"/pairedPath.filename();
+    CHECK(readBytes(inside)==readBytes(pairedPath));
+    CHECK(readBytes(firstSnapshot/"saveData6"/"Data.cin")==readBytes(source));
+    std::cout << "PASS rescue defers only timed backup, zero HP and allocations still committed\n";
+
+    const auto countArchives=[&](){return std::distance(fs::directory_iterator(archives),fs::directory_iterator());};
+    put(source,worldBytes("island two"));
+    home::backupAt=0;
+    home::BeforeJoin();
+    CHECK(home::backupWarned && lastNotice=="P2 backup waiting for matching save" && countArchives()==1);
+    home::Data()=a;
+    home::Dirty();
+    home::Flush();
+    CHECK(!home::dirty);
+    Sleep(35);
+    home::backupAt=0;
+    home::BeforeJoin();
+    CHECK(!home::backupWarned && countArchives()==2);
+    put(pairedPath,readBytes(inside));
+    home::backupAt=0;
+    home::BeforeJoin();
+    CHECK(home::backupWarned && countArchives()==2);
+    active=false;
+    home::EndSession();
+    // Simulate restoring the first matched pair to the disposable slot.
+    put(source,readBytes(firstSnapshot/"saveData6"/"Data.cin"));
+    home::BeginFrame(nullptr);
+    CHECK(home::path==pairedPath && !home::blocked);
+    verify(down);
+    home::EndSession();
+    std::cout << "PASS reject stale world or external P2 edits, retry matched pair and reload first snapshot\n";
+#ifdef COUCH_FOUR
+#include "party.inc"
+#endif
 }
 int main() try {
     const auto temp = fs::canonical(fs::temp_directory_path());

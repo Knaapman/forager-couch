@@ -55,6 +55,9 @@ bool LoadRealVersion() {
 // Runs on a worker thread: MinHook suspends threads and allocates, which must not happen under the loader lock.
 DWORD WINAPI InstallCoop(LPVOID) {
     coop::LogOpen();
+#ifdef COOP_VERSION
+    coop::Log("couch: build %s", COOP_VERSION);
+#endif
     yyc::InitImageDelta();
     coop::Log("coop_native loaded, image delta 0x%08X", static_cast<unsigned>(yyc::g_imageDelta));
     if (!yyc::IsSupportedBuild()) {
@@ -62,7 +65,7 @@ DWORD WINAPI InstallCoop(LPVOID) {
                   yyc::kExpectedTimestamp);
         return 0;
     }
-    #ifdef COUCH_INPUT_TEST
+    #if defined(COUCH_INPUT_TEST) && !defined(COUCH_LOG_ONLY)
     coop::CrashLoggerInstall();
     #endif
     if(!coop::compat::OriginalFiles()) {
@@ -79,7 +82,7 @@ DWORD WINAPI InstallCoop(LPVOID) {
         return 0;
     }
 #ifdef COUCH_INPUT_TEST
-    coop::IntroInstall();
+    if(!coop::IntroInstall()) coop::Log("lab: startup hooks incomplete, check picker manually");
 #endif
     const MH_STATUS enabled = MH_EnableHook(MH_ALL_HOOKS);
     coop::Log("couch hooks %s", MH_StatusToString(enabled));

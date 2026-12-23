@@ -3,7 +3,22 @@ $ErrorActionPreference = 'Stop'
 
 function Get-CouchHashes {
     @{
-        Previous = 'D2219D965CC69775A77FB5A5A82E6B87DE3F6201BA28C43C830EB57DE4FEEF48'
+        Previous = '083DE21617764FEC2B8FAB2198AAFD804E6781482D325863B5A3124A11BF41A5'
+        PartyAlpha6 = 'F2229EA622192F1045F148E7F0FA4CAD2C473EC566DA3476CAAD160447A022A5'
+        PartyAlpha5 = '86B1F8F0080DDD86CDE53B65DEC9E46A53255FB09169DF7DEF9F17EF9ACDAAD6'
+        PartyAlpha4 = 'A080C6A6BE19AE5207793B74C090E37BD10571E800B25F12B0760566D7910048'
+        PartyAlpha3 = '8BBDAE57CDD4121A6E9D96B08BE9A1790FFDBBC51DAB2CEE00CD3479918620E3'
+        PartyAlpha2 = 'FD8ED2114D3BB4BC927B3F2C03AE7DFEECCA432739E13C0F3BD468759AA3C2D8'
+        PartyAlpha1 = 'B9761B29CF47B3C5ED70484AE5285A7BCC2FC29DF79FFCBB3C792C1C2A78724A'
+        Sigils = '9F86650D0E8C15099E9BD1F7183686F9249451E7DD1E20DB5DEB8497C2255852'
+        Continuity = '86B5797A004C4BEC27B1A7C21E9AF6C32EA7254FEFFF42FD24D203634050F97F'
+        Review = '010B5DD76B89240B2FC9C4DAAE4FA5132002E63BEBF8CF0EA3981A66DD7A2EAA'
+        Audit = 'B4CF9C0ABA6D8E9F31143BDDBB369B3EECDDA620445A4971DF2E80ADB28EB31A'
+        Parity = '0801184C534CDB2D792C646CA10FCFCED47C1DBBFA3E6DBEC1E171388D749A98'
+        Session = '2AEDFDC8C39237FB51D98650E49F4B09CB4ACD8B1C55C224FCF166A22A8FD0F2'
+        Polish = '4AFC6E7C8B45AB57631845ED0350CB4B0AFEA6BF1100433B654FBEC9EAD34108'
+        Recipes = '6827B5EAA1252F02516C61A4FD73FD097296727CB0807141AD21CFF526C0FA57'
+        Cues = '2CBBDDABA68CC38AF49D104A4EC590C928EB3CFA016A26BB93AE7F7888C71F90'
         Exe = 'AD2B90F164320F646C340B0BE60AF966851DFDC74DCE366580F3DCD531853AE6'
         Data = '0F5CCBFBBD80DD7EB5F1C4FDE676C4C1F8F1DC77E24BCCE9086D8EC2B38144E8'
     }
@@ -59,7 +74,7 @@ function Get-CouchExisting([string]$Path) {
 }
 function Get-CouchRelease([string]$Package) {
     if(!(Test-Path -LiteralPath $Package -PathType Leaf)) {
-        throw 'Compiled mod missing. Download Forager-Couch-1.2.0.zip from Releases and extract the whole ZIP before running Install.cmd. The automatic source archive requires a local build.'
+        throw 'Compiled mod missing. Build locally or extract the entire development ZIP before running Install.cmd. The automatic source archive requires a local build.'
     }
     if(!(Test-Path -LiteralPath "$Package.sha256" -PathType Leaf)) {
         throw 'Package checksum missing. Extract the complete release ZIP again.'
@@ -72,7 +87,7 @@ function Get-CouchRelease([string]$Package) {
     # bytes only. No module is loaded or run by the deployment scripts.
     $bytes = [IO.File]::ReadAllBytes($Package)
     $strings = [Text.Encoding]::ASCII.GetString($bytes).Replace([string][char]0,'')
-    foreach($tag in 'COOP_DEBUG_PORT','ForagerCouchInput','LabProfiles') {
+    foreach($tag in 'COOP_DEBUG_PORT','ForagerCouchInput','LabProfiles','couch: growth study') {
         if($strings.Contains($tag)) { throw 'Test DLL detected. Install only the normal release.' }
     }
     if(!$strings.Contains('couch hooks %s') -or !$strings.Contains('GetFileVersionInfoByHandle')) {
@@ -131,7 +146,26 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     $game = $found.Path
     $file = Join-Path $game 'version.dll'
     $package = Join-Path $Root 'native\build\version.dll'
-    $backup = Join-Path $Root 'Forager-Couch-1.1.0.rollback'
+    # One verified rollback target per extraction. Different development
+    # releases can share a version string, so identify them only by digest.
+    $builds = @(
+        @{ Digest=$hashes.Previous; Label='1.2.0'; File='Forager-Couch-1.2.0.rollback' }
+        @{ Digest=$hashes.PartyAlpha6; Label='2.0.0-alpha.6-dev'; File='Forager-Couch-2.0.0-alpha.6-dev.rollback' }
+        @{ Digest=$hashes.PartyAlpha5; Label='2.0.0-alpha.5-dev'; File='Forager-Couch-2.0.0-alpha.5-dev.rollback' }
+        @{ Digest=$hashes.PartyAlpha4; Label='2.0.0-alpha.4-dev'; File='Forager-Couch-2.0.0-alpha.4-dev.rollback' }
+        @{ Digest=$hashes.PartyAlpha3; Label='2.0.0-alpha.3-dev'; File='Forager-Couch-2.0.0-alpha.3-dev.rollback' }
+        @{ Digest=$hashes.PartyAlpha2; Label='2.0.0-alpha.2-dev'; File='Forager-Couch-2.0.0-alpha.2-dev.rollback' }
+        @{ Digest=$hashes.PartyAlpha1; Label='2.0.0-alpha.1-dev'; File='Forager-Couch-2.0.0-alpha.1-dev.rollback' }
+        @{ Digest=$hashes.Sigils; Label='1.3.6-dev'; File='Forager-Couch-1.3.6-dev.rollback' }
+        @{ Digest=$hashes.Continuity; Label='1.3.5-dev'; File='Forager-Couch-1.3.5-dev.rollback' }
+        @{ Digest=$hashes.Review; Label='1.3.4-dev'; File='Forager-Couch-1.3.4-dev.rollback' }
+        @{ Digest=$hashes.Audit; Label='1.3.3-dev'; File='Forager-Couch-1.3.3-dev.rollback' }
+        @{ Digest=$hashes.Parity; Label='1.3.2-dev'; File='Forager-Couch-1.3.2-dev.rollback' }
+        @{ Digest=$hashes.Session; Label='1.3.1-dev'; File='Forager-Couch-1.3.1-dev.rollback' }
+        @{ Digest=$hashes.Polish; Label='1.3.0-dev polish'; File='Forager-Couch-1.3.0-dev-polish.rollback' }
+        @{ Digest=$hashes.Recipes; Label='1.3.0-dev recipes'; File='Forager-Couch-1.3.0-dev-recipes.rollback' }
+        @{ Digest=$hashes.Cues; Label='1.3.0-dev cues'; File='Forager-Couch-1.3.0-dev-cues.rollback' }
+    )
     $receipt = Join-Path $Root 'installed.sha256'
     $old = Get-CouchExisting $file
     $removing = $Action -eq 'Uninstall'
@@ -149,28 +183,48 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
         if(Test-Path -LiteralPath $Bridge) { throw 'Possible Workshop bridge conflict. No files changed.' }
     }
     $release = Get-CouchRelease $package
-    if($Action -eq 'Install' -and $release -eq $hashes.Previous) {
-        throw 'The packaged DLL is still 1.1.0. Extract Forager-Couch-1.2.0.zip into a fresh folder.'
+    $recognised = @($release)
+    foreach($build in $builds) {
+        if($Action -eq 'Install' -and $release -eq $build.Digest) {
+            throw "The packaged DLL is still $($build.Label). Extract Forager-Couch-2.0.0-alpha.7-dev.zip into a fresh folder."
+        }
+        $recognised += $build.Digest
     }
     # A receipt is useful bookkeeping, never authority to replace another mod.
-    if($old -and $old -notin @($release,$hashes.Previous)) {
+    if($old -and $old -notin $recognised) {
         throw "Unrecognised version.dll at $file. Left untouched. Use its original uninstaller first."
     }
     $receiptBefore = Get-CouchExisting $receipt
-    if($receiptBefore -and ([IO.File]::ReadAllText($receipt)).Trim() -notin @($release,$hashes.Previous)) {
+    if($receiptBefore -and ([IO.File]::ReadAllText($receipt)).Trim() -notin $recognised) {
         throw "Unknown installation receipt at $receipt. Extract this release to a fresh folder."
     }
     $source = $package
     $desired = $release
+    if(!$removing) {
+        $copies = @($builds | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_.File) })
+        if($copies.Count -gt 1) {
+            throw 'Multiple rollback files in one folder. Use a fresh extraction for each upgrade.'
+        }
+    }
     if($removing) {
         $desired = ''
     } elseif($Action -eq 'Rollback') {
-        $desired = $hashes.Previous
-        $source = $backup
-        if($old -ne $desired -and (Get-CouchExisting $backup) -ne $desired) {
-            throw 'A verified 1.1.0 backup was not found. Run Rollback.cmd from the folder used to upgrade.'
+        if(!$copies.Count) { throw 'No backup found. Run Rollback.cmd from the folder used to upgrade.' }
+        $previous = $copies[0]
+        $desired = $previous.Digest
+        $source = Join-Path $Root $previous.File
+        if((Get-CouchExisting $source) -ne $desired) {
+            throw "A verified $($previous.Label) backup was not found. Run Rollback.cmd from the folder used to upgrade."
         }
-    } elseif($old -eq $hashes.Previous -and $old -ne $desired) {
+        if($old -and $old -notin @($release,$desired)) {
+            throw 'A different build is installed. Use the rollback folder from its own upgrade.'
+        }
+    } elseif($old -and $old -ne $desired) {
+        $previous = @($builds | Where-Object { $_.Digest -eq $old })[0]
+        if($copies.Count -and $copies[0].Digest -ne $old) {
+            throw 'A different rollback file is already present. Extract this release to a fresh folder.'
+        }
+        $backup = Join-Path $Root $previous.File
         if(!(Test-Path -LiteralPath $backup)) {
             $copy = New-CouchTemporaryName $backup
             try {
@@ -208,12 +262,12 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
         Clear-CouchTemporary $record $receiptAfter
     }
     if($removing) { Write-Host 'Local co-op removed. Saves and backups preserved.' }
-    elseif($Action -eq 'Rollback') { Write-Host 'Forager Couch 1.1.0 restored. Start Forager in Steam.' }
+    elseif($Action -eq 'Rollback') { Write-Host "Forager Couch $($previous.Label) restored. Start Forager in Steam." }
     elseif($old -eq $desired) { Write-Host 'This release is already installed.' }
     else {
-        Write-Host "Installed Forager Couch 1.2.0 in $game."
+        Write-Host "Installed Forager Couch 2.0.0-alpha.7-dev in $game."
         Write-Host 'Launch Forager in Steam and choose Controller. Press Start on pad 2 once P1 can walk in a Classic world.'
-        if($old) { Write-Host 'To return to 1.1.0, keep this folder and use Rollback.cmd.' }
+        if($old) { Write-Host "To return to $($previous.Label), keep this folder and use Rollback.cmd." }
     }
 }
 
