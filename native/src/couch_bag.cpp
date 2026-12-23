@@ -214,7 +214,7 @@ bool Consume(CInstance* first, std::initializer_list<int> ids,int owner=2) {
 
 namespace {
 struct Info {
-    std::string name;
+    std::string name,value;
     int sprite=-1;
     double width=0,height=0;
 };
@@ -242,7 +242,8 @@ const Info& Describe(CInstance* first,int item) {
     RValue items{};
     if (GetVar(data,0x5CC,&items) && item<Length(first,items)) {
         auto row=ArrayElement(&items,item);
-        if (Length(first,row)>=2) {
+        const int fields=Length(first,row);
+        if (fields>=2) {
             const auto icon=ArrayElement(&row,0);
             const auto label=ToString(ArrayElement(&row,1));
             if (!label.empty()) {
@@ -255,6 +256,19 @@ const Info& Describe(CInstance* first,int item) {
                 result.height=CallReal(first,"sprite_get_height",{ToReal(icon)});
             }
         }
+        // DrawInventorySlots gets the base coin value from ItemGet(item,3).
+        if(fields>=4) {
+            auto value=ArrayElement(&row,3);
+            const double n=IsNumber(value)?ToReal(value):-1.;
+            if(n>=0. && std::isfinite(n)) {
+                RValue formatted{};
+                if(CallBuiltin("string",first,1,&value,&formatted)) {
+                    const auto amount=ToString(formatted);
+                    if(!amount.empty()) result.value="value "+amount+" C";
+                }
+                Free(&formatted);
+            }
+        }
     }
     Free(&items);
     return result;
@@ -262,6 +276,7 @@ const Info& Describe(CInstance* first,int item) {
 }  // namespace
 
 std::string Label(CInstance* first, int item) { return Describe(first,item).name; }
+std::string ValueLabel(CInstance* first,int item) { return first?Describe(first,item).value:std::string{}; }
 
 bool Backpack(yyc::CInstance* first,std::map<int,int>& counts) { return first && Snapshot(first,counts); }
 void ValidateShares(CInstance* first) {
@@ -745,6 +760,8 @@ std::string LabPack(int owner) {
     if(panels[owner-1].quests.open) return "requests";
     if(panels[owner-1].supplies.open) return "supplies";
     if(panels[owner-1].skills.open) return "skills"+std::to_string(panels[owner-1].skills.skill);
+    if(panels[owner-1].feats.open) return "feats"+std::to_string(panels[owner-1].feats.selection);
+    if(panels[owner-1].gear.open) return "gear"+std::to_string(panels[owner-1].gear.selection);
     if(panels[owner-1].open) return "tools";
     return std::string(ui.tips?"help":"bag")+std::to_string(ui.selected);
 }
@@ -774,16 +791,17 @@ std::string LocalText() {
     if(!input.read(bytes.data(),std::streamsize(size))) return {};
     return bytes;
 }
-std::vector<std::string> ItemLines(const std::string& data,int id) {
-    auto desc=couch_skills::Field(data,"itemDescription"+std::to_string(id));
-    for(auto& c:desc) if(c=='*' || c=='#') c=' ';
+std::vector<std::string> ItemLines(const std::string& data,int id,bool gear=false) {
+    const auto suffix=std::to_string(id);
+    auto desc=gear?couch_skills::Field(data,"gearDesc"+suffix):std::string{};
+    if(desc.empty()) desc=couch_skills::Field(data,"itemDescription"+suffix);
     std::vector<std::string> lines;
     for(size_t start=0;start<desc.size();) {
-        start=desc.find_first_not_of(' ',start);
+        start=desc.find_first_not_of(" *#",start);
         if(start==std::string::npos) break;
-        if(lines.size()==4) {lines.back()="more in items";break;}
-        size_t end=desc.size();
-        if(desc.size()-start>30) {
+        const auto boundary=desc.find_first_of("*#",start);
+        size_t end=boundary==std::string::npos?desc.size():boundary;
+        if(end-start>30) {
             end=desc.rfind(' ',start+30);
             if(end==std::string::npos || end<=start) end=start+30;
         }
@@ -873,8 +891,7 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
     if(browsing) {
         d={};
         d.item=item;
-        static const auto data=LocalText();
-        d.lines=ItemLines(data,item);
+        d.lines=DescriptionLines(item);
     }
     if(d.flash) --d.flash;
     if(BossSigil(item)) {
@@ -992,6 +1009,10 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
     d.food=food;
 }
 }
+std::vector<std::string> DescriptionLines(int item,bool gear) {
+    static const auto data=LocalText();
+    return ItemLines(data,item,gear);
+}
 static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned frames,int owner) {
     auto& [open,selected,bagAxis,bagHold,totals,tips,filter,repeat,detail,view,aid]=PackFor(owner);
     const auto pressed = pad.pressed;
@@ -1021,7 +1042,7 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
         detail={};bagAxis=bagHold=0;repeat={};
         return true;
     }
-    const bool child=tools.quests.open || tools.supplies.open || tools.skills.open;
+    const bool child=tools.quests.open || tools.supplies.open || tools.skills.open || tools.gear.open;
     if(tools.open && !child && (pressed & (XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_LEFT_THUMB))) {
         tools={};
         bagAxis=bagHold=0;
@@ -1211,6 +1232,8 @@ PackMark BookmarkBag(int owner) {
     mark.tools=ui.open;
     mark.requests=ui.quests.open;
     mark.supplies=ui.supplies.open;
+    if(ui.gear.open) mark.gearSlot=ui.gear.selection;
+    if(ui.feats.open) mark.feat=ui.feats.selection;
     if(ui.skills.open) {
         mark.skill=ui.skills.skill;
         mark.quickSkills=ui.skills.shortcut;
@@ -1244,7 +1267,10 @@ bool ResumeBag(CInstance* first,int owner,const PackMark& mark) {
     auto item=pack.totals.find(mark.item);
     if(item!=pack.totals.end()) pack.selected=int(std::distance(pack.totals.begin(),item));
     for(int i=0;i<int(ui.rows.size());++i) if(ui.rows[i].item==mark.tool) ui.pos=i;
-    if(mark.tools && !mark.requests && !mark.supplies && mark.skill>=0 && mark.skill<64) {
+    if(mark.tools && mark.gearSlot>=0) {
+        couch_loadout::OpenGear(ui.gear,first,mark.gearSlot);
+        if(mark.feat>=0) couch_feats::Open(ui.feats,first,mark.feat);
+    } else if(mark.tools && !mark.requests && !mark.supplies && mark.skill>=0 && mark.skill<64) {
         couch_skills::Open(ui.skills,first,mark.skill);
         ui.skills.shortcut=ui.skills.waitLeft=mark.quickSkills;
     }
@@ -1486,9 +1512,12 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const auto name=Label(world,d.item);
         text(106,85,name,(std::min)(1.,18./(std::max)(size_t(1),name.size())),white);
         text(106,117,"total "+std::to_string(d.total),.77,gold);
+        const auto value=ValueLabel(world,d.item);
+        if(!value.empty()) text(408,117,value,(std::min)(.72,10./value.size()),gold,gui::kAlignRight);
         if(d.lines.empty()) text(18,174,extra?"p1/p2 full items menu":"hold y for full items menu",.74,white);
+        const double spacing=d.lines.size()>4?75./(d.lines.size()-1):25.;
         for(size_t i=0;i<d.lines.size();++i)
-            text(18,158+25*i,d.lines[i],.74,white);
+            text(18,158+spacing*i,d.lines[i],.74*spacing/25.,white);
         bar(255,2,slate);
         if(d.split) {
             const auto pair=shares::Read(owner,d.item,d.total);
@@ -1535,7 +1564,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     if(tips) {
         const char* quick1[]={"b or up   personal pack","x tool   a interact","down eat   right build","left skills   lt+a craft","hold a 1.5s   revive p2","hold y in pack   full menu","rb to flag   save and exit"};
         const char* quick2[]={"b or up   personal pack","x or rt tool   left skills","hold a 1.5s   revive p1","lt+x dodge   lt+b regroup","down eat   right build","a use   twice talk or chest","view   co-op settings"};
-        const char* packHelp[]={"l3   tools   a equip","rt in tools   skills","right in tools   requests","left in tools   supplies",
+        const char* packHelp[]={"l3   tools   start in tools   gear","rt in tools   skills","right in tools   requests","left in tools   supplies",
             bags?"lt   filter stacks":"x use on teammate",bags?"rt   split evenly":"x in tools   eat",
             bags?"x give all   a take all":fullMenu};
         const char* buildHelp[]={"right   open build","lb rb   change category","a   aim   a to place","x in build   land map",

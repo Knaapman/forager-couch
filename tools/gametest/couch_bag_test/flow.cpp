@@ -117,7 +117,7 @@ int main(){
     Frame();
     CHECK(Frame(R3,Down) && gui::Has("p1 help") && gui::Has("hold a 1.5s   revive p2") && gui::Has("p2 backpack",true));
     Frame();Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
-    CHECK(gui::Has("l3   tools   a equip") && gui::Has("p2 backpack",true));
+    CHECK(gui::Has("l3   tools   start in tools   gear") && gui::Has("p2 backpack",true));
     Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
     CHECK(gui::Has("r3   pin for the team") && gui::Has("hold a 1s   buy land"));
     Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,0);Frame();
@@ -530,6 +530,59 @@ int main(){
     CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true) && !fake::menu && !SharedMenu());
     puts("PASS RT in both tool panels opens private skills, two sticks and D-pads move independently and B returns");
 
+    fake::equipment={114,-4,-4,-4,-4,-4,-4,-4,175,-4};
+    constexpr unsigned equipmentPad=XINPUT_GAMEPAD_START;
+    Frame(equipmentPad,equipmentPad);Frame();
+    CHECK(gui::Has("p1 team gear") && gui::Has("p2 team gear",true));
+    CHECK(panels[0].gear.slots==std::vector<int>({114,-1,-1,-1,-1,-1,-1,-1,175,-1}));
+    CHECK(gui::Has("discovered 2/10") && gui::Has("discovered 2/10",true));
+    Frame(Right,XINPUT_GAMEPAD_RIGHT_SHOULDER);Frame();
+    CHECK(BookmarkBag(1).gearSlot==1 && BookmarkBag(2).gearSlot==8);
+    CHECK(gui::Has("undiscovered gear") && gui::Has("item 175",true));
+    const int equipped=fake::selected,guestTool=home::Data().tool;
+    Frame(A,A);Frame();
+    CHECK(fake::selected==equipped && home::Data().tool==guestTool && !fake::menu);
+    const auto gear=BookmarkBag(2);
+    CloseBag(2);
+    CHECK(ResumeBag(&a,2,gear) && BookmarkBag(2).gearSlot==8);
+    Frame(B,B);Frame();
+    CHECK(gui::Has("p1 tools") && gui::Has("p2 tools",true));
+    fake::equipment.assign(41,-4);
+    fake::equipment[0]=114;
+    fake::equipment[11]=175;
+    fake::equipment[12]=176;
+    Frame(equipmentPad,equipmentPad);Frame();
+    CHECK(gui::Has("tools and weapons 1/11") && gui::Has("tools and weapons 1/11",true));
+    CHECK(gui::Has("treasures 4/46") && gui::Has("lands 3/49",true));
+    Frame(XINPUT_GAMEPAD_RIGHT_SHOULDER,XINPUT_GAMEPAD_LEFT_SHOULDER);Frame();
+    CHECK(gui::Has("accessories 2/6") && gui::Has("artifacts 0/15",true));
+    CHECK(BookmarkBag(1).gearSlot==11 && BookmarkBag(2).gearSlot==26);
+    Frame(0,0,30000,0);Frame();
+    CHECK(BookmarkBag(1).gearSlot==12 && gui::Has("item 176"));
+    fake::featUnlocked[0]=1;
+    fake::featProgress[0]=100;
+    fake::featProgress[24]=30;
+    Frame(XINPUT_GAMEPAD_X,XINPUT_GAMEPAD_X);Frame();
+    CHECK(gui::Has("p1 team feats") && gui::Has("p2 team feats",true));
+    CHECK(gui::Has("first feat") && gui::Has("reward") && gui::Has("fill your pack"));
+    CHECK(fake::featNameReads==2);
+    Frame(0,XINPUT_GAMEPAD_RIGHT_SHOULDER);Frame();
+    CHECK(BookmarkBag(1).feat==0 && BookmarkBag(2).feat==24 && fake::featNameReads==2);
+    CHECK(gui::Has("????",true) && gui::Has("then discover an island",true) && !gui::Has("reward",true));
+    CHECK(panels[1].feats.state.entries[24].progress==.30);
+    const auto feat=BookmarkBag(2);
+    CloseBag(2);
+    CHECK(ResumeBag(&a,2,feat) && BookmarkBag(2).feat==24 && BookmarkBag(2).gearSlot==26);
+    fake::featUnlocked[24]=1;
+    for(int tick=0;tick<30;++tick) Frame();
+    CHECK(gui::Has("first feat",true) && gui::Has("reward",true) && fake::featNameReads==3);
+    Frame(B,B);Frame();
+    CHECK(BookmarkBag(1).gearSlot==12 && BookmarkBag(2).gearSlot==26 && BookmarkBag(2).feat<0);
+    Frame(B,B);Frame();
+    fake::equipment.clear();
+    puts("PASS both controllers browse native team gear and undiscovered slots independently without equipment changes");
+    puts("PASS private feats preserve native locked names, visible requirements, progress, reward icons and menu focus");
+
     Frame(kRT,kRT);Frame();
     for(int clear:{0,58}) {
         for(int tick=0;tick<clear;++tick) Frame(A,A);
@@ -744,6 +797,7 @@ int main(){
     Frame(nextItem,prevItem);Frame();
     CHECK(BookmarkBag(1).item==54 && BookmarkBag(2).item==55);
     CHECK(gui::Has("lt eat one") && gui::Has("lt eat one",true));
+    CHECK(gui::Has("value 2.5 C") && !gui::Has("value 2.5 C",true));
     Frame(B,prevItem);Frame();
     CHECK(gui::Has("p1 backpack") && gui::Has("p2 details",true) && BookmarkBag(2).item==54);
     CHECK(!nativeState.Gamepad.wButtons && !fake::menu && !SharedMenu());
@@ -762,7 +816,10 @@ int main(){
     puts("PASS simultaneous detail meals charge one serving per player with no held repeats, stale uses or mixed actions");
 
     const auto sample=ItemLines(R"({"itemDescription123":"room for a short note*and another line with more information"})",123);
-    CHECK(sample.size()>=2 && sample.size()<=4 && ItemLines("{}",123).empty());
+    CHECK(sample.size()==3 && sample.front()=="room for a short note" && ItemLines("{}",123).empty());
+    const std::string descriptions=R"({"gearDesc142":"**attack speed increased by 70%!","itemDescription142":"attack speed increased by 40%!"})";
+    CHECK(ItemLines(descriptions,142,true).front()=="attack speed increased by 70%!");
+    CHECK(ItemLines(descriptions,142).front()=="attack speed increased by 40%!");
     for(auto& line:sample) CHECK(!line.empty() && line.size()<=30 && line.find('*')==std::string::npos);
     Frame(inspect,inspect);Frame();
     for(auto dim:{std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160}}) {
@@ -859,7 +916,9 @@ int main(){
     CHECK(fake::hostEnergy==100 && home::Data().energy==70);
     puts("PASS Down alone eats once per seat, respects menus and shares and cannot double-spend a final berry");
 
-    fake::tree.fill(-1);fake::tree[0]=1;fake::points=1;
+    fake::tree.fill(-1);
+    for(int i:{0,16,32,48}) fake::tree[i]=1;
+    fake::points=1;
     const int purchases=fake::purchases;
     Frame(Left|kLT,Left|kLT);Frame();
     CHECK(!BagOpen(1) && !BagOpen(2));

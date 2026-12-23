@@ -42,6 +42,7 @@ double wallet=450;
 bool native=false,borrowed=false,brokenBag=false,badType=false;
 std::map<int,int> bag;
 std::set<std::string> lines;
+std::vector<int> valueReads;
 double w=1280,h=720;
 coop::gui::Rect rect{};
 std::map<int,double> ends;
@@ -154,6 +155,11 @@ std::string Label(yyc::CInstance*,int item) {
     CHECK(item>=0 && item<=65535);
     return item==4?"coal":item==23?"brick":item==27?"a very long localised item label":"stone";
 }
+std::string ValueLabel(yyc::CInstance* first,int item) {
+    CHECK(first==&sim::p1 && item>=0 && item<=65535);
+    sim::valueReads.push_back(item);
+    return item==4?"value 0.5 C":"";
+}
 void DrawIcon(yyc::CInstance*,int item,double x,double y,double size) {
     CHECK(item>=0 && x-size*.5>=sim::rect.x1 && x+size*.5<=sim::rect.x2);
     CHECK(y-size*.5>=sim::rect.y1 && y+size*.5<=sim::rect.y2);
@@ -204,6 +210,7 @@ void Reset() {
     p1={1,22,0};p2={2,22,18};vault={10,114,10};market={11,128,20};
     native=borrowed=brokenBag=badType=false;
     room=kRoomGame;wallet=450;opens=last=reads=0;
+    valueReads.clear();
     shop={};chest={};shop.height=6;
     chest.rows[0]={4,33,1};chest.rows[1]={23,7,0};chest.rows[8]={27,80,0};
     shop.rows[0]={23,40,9};shop.rows[1]={4,16,5};
@@ -280,6 +287,19 @@ int main() {
     std::swap(chest.rows[1],chest.rows[3]); CHECK(!Key(1,a));Paint(1);CHECK(lines.count("team pack 14"));
     CHECK(!Key(2,b) && !Active(2) && Active(1) && opens==0);
     std::puts("PASS independent cursors, held stick debouncing and individual exit");
+    for(int owner:{1,2}) {
+        Reset();
+        CHECK(Inspect(&p1,&vault,owner));Paint(owner);
+        CHECK(lines.count("value 0.5 C") && valueReads==std::vector<int>{4});
+        CHECK(!Key(owner,XINPUT_GAMEPAD_DPAD_DOWN));Paint(owner);
+        CHECK(!lines.count("value 0.5 C") && valueReads==std::vector<int>({4,23}));
+        CHECK(!Key(owner,XINPUT_GAMEPAD_DPAD_DOWN));Paint(owner);
+        CHECK(!lines.count("value 0.5 C") && valueReads==std::vector<int>({4,23}));
+        CHECK(!Key(owner,b) && Inspect(&p1,&market,owner));Paint(owner);
+        CHECK(!lines.count("value 0.5 C") && lines.count("x1   9 coins   441 left") &&
+              valueReads==std::vector<int>({4,23}) && !opens && wallet==450);
+    }
+    std::puts("PASS both vault cursors show only the selected item's readable native value, while Market uses its offer price");
     Reset();CHECK(Inspect(&p1,&market,1));
     wallet=23;shop.rows[0]={4,11,25};bag[4]=27;
     for(int i=0;i<15;++i) CHECK(!Key(1));

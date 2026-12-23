@@ -1,8 +1,8 @@
-# Forager Couch · 2.0.0-alpha.7-dev
+# Forager Couch · 2.0.0-alpha.8-dev
 
 **Windows · Steam Forager 4.1.9 · Build 6160665 · Two to four XInput controllers**
 
-**Alpha 7 is experimental.** A family playtest of Alpha 6 informed this update. See the [test results](TESTS.md) for what has been verified since.
+**Alpha 8 is experimental.** A family playtest of Alpha 6 informed this update. See the [test results](TESTS.md) for what has been verified since.
 
 ## Start a party
 
@@ -38,7 +38,11 @@ The party keeps the same numbers when someone leaves. Hold **View** and tap **St
 
 Release the bumper, then tap **X** once to use the selected item on yourself. Release X before using another serving. If a teammate takes the last one, check your selection again. If a stack reads **99+**, open the backpack for the exact count.
 
-**In the backpack**, navigate with the stick or D-pad. Use LB/RB for pages, Start for details, L3 for tools, R3 for help and B to go back. Some rare foods require the Supplies panel. Timed potions that depend on the native character still require P1.
+**In the backpack**, navigate with the stick or D-pad. Use LB/RB for pages, Start for details including the base coin value, L3 for tools, R3 for help and B to go back. Some rare foods require the Supplies panel. Timed potions that depend on the native character still require P1.
+
+**In Tools**, press **Start** for the team's Gear. Browse with the stick or D-pad, and switch between tools and weapons, accessories, seals and artifacts with **LB / RB**. Discovered gear shows its description. Unknown gear shows a question mark. The team Skills panel follows Forager's revealed tiles as the party learns.
+
+**In Gear**, press **X** for Feats. Browse the requirements and shared progress. Completed feats reveal their name and reward. Press **B** to return to Gear.
 
 **Need the full menu?** Outside combat, P1 or P2 can open their backpack, release the buttons and hold **Y alone** until the five-second countdown finishes. Release early to cancel. From a read-only recipe book or a building preview, return to your backpack first. The full menu can pause everyone. P1 handles shared dialogue initiated by P3 or P4. Market purchases and vault transfers use the native interface.
 
@@ -54,7 +58,7 @@ Highlight a **Healing Potion** or regular food in the shared backpack and press 
 
 ## Craft and build
 
-**At a station or in Build**, flick the right stick sideways between **All**, **Ready** and **Missing**. Center it between changes. All keeps the available catalogue in game order. Missing shows the material counts and any shortfall the game can verify. The game can also withhold a recipe due to a lock or unknown cost. If the selection disappears when a teammate spends materials, check the new row and press A again.
+**At a station or in Build**, flick the right stick sideways between **All**, **Ready** and **Missing**. Center it between changes. All keeps the game's list in order, including its question marks for unknown recipes and buildings. Missing shows the material counts and any shortfall for revealed recipes. If the selection disappears when a teammate spends materials, check the new row and press A again.
 
 | Panel | Shortcuts |
 | --- | --- |

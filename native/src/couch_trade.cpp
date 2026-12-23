@@ -432,6 +432,8 @@ void Draw(CInstance* world,bool bottom,int owner) {
             text(18,318,selected.label,.76,accent,235);
             text(414,318,(nl?"teamtas ":"team pack ")+Amount(selected.pack),.72,white,154,true);
             if(market) text(18,340,Estimate(selected,ui.quantity,ui.coins,nl),.69,gold,395);
+            else if(const auto value=couch_items::ValueLabel(world,selected.item); !value.empty())
+                text(414,340,value,.69,gold,154,true);
         }
     } else {
         const bool unknown=!ui.rows || (market && !Count(ui.coins)) ||
@@ -447,7 +449,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
         const auto hint=std::string(nl?"l/r aantal   x ":"l/r qty   x ")+(ui.quantity>1?"1":"max")+
                         (nl?"   a vernieuw   b terug":"   a refresh   b back");
         text(18,362,hint,.68,white,395);
-    } else text(18,352,nl?"x zoek   a vernieuw   b terug":"x locate   a refresh   b back",.72,white,395);
+    } else text(18,362,nl?"x zoek   a vernieuw   b terug":"x locate   a refresh   b back",.72,white,395);
     if(party::Owner(owner)>2){
         text(18,384,market?"p1 can open trade":"p1 can transfer",.72,gold,395);
         return;

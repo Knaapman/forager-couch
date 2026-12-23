@@ -112,24 +112,42 @@
     for(int owner:{1,2}) {
         Reset();Ready();
         exposeCatalog=true;structureType=110;rowSize=13;
-        stationOutputs={111,110,112};
+        stationOutputs={111,110,112,113};
         stationOffers={111,110,112,183,111};
-        prices={{111,{25,1}},{110,{24,1,25,1}},{112,{30,1,20,1}},{183,{24,1}}};
-        labels={{111,"Coin"},{110,"Key"},{112,"Bottle"},{183,"Crystal Bow"}};
-        lockedItems.insert(112);
+        prices={{111,{25,1}},{110,{24,1,25,1}},{112,{30,1,20,1}},
+                {113,{24,1}},{183,{24,1}}};
+        labels={{111,"Coin"},{110,"Key"},{112,"Bottle"},
+                {113,"Omitted Future Item"},{183,"Crystal Bow"}};
+        lockedItems={112,113};
         auto& ui=ForOwner(owner);
         auto& here=owner==1?station:other;
         CHECK(Inspect(&p1,&here,owner));
-        CHECK(ui.nativeCatalog && ui.recipes.size()==3 && ui.recipes[0].item==111 &&
-              ui.recipes[1].item==110 && ui.recipes[2].item==183 && ui.recipes[2].batchLimit==1);
+        CHECK(ui.nativeCatalog && ui.recipes.size()==4 && ui.recipes[0].item==111 &&
+              ui.recipes[1].item==110 && ui.recipes[2].item==112 && ui.recipes[2].concealed &&
+              ui.recipes[2].cost.empty() && ui.recipes[3].item==183 && ui.recipes[3].batchLimit==1);
         Frame(owner);
-        CHECK(Shows("coin") && Shows("need materials"));
+        CHECK(Shows("coin") && Shows("need materials") && Shows("???????") && !Shows("bottle") &&
+              std::find(drawnIcons.begin(),drawnIcons.end(),112)==drawnIcons.end());
+        Press(owner,down);Press(owner,down);Frame(owner);
+        CHECK(Shows("locked recipe") && !Shows("a craft"));
+        Press(owner,confirm);
+        CHECK(!debits && ui.recipes[ui.row].concealed);
         Press(owner,XINPUT_GAMEPAD_START);
-        CHECK(ui.book.entries.size()==4 && Shows("coin"));
+        CHECK(ui.book.entries.size()==4 && ui.book.selection.recipe.concealed);
+        Frame(owner);
+        CHECK(Shows("locked recipe") && !Shows("bottle") && !Shows("omitted future item") &&
+              drawnIcons.empty() && !Shows("r3 pin") && !Shows("rt open"));
         Press(owner,XINPUT_GAMEPAD_B);
+        temporarilyUnreadable=true;
+        Press(owner,XINPUT_GAMEPAD_START);Frame(owner);
+        CHECK(Shows("locked recipe") && !Shows("bottle") && drawnIcons.empty());
+        Press(owner,XINPUT_GAMEPAD_B);
+        temporarilyUnreadable=false;
+        Press(owner,XINPUT_GAMEPAD_DPAD_UP);Press(owner,XINPUT_GAMEPAD_DPAD_UP);
 
         stick(owner,0); stick(owner,-1);
         CHECK(ui.tabs.mode==Tabs::Missing && ui.recipes[ui.row].item==111);
+        Frame(owner);CHECK(!Shows("???????") && !Shows("locked"));
         bag[25]=9;
         Press(owner,confirm);
         CHECK(!debits && ui.recipes[ui.row].item!=111); // disappears only from Missing
@@ -138,12 +156,12 @@
         temporarilyUnreadable=true;
         for(int frame=0;frame<31;++frame) Press(owner,0);
         Press(owner,confirm);
-        CHECK(!debits && ui.recipes[ui.row].item==111 && ui.recipes.size()==3);
+        CHECK(!debits && ui.recipes[ui.row].item==111 && ui.recipes.size()==4);
         temporarilyUnreadable=false;
         Press(owner,confirm);
         CHECK(here.item==111 && here.runs==1 && bag[25]==8 && debits==1);
     }
-    puts("PASS Forge Coin available without learning, Missing tracks stock, partial reads preserve selection for both controllers");
+    puts("PASS Forge Coin appears without learning, and only the native list supplies locked placeholders");
 
     Reset();Ready();
     exposeCatalog=true;structureType=110;rowSize=13;

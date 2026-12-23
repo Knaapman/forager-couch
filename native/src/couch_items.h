@@ -2,6 +2,7 @@
 
 #include "yyc.h"
 #include <map>
+#include <vector>
 namespace couch_input { struct Pad; }
 
 namespace coop::couch {
@@ -61,6 +62,8 @@ struct PackMark {
     int supply=-1;
     int skill=-1;
     bool quickSkills=false;
+    int gearSlot=-1;
+    int feat=-1;
 };
 PackMark BookmarkBag(int owner);
 bool ResumeBag(yyc::CInstance* first,int owner,const PackMark& mark);
@@ -104,6 +107,8 @@ bool GivePotion(yyc::CInstance* first,int sender,int target);
 #endif
 bool ConsumeArrow(yyc::CInstance* first);
 std::string Label(yyc::CInstance* first, int item);
+std::string ValueLabel(yyc::CInstance* first,int item);
+std::vector<std::string> DescriptionLines(int item,bool gear=false);
 void DrawIcon(yyc::CInstance* world,int item,double x,double y,double size);
 bool BagStep(yyc::CInstance* first, const couch_input::Pad& pad, unsigned frames,int owner=2);
 }  // namespace coop::couch_items

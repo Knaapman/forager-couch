@@ -25,7 +25,25 @@ struct Tree {
     std::array<int,64> states{};
     int points=-1;
     bool valid=false;
+    bool Revealed(int skill) const {
+        return valid && skill>=0 && skill<int(states.size()) && (states[skill]==1 || states[skill]==2);
+    }
 };
+// Keep a remembered position when it is still known. If a different
+// save has less progress, start at the nearest node the game exposes.
+inline int RevealedSelection(const Tree& tree,int requested) {
+    if(!tree.valid || tree.Revealed(requested)) return requested;
+    int nearest=requested;
+    int distance=15; // across an 8x8 grid, the largest distance is 14
+    for(int skill=0;skill<int(tree.states.size());++skill) {
+        if(!tree.Revealed(skill)) continue;
+        const int steps=std::abs(Column(skill)-Column(requested))+std::abs(Row(skill)-Row(requested));
+        if(steps>=distance) continue;
+        nearest=skill;
+        distance=steps;
+    }
+    return nearest;
+}
 // Read the save owner's tree, even when P2 has personal XP. As in upstream
 // skills.cpp the array is borrowed. Never free or keep it between steps.
 inline Tree Read(yyc::CInstance* first) {
@@ -66,8 +84,8 @@ struct Page {
 inline void Open(Page& page,yyc::CInstance* first,int skill=0) {
     page={};
     page.open=true;
-    page.skill=std::clamp(skill,0,63);
     page.tree=Read(first);
+    page.skill=RevealedSelection(page.tree,std::clamp(skill,0,63));
 }
 inline int Direction(const couch_input::Pad& pad) {
     auto mask=pad.down|pad.pressed;
@@ -88,12 +106,7 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
         page.axis=axis;
         page.repeat=0;
     }
-    if(axis && (++page.repeat==1 || (page.repeat>=21 && (page.repeat-21)%7==0))) {
-        const int next=SkillAt(Column(page.skill)+axis%8,Row(page.skill)+axis/8);
-        if(next>=0) page.skill=next;
-        page.fallback=false;
-        page.notice=0;
-    }
+    const bool navigate=axis && (++page.repeat==1 || (page.repeat>=21 && (page.repeat-21)%7==0));
     const bool interrupted=page.charge && (page.epoch!=couch_input::FocusEpoch() || page.device!=pad.slot ||
                                               (home::requireDecisionDraw && !page.drawn));
     page.drawn=false;
@@ -105,7 +118,7 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
     // Both players can be reading the same shared tree. A hold is only
     // valid for the displayed selection, point count and unlock states.
     const int nextCharge=page.hold.Step(page.charge);
-    if(--page.refresh<=0 || (pad.pressed&confirm) || nextCharge>=kHold) {
+    if(--page.refresh<=0 || navigate || (pad.pressed&confirm) || nextCharge>=kHold) {
         const auto next=Read(first);
         if((page.charge || (pad.pressed&confirm)) &&
            (next.states!=page.tree.states || next.points!=page.tree.points || next.valid!=page.tree.valid)) {
@@ -114,7 +127,16 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,const couch_input::P
             page.notice=90;
         }
         page.tree=next;
+        page.skill=RevealedSelection(page.tree,page.skill);
         page.refresh=12;
+    }
+    if(navigate) {
+        const int next=SkillAt(Column(page.skill)+axis%8,Row(page.skill)+axis/8);
+        if(page.tree.Revealed(next)) {
+            page.skill=next;
+            page.fallback=false;
+            page.notice=0;
+        }
     }
     if(!pad.connected || axis || pad.down!=confirm || page.release ||
        (!page.charge && !(pad.pressed&confirm))) return;
@@ -188,7 +210,6 @@ inline std::vector<std::string> Wrap(const std::string& desc) {
         start=end;
     }
     if(!row.empty()) rows.push_back(row);
-    if(rows.size()>5) {rows.resize(5);rows.back()="more in gear > skills";}
     return rows;
 }
 inline std::array<Copy,64> Labels() {
@@ -219,16 +240,20 @@ inline std::string DisplayName(int skill) {
     return name.empty()?"skill":name;
 }
 template<class Bar,class Text>
-void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar,Text text) {
-    page.drawn=s>0;
-    const auto& entries=SkillLabels();
+void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar,Text text,
+          const std::array<Copy,64>& entries=SkillLabels()) {
     constexpr int hues[]={gui::Rgb(255,154,121),gui::Rgb(255,225,129),
                           gui::Rgb(140,238,156),gui::Rgb(209,158,255)};
     constexpr auto dark=gui::Rgb(25,41,61),muted=gui::Rgb(59,79,103),white=gui::kWhite;
+    // Steam 4.1.9 objSkill Draw_0 uses the skill index as the subimage
+    // of sprSkills, the 64-frame 32x32 sheet.
+    constexpr int skillIcons=1261,iconPixels=32;
+    constexpr double iconSize=14.;
     const auto& tree=page.tree;
-    const auto& entry=entries[page.skill];
-    const int state=tree.valid?tree.states[page.skill]:-1;
-    const int accent=hues[page.skill/16];
+    const bool revealed=tree.Revealed(page.skill);
+    page.drawn=s>0 && revealed;
+    const int state=revealed?tree.states[page.skill]:-1;
+    const int accent=revealed?hues[page.skill/16]:muted;
     auto square=[&](int cx,int cy,int r,int color) {
         gui::Fill({x+(cx-r)*s,y+(cy-r)*s,x+(cx+r)*s,y+(cy+r)*s},color);
     };
@@ -236,41 +261,49 @@ void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar
     text(408,27,page.shortcut?"b close":"b tools",.76,white,gui::kAlignRight);
     bar(48,2,muted);
     for(int i=0;i<64;++i) {
+        if(!tree.Revealed(i)) continue;
         const int cx=30+20*Column(i)+(i&16?4:0),cy=72+20*Row(i)+(i&32?4:0);
-        const int status=tree.valid?tree.states[i]:-1;
-        if(i==page.skill) {
-            square(cx,cy,10,white);
-            square(cx,cy,8,dark);
-        }
-        square(cx,cy,i==page.skill?6:8,status>0?hues[i/16]:muted);
-        if(status==1) square(cx,cy,4,dark);
-        if(i==page.skill) square(cx,cy,2,white);
+        if(i==page.skill) square(cx,cy,10,white);
+        square(cx,cy,8,hues[i/16]);
+        if(tree.states[i]==1) square(cx,cy,7,dark);
+        const double iconScale=iconSize*s/iconPixels;
+        gui::SpritePart(skillIcons,i,0,0,iconPixels,iconPixels,
+            x+(cx-iconSize*.5)*s,y+(cy-iconSize*.5)*s,iconScale,iconScale);
     }
-    const auto name=entry.name.empty()?"skill "+std::to_string(page.skill):entry.name;
-    text(204,77,name,(std::min)(.93,11./name.size()),white);
-    const int root=page.skill/16*16;
-    std::string branch=entries[root].name;
-    if(tree.valid) {
+    if(revealed) {
+        const auto& entry=entries[page.skill];
+        const auto name=entry.name.empty()?"skill "+std::to_string(page.skill):entry.name;
+        text(204,77,name,(std::min)(.93,11./name.size()),white);
+        const int root=page.skill/16*16;
+        std::string branch=tree.Revealed(root)?entries[root].name:"branch";
         auto start=tree.states.begin()+root;
         branch+="  "+std::to_string(std::count(start,start+16,2))+" / 16";
+        text(204,106,branch,(std::min)(.69,11./branch.size()),accent);
+        text(204,136,state==2?"both learned":"available",.72,accent);
+    } else {
+        text(204,136,tree.valid?"no revealed skill":"unavailable",.72,muted);
     }
-    if(!branch.empty()) text(204,106,branch,(std::min)(.69,11./branch.size()),accent);
-    text(204,136,!tree.valid?"unavailable":state==2?"both learned":state==1?"available":"locked",.72,accent);
     if(tree.valid) {
         text(204,175,"shared points "+std::to_string(tree.points),.64,white);
         text(204,204,std::to_string(std::count(tree.states.begin(),tree.states.end(),2))+" / 64 learned",.64,tint);
     }
     bar(236,2,muted);
-    const int top=290-9*(int(entry.lines.size())-1);
-    for(int i=0;i<int(entry.lines.size());++i) {
-        const auto& line=entry.lines[i];
-        text(18,top+18*i,line,(std::min)(.73,22./line.size()),white);
+    if(revealed) {
+        const auto& lines=entries[page.skill].lines;
+        const int gaps=(std::max)(0,int(lines.size())-1);
+        const double spacing=(std::min)(18.,86./(std::max)(1,gaps));
+        const double top=290-spacing*gaps*.5;
+        for(int i=0;i<int(lines.size());++i) {
+            const auto& line=lines[i];
+            text(18,top+spacing*i,line,(std::min)(.73*spacing/18.,22./line.size()),white);
+        }
+        if(lines.empty()) text(18,291,"see gear > skills",.74,white);
     }
-    if(entry.lines.empty()) text(18,291,"see gear > skills",.74,white);
     bar(343,2,muted);
+    const bool nativeMenu=party::Owner(owner)<=2;
     if(page.fallback || !tree.valid) {
-        text(18,362,"hold y for full tree",.77,tint);
-        text(18,389,"use gear > skills",.7,white);
+        text(18,362,nativeMenu?"hold y for full tree":"ask p1 or p2 to open the full tree",.77,tint);
+        if(nativeMenu) text(18,389,"use gear > skills",.7,white);
     } else if(page.charge) {
         text(18,364,"learn for both",.78,tint);
         text(408,364,"1 point",.74,white,gui::kAlignRight);
@@ -281,7 +314,7 @@ void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar
             page.release && state==1 && tree.points?"release a first":state==1?
             (tree.points?"hold a   learn for both":"need 1 shared point"):"move with stick or d-pad";
         text(18,363,hint,.72,tint);
-        text(18,389,"hold y   gear > skills",.64,white);
+        if(nativeMenu) text(18,389,"hold y   gear > skills",.64,white);
     }
 }
 } // namespace coop::couch_skills

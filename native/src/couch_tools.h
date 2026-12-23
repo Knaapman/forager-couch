@@ -63,8 +63,9 @@ inline int Number(int id,int slot,int fallback=-1) {
     Free(&r);
     return n;
 }
-inline Owned Read(CInstance* p1,bool includeBar) {
+inline Owned Read(CInstance* p1,bool includeBar,std::vector<int>* equipment=nullptr) {
     Owned result;
+    if(equipment) equipment->clear();
     auto& available=result.best;
     RValue list{};
     const int id = static_cast<int>(GetBuiltinReal(p1, va::YYVar_id));
@@ -85,6 +86,10 @@ inline Owned Read(CInstance* p1,bool includeBar) {
             if (IsNumber(v)) {
                 consider(ToReal(v));
                 result.Passive(ToReal(v));
+            }
+            if(equipment) {
+                const double item=IsNumber(v)?ToReal(v):-1;
+                equipment->push_back(item>0 && item<65536 && item==std::floor(item)?int(item):-1);
             }
         }
     }

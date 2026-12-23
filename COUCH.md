@@ -1,4 +1,4 @@
-# Forager Couch · 2.0.0-alpha.7-dev
+# Forager Couch · 2.0.0-alpha.8-dev
 
 One Steam instance, one TV/monitor, up to four local XInput controllers. Windows Steam 4.1.9 build 6160665 only. This is a playtest preview. See the [controller guide](START.md) and [test status](TESTS.md).
 
@@ -6,7 +6,7 @@ Alpha 6 ran in Forager at 4K on Windows with four simulated controllers. All fou
 
 ## Install or remove
 
-Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. An upgrade from the packaged Alpha 6 build creates **Forager-Couch-2.0.0-alpha.6-dev.rollback**. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. An upgrade from the packaged Alpha 7 build creates **Forager-Couch-2.0.0-alpha.7-dev.rollback**. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
 
 The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the new DLL beside Forager.exe and writes an installation receipt in the package folder. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
 
@@ -50,7 +50,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.7-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.8-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 

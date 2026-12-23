@@ -41,6 +41,9 @@ int points=2,skillCount=64,purchases=0;
 int skillCalls=0,skillOwner=0;
 bool rejectSkill=false,missingSkills=false;
 std::array<int,64> tree{};
+std::vector<int> equipment;
+std::array<int,103> featUnlocked{},featProgress{};
+int featNameReads=0;
 std::array<int,4> toolbar{114,121,126,-4};
 int height=2, dirty=0, callbacks=0, labels=0, debits=0;
 double firstX=0, firstY=0;
@@ -324,7 +327,10 @@ bool GetVar(int id,int slot,RValue* out) {
     if(id==42 && slot==0x89C) { *out=Real(fake::selected); return true; }
     if(id==42 && slot==0x603) { *out=Real(8); return true; }
     if(id==42 && slot==0x7BD) { *out=Real(fake::points); return true; }
-    if ((id==42 || id==43) && slot==0x535) return false; // no equipped gear in fixture
+    if ((id==42 || id==43) && slot==0x535) {
+        if(id!=42 || fake::equipment.empty()) return false;
+        out->kind=kArray;out->i32=76;return true;
+    }
     if (id==200 && slot==0x5cc) { out->kind=kArray; out->i32=2; return true; }
     if (id==100 && slot==0x14c) { *out=Real(fake::duration); return true; }
     if (id==100 && slot==0x149) { *out=Real(fake::original); return true; }
@@ -372,7 +378,7 @@ bool GetVarAt(int id,int slot,int i,RValue* v) {
 double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) {
     const std::string name(fn);
     const auto a=args.begin();
-    if(name=="sprite_exists" && a[0]==891) return 1;
+    if(name=="sprite_exists" && (a[0]==891 || a[0]==761)) return 1;
     if(name=="sprite_get_number" && a[0]==891) return 5;
     if(name=="sprite_get_width" || name=="sprite_get_height") return a[0]==891?100:32;
     if(name=="instance_number" && a[0]==47) return fake::requestCount;
@@ -446,9 +452,16 @@ RValue handle(int id,uint32_t kind=kArray) {
 }
 RValue* GlobalVar(int key) {
     static RValue skills=handle(74);
+    static RValue unlocked=handle(77),progress=handle(78);
+    static RValue treasures=Real(4);
+    if(key==0x41a) return &unlocked;
+    if(key==0x415) return &progress;
+    if(key==0x8ba) return &treasures;
     return key==slot::skillUnlocked && !fake::missingSkills?&skills:nullptr;
 }
 int lengthOf(int id) {
+    if(id==77 || id==78) return 103;
+    if(id==76) return int(fake::equipment.size());
     if(id==75) return 10;
     if(id==74) return fake::skillCount;
     if(id==73) return fake::payoutLength;
@@ -464,7 +477,10 @@ int lengthOf(int id) {
 }
 RValue ArrayElement(RValue* array,int index) {
     CHECK(array->kind==kArray && index>=0 && index<lengthOf(array->i32));
+    if(array->i32==77) return Real(fake::featUnlocked.at(index));
+    if(array->i32==78) return Real(fake::featProgress.at(index));
     if(array->i32==75) {CHECK(index==9);return Real(fake::nativeGlyph);}
+    if(array->i32==76) return Real(fake::equipment.at(index));
     if(array->i32==74) return Real(fake::tree.at(index));
     if(array->i32==73) {CHECK(index==(fake::payoutType==125?1:0));return Real(fake::payout);}
     if (array->i32==72) return Real(index?fake::requested:0);
@@ -488,6 +504,7 @@ RValue ArrayElement(RValue* array,int index) {
         RValue row{}; row.kind=kArray; row.i32=100+index; return row;
     }
     if (array->i32>=100) {
+        if(index==3 && array->i32==154) return Real(2.5);
         if(index==4 || index==5) {
             if(fake::invalidMeal) return handle(700,kString);
             return Real(index==4 ? fake::mealHp : fake::mealEnergy);
@@ -519,6 +536,9 @@ std::string ToString(const RValue& r) {
     if (r.i32==606) return "Forager";
     if (r.i32==700) return "wood";
     if (r.i32==701) return "stone";
+    if (r.i32==702) return "first feat";
+    if (r.i32==703) return "fill your pack*then discover an island";
+    if (r.i32==704) return "2.5";
     return r.i32==109 ? "objFurnace" : "objNewBuilding";
 }
 static void __cdecl Marker(RValue*, CInstance*, CInstance*, int, RValue*) {CHECK(false);}
@@ -527,6 +547,11 @@ BuiltinFn BuiltinAddress(const char* name) {
     return fake::namedEnergy ? Marker : nullptr;
 }
 bool CallBuiltin(const char* name,CInstance* self,int argc,RValue* arg,RValue* result) {
+    if(std::string(name)=="string") {
+        CHECK(argc==1 && IsNumber(*arg) && ToReal(*arg)==2.5);
+        *result=handle(704,kString);
+        return true;
+    }
     if(std::string(name)=="distance_to_object") {
         if(self==&furnace) {
             CHECK(argc==1 && (arg[0].real==43 || arg[0].real==42));
@@ -658,7 +683,25 @@ RValue* __cdecl Glyph(CInstance* actor,CInstance*,RValue* result,int argc,RValue
     CHECK(actor==fake::guest && (!argc || (argc==1 && ToReal(*args[0])==18)));
     *result=Real(argc?2:891);return result;
 }
+RValue* __cdecl FeatData(CInstance* first,CInstance* other,RValue* result,int argc,RValue** args) {
+    CHECK(first==fake::host && other==first && argc==2);
+    const int id=int(ToReal(*args[0])),field=int(ToReal(*args[1]));
+    CHECK(id>=0 && id<103 && (field==0 || field==1));
+    if(field==0) {
+        CHECK(fake::featUnlocked.at(id)==1);
+        ++fake::featNameReads;
+    }
+    *result=handle(702+field,kString);
+    return result;
+}
+RValue* __cdecl LandsOwned(CInstance* first,CInstance* other,RValue* result,int argc,RValue**) {
+    CHECK(first==fake::host && other==first && argc==0);
+    *result=Real(3);
+    return result;
+}
 template<> ScriptFn At<ScriptFn>(uint32_t address) {
+    if(address==0x004ef1c0) return LandsOwned;
+    if(address==0x008396d0) return FeatData;
     if(address==0x004E3F60 || address==0x00789850) return Glyph;
     if(address==0x006CA490 || address==0x004D04A0) return GalaxyCheck;
     if(address==0x006B9160 && fake::summon) return fake::summon;
@@ -782,6 +825,7 @@ void Dirty() { ++fake::dirty; }
 }
 namespace coop::gui {
 void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
+void Frame(const Rect&,int,double) {}
 void SpritePart(int sprite,int index,double,double,double w,double h,double,double,double sx,double sy,int) {
     if(sprite==891) {
         CHECK(index==2 && w==100 && h==100 && sx==sy);
@@ -870,13 +914,58 @@ void TestSkillBrowser(yyc::CInstance* first) {
     CHECK(SkillAt(0,0)==15 && SkillAt(7,7)==63 && SkillAt(3,3)==0 && SkillAt(4,4)==48);
     CHECK(SkillAt(-1,1)==-1 && SkillAt(8,3)==-1 && SkillAt(1,-1)==-1 && SkillAt(3,8)==-1);
     fresh();
+    fake::tree[17]=0;
     steps(p,1,right,100);steps(q,2,XINPUT_GAMEPAD_DPAD_UP,100);
-    CHECK(p.skill==19 && q.skill==12 && !fake::skillCalls);
+    CHECK(p.skill==16 && q.skill==0 && !fake::skillCalls);
+    Open(q,first,19);
+    CHECK(q.skill==16);
+    fake::tree[17]=1; // a teammate just revealed the adjacent node
+    steps(p,1,0);steps(p,1,right);
+    CHECK(p.skill==17 && q.skill==16 && !fake::skillCalls);
     CHECK(Field(R"({"skillName1":"short","skillName10":"long"})","skillName1")=="short");
     CHECK(Field(R"({"skillName1":17})","skillName1").empty());
-    const auto lines=Wrap("U alpha*beta**U gamma");
-    CHECK(lines.size()==2 && lines[0]=="- alpha beta" && lines[1]=="- gamma");
-    puts("PASS independent skill cursors, all 64 grid positions, edge clamping and synthetic label formatting");
+    const auto wrapped=Wrap("U alpha*beta**U gamma");
+    CHECK(wrapped.size()==2 && wrapped[0]=="- alpha beta" && wrapped[1]=="- gamma");
+    puts("PASS independent skill cursors stop at unrevealed nodes and see newly revealed ones");
+
+    std::array<Copy,64> labels{};
+    labels[0]={"revealed skill",Wrap("U first**U second**U third**U fourth**U fifth**U sixth**U seventh")};
+    labels[1]={"future skill",{"future benefit"}};
+    const auto rendered=[&](const Page& page) {
+        std::vector<std::string> lines;
+        Draw(page,1,0,0,1,0,[](double,double,int){},
+            [&](double,double y,const std::string& line,double scale,int,int=coop::gui::kAlignLeft) {
+                CHECK(y>=0 && y<414 && scale>0);
+                lines.push_back(line);
+            },labels);
+        return lines;
+    };
+    const auto shows=[](const auto& lines,const std::string& line) {
+        return std::find(lines.begin(),lines.end(),line)!=lines.end();
+    };
+    for(int state:{-1,0,1,2}) {
+        auto page=p;
+        page.skill=1; // stale bookmark can outlive a temporarily unavailable tree
+        page.tree.states[1]=state;
+        const auto lines=rendered(page);
+        CHECK(shows(lines,"future skill")==bool(state>0));
+        CHECK(shows(lines,"future benefit")==bool(state>0));
+        CHECK(page.drawn==bool(state>0));
+    }
+    fresh();
+    auto invalid=p;
+    invalid.tree.valid=false;
+    CHECK(!shows(rendered(invalid),"revealed skill") && !invalid.drawn);
+    auto unknownRoot=p;
+    unknownRoot.tree.states[0]=-1;
+    unknownRoot.tree.states[1]=1;
+    unknownRoot.skill=1;
+    CHECK(!shows(rendered(unknownRoot),"revealed skill  0 / 16"));
+    const auto visible=rendered(p);
+    CHECK(shows(visible,"revealed skill"));
+    for(const auto& line:labels[0].lines) CHECK(shows(visible,line));
+    CHECK(labels[0].lines.size()==7);
+    puts("PASS hidden skill names and benefits stay hidden, and revealed cards keep all description lines");
 
     fresh();
     for(int n:{0,63,513}) {fake::skillCount=n;CHECK(!Read(first).valid);}
@@ -887,6 +976,7 @@ void TestSkillBrowser(yyc::CInstance* first) {
     fake::tree[63]=-1;fake::points=-1;CHECK(!Read(first).valid);
     fake::points=0;Open(p,first);steps(p,1,a,90);CHECK(!p.charge && !fake::skillCalls);
     fake::points=2;
+    fake::tree.fill(-1);
     for(int state:{-1,0,2}) {
         fake::tree[0]=state;Open(p,first);steps(p,1,a,90);
         CHECK(!p.charge && !fake::skillCalls && fake::points==2);
@@ -1653,7 +1743,11 @@ int main() {
     axis.y=.8f;
     CHECK(build::Step(&first,axis,1)==Action::None && build::Selected(1)==2);
     CHECK(build::Step(&first,axis,1)==Action::None && build::Selected(1)==2);
-    CHECK(build::Step(&first,report(down|confirm),1)==Action::None && build::Selected(1)==1);
+    CHECK(build::Step(&first,report(down|confirm),1)==Action::None && build::Selected(1)==3);
+    build::Close(1);
+    CHECK(build::Resume(&first,1,3) && build::Selected(1)==3);
+    CHECK(build::Step(&first,report(confirm),1)==Action::None && build::Selected(1)==3);
+    CHECK(build::Step(&first,report(down),1)==Action::None && build::Selected(1)==1);
     CHECK(build::Step(&first,report(XINPUT_GAMEPAD_LEFT_SHOULDER),2)==Action::None);
     CHECK(build::Selected(1)==1 && build::Selected(2)==5);
     CHECK(build::Step(&first,report(confirm),2)==Action::Place && build::Selected(2)==5);
@@ -1669,6 +1763,7 @@ int main() {
         CHECK(build::Step(&first,report(confirm),1)==Action::None && build::Active(1));
         *blocked=false;
     }
+    CHECK(build::Step(&first,report(confirm),1)==Action::None && build::Selected(1)==1);
     CHECK(build::Step(&first,report(confirm),1)==Action::Place && build::Selected(1)==1);
     CHECK(!fake::debits && !fake::cursorCount && grid[1].amount==10 && grid[0].amount==12);
     build::Close(1);
@@ -2035,9 +2130,11 @@ int main() {
         turn(up,up);turn(0,down);pause();
         CHECK(BagOpen(3-owner) && BookmarkBag(3-owner).item==1);
         begin();
+        fake::tree[0]=fake::tree[16]=1;
         turn(up,left);turn(0,0);turn(0,right);pause();
         CHECK(BookmarkBag(3-owner).quickSkills && BookmarkBag(3-owner).skill==16);
         turn(0,cancel);CHECK(!BagOpen(3-owner));
+        fake::tree[0]=fake::tree[16]=0;
         begin();
         turn(up,up);turn(0,XINPUT_GAMEPAD_LEFT_THUMB);turn(0,right);pause();
         CHECK(BookmarkBag(3-owner).requests);

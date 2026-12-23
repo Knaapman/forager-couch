@@ -313,7 +313,7 @@ void Review(CInstance* first,int owner,Panel& ui) {
         if (panel.quote.tile>=0) Tell(panel,Notice::Changed);
         Refresh(first,panel);
     }
-    prices[t]={};
+    prices={};
     Tell(ui,Notice::Bought);
     Log("couch: P%d bought land tile %d price %.0f wallet %.2f -> %.2f",party::Owner(owner),t,price.value,before,ui.money);
 }
@@ -449,6 +449,9 @@ bool Step(CInstance* first,const couch_input::Pad& pad,int owner) {
     if(q.held>=60) {
         purchasing=true;
         Review(first,owner,ui);
+        // The purchase can expose new adjacent offers and change the
+        // prices of existing ones after the review's signs are retired.
+        if(ui.open && ui.notice==Notice::Bought) Offers(first).Get(-1);
         purchasing=false;
     } else if(home::requireDecisionDraw) {
         // The partner warning and the buyer's own quote must both have

@@ -2,6 +2,14 @@
 
 Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md).
 
+## Alpha 8 menu parity
+
+We opened the original Gear, Skills and Feats screens in Forager, then compared the corresponding private screens in a fresh Classic test world at 3840 × 2160. Three virtual Xbox controllers independently browsed Gear, Feats, Skills, Build and the island map. P1 moved and gathered while P2 and P3 stayed in their menus. The test world saved and reloaded through Steam.
+
+The early skill tree showed the same four revealed skills on each controller. Gear showed its four groups, the Basic Backpack's effect, and the same treasure and land totals as the original tab. Locked Feats used question marks and showed the original requirement. Build showed question marks for unknown blueprints. The land map quoted the current adjacent offer and rejected a purchase with an empty wallet.
+
+The saved berry showed the same base value, 1 C, in the two private detail panels after restarting. All 23 offline runs passed with 890 group results. They cover recipe locks, revealed recipes with missing ingredients, Coins before the first order, inputs during catalogue changes, Feat rewards on unlock, Vault values and another controller's quote refreshing after a land purchase. All 46 numbered regression cases passed. Late-game station and Vault cases were simulated. Four physical controllers still need a session on this build.
+
 ## Alpha 7 after the family playtest
 
 The Alpha 6 log recorded a Forge with two recipes. Coins appeared after the first native Coin order and could vanish when that session's recipe observations expired. Alpha 7 reads the station's game recipe list, including eligible gear. The offline checks cover Coins before any native order, ingredient and unlock changes, list refresh, batch payment and refunds.

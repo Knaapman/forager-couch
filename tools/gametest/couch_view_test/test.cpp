@@ -60,6 +60,7 @@ unsigned epoch=0;
 struct Islands {
     bool canBuy=true,main=true,native=false,receiver=false,duplicate=false,irregular=false;
     bool failedSpawn=false,failedDebit=false,noSign=false,locked=false,shortTable=false;
+    bool priceAfterPurchase=false;
     int generated=0,spawns=0,saves=0,debits=0;
     double amount=30,wallet=100,region=3,selected=0;
     yyc::CInstance helper{800,0,0,0};
@@ -107,7 +108,8 @@ bool GetVar(int id,int key,RValue* out){
     CHECK(p);
     if(id==1 && key==0x10c) *out=Real(islands.wallet);
     else if(p->object==0 && key==0x793) *out=Real(islands.selected);
-    else if(p->object==229 && key==0x139) *out=Real(islands.amount);
+    else if(p->object==229 && key==0x139)
+        *out=Real(islands.amount+(islands.priceAfterPurchase && islands.owned[23]?10:0));
     else if(p->object==229 && key==0xb4) *out=Real(islands.region);
     else CHECK(false);
     return true;
@@ -130,6 +132,8 @@ void __cdecl MakeOffers(CInstance* self,CInstance* other) {
     for(int t:{23,25,17,31}) if(!islands.owned[t]) {
         islands.signs.push_back({900+t,96.+192*(t%7),96.+192*(t/7),229});
     }
+    if(islands.priceAfterPurchase && islands.owned[23] && !islands.owned[22])
+        islands.signs.push_back({922,480-192.,672,229});
     if(islands.duplicate) islands.signs.push_back({999,480,672,229});
     if(islands.irregular) ++islands.signs.front().x;
 }
@@ -619,6 +623,12 @@ int main() {
             tap(3-owner);CHECK(islands.wallet==40 && islands.debits==2 && islands.saves==2);
         }
         puts("PASS both owners, cancel, expiry, disconnect, simultaneous islands, shared wallet, save and feat");
+        fresh();islands.priceAfterPurchase=true;
+        tap(2,XINPUT_GAMEPAD_DPAD_LEFT);CHECK(Selection(2)==22 && shows(2,"distant"));
+        tap(1);tap(1);
+        CHECK(islands.saves==1 && prices[23].value<0 && prices[25].value==40);
+        CHECK(shows(2,"adjacent") && shows(2,"40") && !shows(2,"a to check"));
+        puts("PASS open land maps refresh native prices and newly adjacent tiles after a purchase");
         fresh();tap(1);islands.amount=38;tap(1);
         CHECK(!islands.debits && shows(1,"price or map changed") && shows(1,"38"));
         islands.region=4;tap(1);CHECK(!islands.debits);

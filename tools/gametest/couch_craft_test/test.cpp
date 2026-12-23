@@ -51,6 +51,7 @@ int structureType=109,stonePrice=13;
 int fresh=0;
 int debits=0,gains=0,reads=0,time=90,limit=10,failItem=-1,jobSize=2,rowSize=7,fault=0,recipient=0;
 std::set<std::string> text;
+std::vector<int> drawnIcons;
 double screenW=1280,screenH=720;
 bool measure=false;
 double originX=0,originY=0,panelScale=1,previousEnd=0,panelHeight=0;
@@ -194,6 +195,11 @@ double CallReal(CInstance* actor,const char* fn,std::initializer_list<double> ar
     }
     if(name=="instance_find") {CHECK(*args.begin()==2);return 200;}
     if(name=="instance_exists") {CHECK(*args.begin()==215);return sim::menu;}
+    if(name=="sprite_exists") {CHECK(args.size()==1);return *args.begin()==761;}
+    if(name=="sprite_get_width" || name=="sprite_get_height") {
+        CHECK(args.size()==1 && *args.begin()==761);
+        return 16;
+    }
     CHECK(name=="instance_nearest" && args.size()==3 && args.begin()[2]==obj::parStructure);
     return actor==&sim::p1?100:101;
 }
@@ -309,10 +315,12 @@ std::string Label(yyc::CInstance*,int id){
     const auto it=sim::labels.find(id);
     return it==sim::labels.end()?"item "+std::to_string(id):it->second;
 }
-void DrawIcon(yyc::CInstance*,int,double,double,double){}
+void DrawIcon(yyc::CInstance*,int item,double,double,double){sim::drawnIcons.push_back(item);}
 }
 namespace gui {
-void SpritePart(int,int,double,double,double,double,double,double,double,double,int){CHECK(false);}
+void SpritePart(int sprite,int,double,double,double w,double h,double,double,double,double,int){
+    CHECK(sprite==761 && w==16 && h==16);
+}
 double GuiWidth(){return sim::screenW;}
 double GuiHeight(){return sim::screenH;}
 void Box9(int,int,const Rect& r,double,double,int){
@@ -414,6 +422,7 @@ void FullCraft(CInstance& target,int owner,int runs=1) {
 // must be observable through the UI, including after switching players.
 void Frame(int owner) {
     text.clear();
+    drawnIcons.clear();
     CHECK(Active(owner));
     Draw(&p1,true,owner);
 }
@@ -453,7 +462,7 @@ void RecipeBooks() {
         actor.x=initial;
     }
     std::puts("PASS either crafter moving beyond the mask gap before confirmation spends nothing");
-    furnace();bag.clear();
+    furnace();bag.clear();lockedItems.clear();
     CHECK(Inspect(&p1,&station,1));
     couch_input::Pad held{};
     held.connected=true;held.y=1;held.pressed=held.down=start;
@@ -470,26 +479,34 @@ void RecipeBooks() {
 
     for(int owner:{1,2}) {
         furnace();
+        exposeCatalog=true;structureType=kFurnace;
+        stationOutputs=stationOffers={4,23};
         auto& target=owner==1?station:other;
         auto& ui=ForOwner(owner);
         const auto initial=bag;
-        CHECK(Inspect(&p1,&target,owner) && ui.recipes.size()==1 && ui.recipes[0].item==4);
+        CHECK(Inspect(&p1,&target,owner) && ui.recipes.size()==2 && ui.recipes[0].item==4 &&
+              ui.recipes[1].item==23 && ui.recipes[1].concealed);
         Press(owner,start);Frame(owner);
         CHECK(text.count("wood") && text.count("materials ready") && text.count("x1") && text.count("view only"));
         for(unsigned next:{rb,down}) {
             Press(owner,next);Frame(owner);
-            CHECK(text.count("locked") && text.count("brick") && text.count("stone") && text.count("coal"));
-            CHECK(text.count("20 / 2") && text.count("10 / 1"));
-            CHECK(ui.recipes.size()==1 && ui.recipes[0].item==4);
+            CHECK(Shows("???????") && Shows("locked recipe") && !Shows("brick") && !Shows("stone"));
+            CHECK(!Shows("20 / 2") && !Shows("10 / 1") && drawnIcons.empty());
+            CHECK(ui.recipes.size()==2 && ui.recipes[0].item==4);
             Press(owner,next==rb?lb:up);Frame(owner);
             CHECK(Shows("wood") && !Shows("brick"));
         }
         Press(owner,down);
         for(bool unlock:{false,true}) {
-            if(unlock) lockedItems.clear();
+            if(unlock) {
+                lockedItems.clear();
+                for(int tick=0;tick<12;++tick) Press(owner,0);
+            }
             for(unsigned button:{a,x,y,x|couch_input::kRT,a|y}) Press(owner,button);
+            if(!unlock) Press(owner,pin);
             Frame(owner);
-            CHECK(Shows("stone") && ui.recipes.size()==1 && ui.phase==Phase::Browse);
+            CHECK(Shows("stone")==unlock && Shows("brick")==unlock && ui.recipes.size()==2 &&
+                  ui.phase==Phase::Browse && Progress(owner).empty());
             CHECK(!menu && !debits && !gains && bag==initial && !target.runs && spent.empty());
         }
         Press(owner,b);Frame(owner);
@@ -497,10 +514,51 @@ void RecipeBooks() {
         Press(owner,start);Press(owner,start);Frame(owner);
         CHECK(!Shows("wood") && Active(owner) && !menu && !debits);
     }
-    std::puts("PASS opt-in books navigate known locked entries without changing either player's purchase list or invoking native actions");
+    std::puts("PASS locked native slots keep their place and reveal their recipe only after unlocking in the read-only book");
+
+    for(int owner:{1,2}) {
+        auto& ui=ForOwner(owner);
+        auto& target=owner==1?station:other;
+        const auto open=[&] {
+            furnace();
+            exposeCatalog=true;structureType=kFurnace;
+            stationOffers=stationOutputs={4,23};
+            lockedItems.clear();
+            CHECK(Inspect(&p1,&target,owner));
+            Press(owner,start);Frame(owner);
+            CHECK(Shows("coal") && ui.book.selection.recipe.item==4);
+            for(int tick=0;tick<11;++tick) Press(owner,0);
+        };
+
+        open();stationOffers={23};
+        Press(owner,pin);Frame(owner);
+        CHECK(Shows("brick") && goals[owner-1].recipe.cost.empty());
+        Press(owner,pin);
+        CHECK(goals[owner-1].recipe.item==23);
+
+        open();stationOffers={23};
+        Press(owner,couch_input::kRT);Frame(owner);
+        CHECK(Shows("brick") && ui.book.parents.empty() && Shows("rt open"));
+        Press(owner,couch_input::kRT);
+        CHECK(ui.book.selection.recipe.item==4 && ui.book.parents.size()==1);
+
+        open();stationOffers={23};
+        Press(owner,right);
+        couch_input::Pad heldRight{};
+        heldRight.connected=true;heldRight.down=right;
+        for(int tick=0;tick<30;++tick) Step(&p1,&p2,heldRight,owner);
+        CHECK(ui.book.selection.recipe.item==23 && ui.book.selection.quantity==1);
+        Press(owner,0);Press(owner,right);
+        CHECK(ui.book.selection.quantity==2);
+
+        open();stationOffers={23,4};
+        Press(owner,pin);
+        CHECK(ui.book.row==1 && goals[owner-1].recipe.item==4 && !debits);
+    }
+    std::puts("PASS a native book refresh cannot redirect a pin, ingredient link or held quantity to a replacement offer");
 
     for(int i=0;i<7;++i) {
-        thread();locked=true;
+        thread();locked=i==0;
         if(i==1) rowSize=12;
         if(i==2) prices[20]={7,3,7,2};
         if(i==3) prices[20]={6,3};
@@ -509,19 +567,12 @@ void RecipeBooks() {
         if(i==6) prices[20]={7};
         CHECK(Inspect(&p1,&other,2) && panel.recipes.empty());
         Press(2,start);Frame(2);
-        if(!i) {
-            CHECK(Shows("thread") && Shows("fiber") && Shows("locked"));
-            for(int n=0;n<12;++n) Press(2,right);
-            Frame(2);CHECK(text.count("x10") && text.count("1 / 30") && text.count("29"));
-            Press(2,left);Frame(2);CHECK(text.count("x9") && text.count("1 / 27") && text.count("26"));
-        } else {
-            CHECK(Shows("no verified recipes") && !Shows("fiber") && !Shows("unknown item"));
-            Press(2,pin);CHECK(Progress(2).empty());
-        }
+        CHECK(Shows("no verified recipes") && !Shows("thread") && !Shows("fiber") && !Shows("unknown item"));
+        Press(2,pin);CHECK(Progress(2).empty());
         Press(2,a);Press(2,x);Press(2,y);Press(2,b);
         CHECK(Active(2) && panel.recipes.empty() && !menu && !debits && !gains && !other.runs);
     }
-    std::puts("PASS an empty quick list can inspect locked supplies but never reveals or pins malformed, mismatched or incomplete rows");
+    std::puts("PASS fallback lists never introduce rows or pin hidden recipes that are absent from the native catalogue");
 
     thread();
     CHECK(Inspect(&p1,&station,1) && hostPanel.recipes.size()==1);
@@ -597,19 +648,19 @@ void RecipeBooks() {
     Reset();CHECK(Progress(1).empty() && Progress(2).empty());
     std::puts("PASS both owners pin different quantities beyond stock, track live material deficits after closing and clear goals on reset");
 
-    thread();locked=true;
-    CHECK(Inspect(&p1,&other,2) && panel.recipes.empty());
+    thread();
+    CHECK(Inspect(&p1,&other,2) && panel.recipes.size()==1);
     Press(2,start);Press(2,right);Press(2,pin);Press(2,b);Press(2,b);
     refresh();
     CHECK(!Active(2) && Progress(1).empty());
     CHECK(Progress(2).find("fiber")!=std::string::npos && Progress(2).find("5")!=std::string::npos);
-    bag[7]=6;refresh();
-    CHECK(Progress(2).find("locked")!=std::string::npos && Progress(2).find("ready")==std::string::npos);
+    bag[7]=6;locked=true;refresh();
+    CHECK(Progress(2).empty());
     locked=false;refresh();
     CHECK(Progress(2).find("ready")!=std::string::npos);
     locked=true;refresh();
-    CHECK(Progress(2).find("locked")!=std::string::npos && !debits && !other.runs && bag.at(7)==6);
-    std::puts("PASS a locked goal reports material shortages first and tracks unlock changes without placing an order");
+    CHECK(Progress(2).empty() && !debits && !other.runs && bag.at(7)==6);
+    std::puts("PASS a formerly known recipe pin hides its name and material requirements while the recipe is locked");
 
     Reset();Ready();rowSize=13;
     FullCraft(station,1);bag[40]=1;FullCraft(station,1);
@@ -651,7 +702,6 @@ void IngredientBooks() {
         labels={{112,"bottle"},{30,"glass"},{4,"coal"},{0,"wood"},
                 {22,"sand"},{20,"thread"},{7,"fiber"}};
         bag={{30,6},{20,12},{0,1},{4,3}};
-        lockedItems={30};
     };
     for(int who:{1,2}) {
         bottle();
@@ -661,7 +711,7 @@ void IngredientBooks() {
         Press(who,right);Press(who,start);Frame(who);
         CHECK(Shows("forge") && Shows("bottle") && Shows("x next") && Shows("rt open"));
         Press(who,rt);Frame(who);
-        CHECK(Shows("furnace") && Shows("glass") && Shows("sand") && Shows("locked"));
+        CHECK(Shows("furnace") && Shows("glass") && Shows("sand") && !Shows("locked"));
         Press(who,rt);Frame(who);
         CHECK(Shows("coal") && Shows("wood") && !Shows("rt open"));
         Press(who,right);Press(who,pin);Press(who,a);
@@ -687,16 +737,14 @@ void IngredientBooks() {
     CHECK(Shows("recipe changed") && !Shows("rt open") && !Shows("wood") && !debits);
     std::puts("PASS changed labels, malformed ingredient prices and stale parent recipes cannot create misleading links or purchases");
 
-    std::array<coop::couch_skills::Copy,64> skills{};
-    skills[4]={"Example",{"- Unlocks Royal Steel.","- Allows you to craft","Glass."}};
-    CHECK(UnlockHint(skills,"GLASS")=="Example");
-    CHECK(UnlockHint(skills,"royal steel")=="Example");
-    CHECK(UnlockHint(skills,"steel").empty());
-    skills[8]={"Other",{"- Unlocks Glass."}};
-    CHECK(UnlockHint(skills,"glass").empty());
-    skills[9]={"Wrong",{"- Makes steel cheaper.","- Unlocks Steel if you buy two."}};
-    CHECK(UnlockHint(skills,"steel").empty() && UnlockHint(skills,"coal").empty());
-    std::puts("PASS only a unique explicit local skill benefit produces an unlock hint, with ambiguous and partial matches omitted");
+    bottle();lockedItems.insert(30);
+    CHECK(Inspect(&p1,&station,1));Press(1,start);Frame(1);
+    CHECK(Shows("glass") && !Shows("sand") && !Shows("x next"));
+    // Glass can appear by name as an ingredient in an unlocked Bottle
+    // recipe, but inspecting the locked glass recipe would leak its price.
+    Press(1,rt);Frame(1);
+    CHECK(Shows("thread") && !Shows("sand") && !debits);
+    std::puts("PASS a visible ingredient is never a route into the hidden recipe that makes it");
 
     Reset();Ready();rowSize=13;station.kind=other.kind=kFurnace;cost={0,2};
     labels={{0,"wood"},{4,"coal"}};bag={{0,10}};
@@ -848,9 +896,32 @@ void StationParity() {
         CHECK(build::Step(&p1,key,owner)==build::Action::None && build::Selected(owner)==1);
         CHECK(build::Step(&p1,key,owner)==build::Action::Place && build::Selected(owner)==1);
         build::Close(owner);
+
+        Reset();Ready();extraStructure=true;bag[1]=0;
+        key.pressed=XINPUT_GAMEPAD_DPAD_UP;
+        CHECK(build::Open(&p1,owner));
+        CHECK(build::Step(&p1,key,owner)==build::Action::None && build::Selected(owner)==0);
+        text.clear();build::Draw(&p1,owner,true);
+        CHECK(text.count("???????") && text.count("locked") && !text.count("forge") &&
+              !text.count("material") && !text.count("cost unavailable") && !text.count("r3 track"));
+        key.pressed=a;
+        CHECK(build::Step(&p1,key,owner)==build::Action::None && build::Selected(owner)==0);
+        key.pressed=0;key.rx=0;build::Step(&p1,key,owner);
+        key.rx=-1;CHECK(build::Step(&p1,key,owner)==build::Action::None);
+        text.clear();build::Draw(&p1,owner,true);
+        CHECK(build::Selected(owner)==1 && !text.count("???????") && !text.count("forge") && text.count("material"));
+        key.rx=0;build::Step(&p1,key,owner);
+        key.rx=1;CHECK(build::Step(&p1,key,owner)==build::Action::None && build::Selected(owner)==0);
+        key.rx=0;key.pressed=a;forgeUnlocked=true;bag[1]=100;
+        CHECK(build::Step(&p1,key,owner)==build::Action::None && build::Selected(owner)==0);
+        text.clear();build::Draw(&p1,owner,true);
+        CHECK(text.count("forge") && text.count("material") && !text.count("???????"));
+        CHECK(build::Step(&p1,key,owner)==build::Action::Place);
+        build::Close(owner);
     }
     std::puts("PASS both owners reject blocked stations at open, resume, payment, Y and queue completion, refunding a late obstruction");
     std::puts("PASS both menus refresh partner unlocks, preserve identity and require a new confirmation after list changes");
+    std::puts("PASS Build masks locked blueprints in All, omits them from Missing and reveals the focused slot after unlock");
 
     for(int mode=0;mode<=7;++mode) {
         Reset();Ready();auto& target=mode==1?station:other;

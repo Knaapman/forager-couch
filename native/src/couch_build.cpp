@@ -17,6 +17,7 @@ using namespace yyc;
 constexpr int kStructures=0x83E;
 constexpr uint32_t kStructureGet=0x0070DD60, kMaxBuild=0x00840EA0, kItemCount=0x006AB090;
 constexpr int kRows=5;
+constexpr int kUnknownSprite=761; // sprUnknownItem, used by uiBuild for unlearned blueprints
 struct Material {
     int item, quantity;
     std::string name;
@@ -28,6 +29,7 @@ struct Entry {
     std::vector<Material> cost;
     double width=0, height=0;
     bool ready=false;
+    bool locked=false;
 };
 struct Category {
     std::string name;
@@ -70,13 +72,17 @@ std::string Name(RValue& row) {
     for (auto& ch:label) if (ch=='#' || ch=='\r' || ch=='\n') ch=' ';
     return label;
 }
-bool Check(CInstance* first,int index,uint32_t fn) {
+double Query(CInstance* first,int index,uint32_t fn) {
     RValue id=Real(index), field=Real(11), out{};
     RValue* args[]={&id,&field};
     At<ScriptFn>(fn)(first,first,&out,fn==kStructureGet?2:1,args);
     const double n=(IsNumber(out) || (out.kind & kKindMask)==kBool) ? ToReal(out) : -1;
     Free(&out);
-    return fn==kStructureGet ? n==1 : std::isfinite(n) && n>0;
+    return std::isfinite(n) ? n : -1;
+}
+bool Check(CInstance* first,int index,uint32_t fn) {
+    const double n=Query(first,index,fn);
+    return fn==kStructureGet ? n==1 : n>0;
 }
 int Table(CInstance* first,RValue& table) {
     const double data=CallReal(first,"instance_find",{2,0});
@@ -124,11 +130,18 @@ void Populate(CInstance* first,Panel& ui) {
         const int object=Integer(ArrayElement(&row,1));
         auto recipe=ArrayElement(&row,5);
         const int n=Length(first,recipe);
-        auto name=Name(row);
-        if (object==0 && n==0) { category=name; continue; }
-        if (object<=0 || name.empty() || !Check(first,i,kStructureGet)) continue;
-        Entry entry{i,object,Integer(ArrayElement(&row,0)),name,{}};
-        if (n<2 || n%2 || n>64) continue;
+        if (object==0 && n==0) { category=Name(row); continue; }
+        if (object<=0 || n<2 || n%2 || n>64) continue;
+        const double known=Query(first,i,kStructureGet);
+        if (known!=0 && known!=1) continue;
+        // The native catalogue preserves the slot for an unlearned
+        // blueprint. It uses sprUnknownItem and question marks there.
+        const bool locked=known==0;
+        auto name=locked?std::string("???????"):Name(row);
+        if (name.empty()) continue;
+        const int sprite=locked?kUnknownSprite:Integer(ArrayElement(&row,0));
+        Entry entry{i,object,sprite,std::move(name),{}};
+        entry.locked=locked;
         if (ui.groups.empty() || ui.groups.back().name!=category)
             ui.groups.push_back({category,{}});
         ui.groups.back().rows.push_back(std::move(entry));
@@ -136,7 +149,7 @@ void Populate(CInstance* first,Panel& ui) {
     Free(&table);
 }
 // The partner can learn a skill while this menu remains open. Rebuild the
-// unlocked rows without retaining any borrowed GML data. Preserve focus by
+// catalogue without retaining any borrowed GML data. Preserve focus by
 // structure identity even when a new category appears ahead of it.
 bool Rebuild(CInstance* first,Panel& ui) {
     Panel next;
@@ -151,9 +164,12 @@ bool Rebuild(CInstance* first,Panel& ui) {
         for(size_t i=0;i<group.rows.size();++i) {
             const auto& row=group.rows[i];
             auto same=[&](const Entry& was){
-                return row.index==was.index && row.object==was.object && row.name==was.name;
+                return row.index==was.index && row.object==was.object;
             };
-            if(!changed && !same(ui.groups[c].rows[i])) changed=true;
+            if(!changed) {
+                const auto& was=ui.groups[c].rows[i];
+                changed=!same(was) || row.name!=was.name || row.sprite!=was.sprite || row.locked!=was.locked;
+            }
             if(same(focus)) {next.category=int(c);next.row=int(i);}
         }
     }
@@ -179,12 +195,14 @@ bool Refresh(CInstance* first,Panel& ui) {
     const bool filtered=ui.tabs.mode!=catalogue::Tabs::All;
     // Keep LB/RB category navigation available even when a category has
     // no matches. Only inspect the active category, never the whole tree.
-    const bool changed=ui.tabs.Update(int(rows.size()),ui.row,[&](int i) {
+    const bool changed=ui.tabs.Filter(int(rows.size()),ui.row,[&](int i) {
+        if(!filtered) return true;
         auto& row=rows[i];
+        if(row.locked) return false;
         row.cost.clear();
         row.ready=Current(first,row) && Check(first,row.index,kStructureGet) &&
                   Materials(first,row) && Check(first,row.index,kMaxBuild);
-        return row.ready;
+        return row.ready==(ui.tabs.mode==catalogue::Tabs::Ready);
     });
     const int start=ui.start();
     const int end=(std::min)(start+kRows,ui.tabs.Size());
@@ -199,7 +217,7 @@ bool Refresh(CInstance* first,Panel& ui) {
         }
         if(!filtered) {
             row.cost.clear();
-            row.ready=Current(first,row) && Check(first,row.index,kStructureGet) &&
+            row.ready=!row.locked && Current(first,row) && Check(first,row.index,kStructureGet) &&
                       (i!=ui.row || Materials(first,row)) && Check(first,row.index,kMaxBuild);
         }
         if(i==ui.row) for(auto& part:row.cost) part.have=Stock(first,part.item);
@@ -209,6 +227,7 @@ bool Refresh(CInstance* first,Panel& ui) {
 }
 void Trace(const Panel& ui,int owner) {
     const auto& entry=ui.groups[ui.category].rows[ui.row];
+    if(entry.locked) return;
     Log("couch: P%d build preview index=%d name=%s available=%d",party::Owner(owner),entry.index,entry.name.c_str(),int(entry.ready));
     for (const auto& m:entry.cost)
         Log("couch: build needs %d x %s (item %d)",m.quantity,m.name.c_str(),m.item);
@@ -284,6 +303,9 @@ bool Open(CInstance* first,int owner) {
         home::Notify(home::Config().dutch?"bouwen niet beschikbaar":"build unavailable",owner);
         return false;
     }
+    const auto& rows=ui.group().rows;
+    const auto firstKnown=std::find_if(rows.begin(),rows.end(),[](const Entry& entry){return !entry.locked;});
+    if(firstKnown!=rows.end()) ui.row=int(firstKnown-rows.begin());
     Refresh(first,ui);
     Log("couch: P%d build picker groups=%zu first=%d",party::Owner(owner),ui.groups.size(),Selected(owner));
     Trace(ui,owner);
@@ -321,10 +343,9 @@ Action Step(CInstance* first,const couch_input::Pad& pad,int owner) {
     if (pad.pressed & XINPUT_GAMEPAD_X) return Action::Land;
     auto& ui=panels[owner-1];
     const bool confirm=(pad.pressed & XINPUT_GAMEPAD_A)!=0;
-    // Do not move off a currently invalid row on a confirm alone. Refresh
-    // will flag it below. A periodic removal consumes the input frame.
-    if(++ui.catalogTicks>=30 || (confirm && Current(first,ui.selected()) &&
-                                  Check(first,ui.selected().index,kStructureGet))) {
+    // Reconcile unlocks and identity before A can place a blueprint. A
+    // slot that just became unlocked must be seen before a fresh press.
+    if(++ui.catalogTicks>=30 || confirm) {
         ui.catalogTicks=0;
         if(Rebuild(first,ui)) {
             Refresh(first,ui);
@@ -366,6 +387,7 @@ Action Step(CInstance* first,const couch_input::Pad& pad,int owner) {
     if ((++ui.ticks%15==0 || confirm) && Refresh(first,ui)) return Action::None;
     if (ui.tabs.Empty()) return Action::None;
     if(pad.pressed & XINPUT_GAMEPAD_RIGHT_THUMB) {
+        if(ui.selected().locked) return Action::None;
         auto& goal=goals[owner-1];
         const bool same=!goal.entry.name.empty() && goal.entry.index==ui.selected().index;
         goal={};
@@ -421,7 +443,7 @@ void Draw(CInstance* world,int owner,bool bottom) {
     text(216,91,group.name,fit(group.name,.79,12.),gold,gui::kAlignCenter);
     text(414,91,std::to_string(ui.tabs.Empty()?0:ui.tabs.position+1)+"/"+std::to_string(ui.tabs.Size()),.71,soft,gui::kAlignRight);
     if(ui.tabs.Empty()) {
-        text(216,174,ui.tabs.mode==catalogue::Tabs::Ready?"nothing ready":"all buildings ready",.89,white,gui::kAlignCenter);
+        text(216,174,ui.tabs.mode==catalogue::Tabs::Ready?"nothing ready":"no known shortages",.89,white,gui::kAlignCenter);
         text(216,216,"move right stick to switch",.72,accent,gui::kAlignCenter);
         text(216,254,"lb rb   change category",.72,gold,gui::kAlignCenter);
         text(18,386,"x land map",.72,white);
@@ -455,7 +477,7 @@ void Draw(CInstance* world,int owner,bool bottom) {
         text(18,252,heading,.70,gold);
         text(313,252,nl?"heb / nodig":"have / need",.70,soft,gui::kAlignRight);
         text(414,252,nl?"tekort":"short",.70,missing?red:soft,gui::kAlignRight);
-    } else text(18,252,nl?"kosten onbekend":"cost unavailable",.75,soft);
+    } else if(!selected.locked) text(18,252,nl?"kosten onbekend":"cost unavailable",.75,soft);
     for (int i=0;i<4 && page*4+i<count;++i) {
         const auto& material=selected.cost[page*4+i];
         const int cy=274+22*i;
@@ -469,13 +491,13 @@ void Draw(CInstance* world,int owner,bool bottom) {
         text(414,cy,shortage,fit(shortage,.74,5.3),deficit?red:soft,gui::kAlignRight);
     }
     band(355,49,gui::Rgb(26,42,63));
-    const char* action=selected.ready?(nl?"a plaatsen":"a place"):
+    const char* action=selected.locked?(nl?"vergrendeld":"locked"):selected.ready?(nl?"a plaatsen":"a place"):
         missing?(nl?"te weinig":"need materials"):(nl?"niet beschikbaar":"unavailable");
     text(18,368,action,.80,selected.ready?accent:ui.warning?red:soft);
     text(414,368,nl?"x land kopen":"x land map",.8,white,gui::kAlignRight);
     const auto& goal=goals[owner-1];
     const bool tracked=!goal.entry.name.empty() && goal.entry.index==selected.index;
-    text(18,392,tracked?"r3 untrack":"r3 track",.72,tracked?accent:soft);
+    if(!selected.locked) text(18,392,tracked?"r3 untrack":"r3 track",.72,tracked?accent:soft);
     text(414,392,full,.7,soft,gui::kAlignRight);
 }
 } // namespace coop::couch_build
