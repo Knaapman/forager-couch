@@ -44,6 +44,7 @@ int backpackReads=0;
 struct Icon {int id;double x,y,size;};
 std::vector<Icon> icons;
 int menuProgress[3]{};
+bool legacyDocks=false;
 struct Heart {coop::gui::Rect box;int seat;double fill;bool whole;};
 std::vector<Heart> sprites;
 double dockScale[5]{},dockColumns[5]{};
@@ -200,6 +201,11 @@ bool Backpack(yyc::CInstance* first,std::map<int,int>& counts) {
 bool BagOpen(int n){return fake::open[party::Owner(n)];}
 void DrawBag(yyc::CInstance*,bool bottom,int lane) {
     const int seat=party::Owner(lane);
+    if(fake::legacyDocks) {
+        CHECK(fake::open[seat] && !gui::PanelTransform::current);
+        ++fake::draws[seat];
+        return;
+    }
     CHECK(fake::open[seat] && !bottom && gui::PanelTransform::current->seat==seat);
     CHECK(gui::GuiWidth()==1000 && gui::GuiHeight()==660);
     const double x=seat==1?24.:544.;
@@ -464,6 +470,33 @@ int main(){
         }
     }
     CHECK(!CurrentPanels(1,w+5,h));
+    ClearPanels();
+    BeginDecisionFrame();
+    fake::legacyDocks=true;
+    for(int view:{1,2,3}) for(int seat:{1,2}) {
+        fake::open[1]=seat==1;
+        fake::open[2]=seat==2;
+        menuProgress[seat]=43;
+        ui.open=false;
+        draw(view);
+        const auto countdown="p"+std::to_string(seat)+"  opening menu 3s";
+        CHECK(Has(countdown) && bars.size()==1);
+        if(view==3 && seat==1) {
+            const double scale=(std::min)({w/1000.,h/878.,1.4});
+            const double packRight=(w>1.55*h?.109*w:24*scale)+432*scale;
+            CHECK(bars.at(countdown).x1>packRight);
+        }
+        if(seat==1) {
+            ui.open=true;
+            draw(view);
+            CHECK(Has("couch co-op") && Has("p1  opening menu 3s") && bars.size()==1);
+        }
+        menuProgress[seat]=0;
+        ui.open=false;
+    }
+    fake::legacyDocks=false;
+    fake::open[1]=fake::open[2]=false;
+    puts("PASS native menu hold countdown in all manual camera modes and beside settings");
     party::Leave(2);
     CHECK(!CurrentPanels(1,w,h));
     ClearPanels();

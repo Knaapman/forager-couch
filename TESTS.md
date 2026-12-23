@@ -2,6 +2,16 @@
 
 Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md).
 
+## Alpha 7 after the family playtest
+
+The Alpha 6 log recorded a Forge with two recipes. Coins appeared after the first native Coin order and could vanish when that session's recipe observations expired. Alpha 7 reads the station's game recipe list, including eligible gear. The offline checks cover Coins before any native order, ingredient and unlock changes, list refresh, batch payment and refunds.
+
+The tests also cover starting co-op settings from a spare controller while co-op is off, a five-second Y hold across slow frames and its countdown in manual camera layouts. In the camera routes, a reader's pane holds through repeated reunions while other panes can join. A new split still gives roaming players their own camera. Closing the menu restores normal reunion behavior.
+
+Guest fairy checks cover the native field heal restoring the activating guest's hearts and stamina, with P1's stats left alone. Capture checks cover all five critters, the shared bottle count, a second press and an adjacent station when no bottle is available.
+
+All 23 offline runs passed with 880 group results. The camera suite ran 2,976 routes and 1,139,145 simulated frames. All 46 numbered regression cases also passed. The physical controller session used Alpha 6. The Hori recovery path, recipe and critter changes still need a live session on the new build.
+
 ## Alpha 6 in the game
 
 We ran Steam Forager on Windows at **3840 × 2160** in two separate Classic test worlds. First we used a diagnostic build that supplied controller reports for four seats. Then we started an ordinary build from Steam with four virtual Xbox 360 controllers on Windows XInput slots 0 through 3. The game handled movement, camera changes, combat, item use and saving. We compared game screenshots with the mod log. These checks span several iterations of the branch. Four physical controllers and a long campaign still need playtesting.

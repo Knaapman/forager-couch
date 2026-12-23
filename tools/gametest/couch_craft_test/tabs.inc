@@ -107,6 +107,91 @@
         CHECK(!ui.book.open && ui.tabs.mode==Tabs::Ready && !debits);
     }
     puts("PASS catalogue unlocks, removed selections, empty Ready and book return preserve identity for both controllers");
+    // Forge output IDs come from the same structure query as the game's
+    // own menu. Coin must be there even before either seat crafts one.
+    for(int owner:{1,2}) {
+        Reset();Ready();
+        exposeCatalog=true;structureType=110;rowSize=13;
+        stationOutputs={111,110,112};
+        stationOffers={111,110,112,183,111};
+        prices={{111,{25,1}},{110,{24,1,25,1}},{112,{30,1,20,1}},{183,{24,1}}};
+        labels={{111,"Coin"},{110,"Key"},{112,"Bottle"},{183,"Crystal Bow"}};
+        lockedItems.insert(112);
+        auto& ui=ForOwner(owner);
+        auto& here=owner==1?station:other;
+        CHECK(Inspect(&p1,&here,owner));
+        CHECK(ui.nativeCatalog && ui.recipes.size()==3 && ui.recipes[0].item==111 &&
+              ui.recipes[1].item==110 && ui.recipes[2].item==183 && ui.recipes[2].batchLimit==1);
+        Frame(owner);
+        CHECK(Shows("coin") && Shows("need materials"));
+        Press(owner,XINPUT_GAMEPAD_START);
+        CHECK(ui.book.entries.size()==4 && Shows("coin"));
+        Press(owner,XINPUT_GAMEPAD_B);
+
+        stick(owner,0); stick(owner,-1);
+        CHECK(ui.tabs.mode==Tabs::Missing && ui.recipes[ui.row].item==111);
+        bag[25]=9;
+        Press(owner,confirm);
+        CHECK(!debits && ui.recipes[ui.row].item!=111); // disappears only from Missing
+        stick(owner,0); stick(owner,1);
+        CHECK(ui.tabs.mode==Tabs::All && ui.recipes[ui.row].item==111);
+        temporarilyUnreadable=true;
+        for(int frame=0;frame<31;++frame) Press(owner,0);
+        Press(owner,confirm);
+        CHECK(!debits && ui.recipes[ui.row].item==111 && ui.recipes.size()==3);
+        temporarilyUnreadable=false;
+        Press(owner,confirm);
+        CHECK(here.item==111 && here.runs==1 && bag[25]==8 && debits==1);
+    }
+    puts("PASS Forge Coin available without learning, Missing tracks stock, partial reads preserve selection for both controllers");
+
+    Reset();Ready();
+    exposeCatalog=true;structureType=110;rowSize=13;
+    stationOutputs={111,110};stationOffers={111,110,183};
+    prices={{111,{25,1}},{110,{25,1}},{183,{1,2}}};
+    bag[25]=5;
+    CHECK(Inspect(&p1,&station,1));
+    Press(1,down);Press(1,down);
+    CHECK(ForOwner(1).recipes[ForOwner(1).row].item==183);
+    removedOfferOnPayment=true;
+    Press(1,confirm);
+    CHECK(debits==1 && gains==1 && station.item==yyc::kNoOne && bag[1]==20);
+    removedOfferOnPayment=false;
+
+    // A verified, empty native result must stay empty. A stale structure
+    // index can never give another station access to any of these outputs.
+    CHECK(Inspect(&p1,&station,1));
+    CHECK(ForOwner(1).recipes.empty() && ForOwner(1).nativeCatalog);
+    Frame(1);
+    CHECK(Shows("no unlocked recipes") && !Shows("repeat a recipe"));
+    incompatibleStructure=true;
+    CHECK(Inspect(&p1,&other,2));
+    CHECK(ForOwner(2).recipes.empty() && !ForOwner(2).nativeCatalog);
+    puts("PASS gear uses the native single order and rechecks after payment, empty and mismatched catalogues do not grant recipes");
+    Reset();Ready();
+    exposeCatalog=true;structureType=110;rowSize=13;
+    stationOutputs={200};stationOffers={200,311,312,313,314};
+    labels[200]="fixture";
+    for(int id=0;id<12;++id) {
+        prices[200].push_back(id);
+        prices[200].push_back(id+101);
+        bag[id]=id+101;
+    }
+    prices[311]={311,1}; // self-referencing costs
+    prices[312]={25,2,25,2}; // duplicate inputs
+    prices[313]={25,0}; // can neither be offered nor debited
+    prices[314]={25,10001};
+    CHECK(Inspect(&p1,&station,1));
+    CHECK(ForOwner(1).recipes.size()==1 && ForOwner(1).recipes[0].cost.size()==12);
+    Frame(1);
+    CHECK(Shows("112 / 112"));
+    Press(1,XINPUT_GAMEPAD_START);Frame(1);
+    CHECK(Shows("112 / 112") && Shows("materials ready"));
+    Press(1,XINPUT_GAMEPAD_B);
+    Press(1,confirm);
+    CHECK(station.item==200 && station.runs==1 && debits==12 && bag.empty());
+    puts("PASS expanded native costs stay inside the station panel and book, invalid native prices remain absent");
+
     for(int owner:{1,2}) {
         Reset();
         Ready();

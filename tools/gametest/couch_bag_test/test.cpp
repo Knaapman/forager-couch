@@ -80,6 +80,8 @@ int chestKind=0,opened=0,conversations=0,blocker=-4;
 int chestSprite=1001;
 bool usable=true,grounded=true,unloaded=false;
 int animalCalls=0,animalDelay=0;
+int captures=0,fairyHeals=0;
+double guestHP=3,guestHPMax=3,guestEnergy=72,guestEnergyMax=72;
 int charge=11, wallet=100, cooldown=0, specials=0;
 int glyphs=0;
 bool probeCrowd=false;
@@ -135,6 +137,21 @@ CInstance* FindInstance(int id) {
 bool IsDeactivated(const CInstance* p) { return fake::unloaded && (p==&npc || p==&chest); }
 void PerformEvent(CInstance* instance,CInstance* player,int type,int which) {
     if(instance==&puzzle) {
+        if(fake::piece>=65 && fake::piece<=69) {
+            CHECK(fake::acting && player==fake::guest && type==kEvOther);
+            if(fake::piece==65 && which==kEvUser0+1) {
+                ++fake::fairyHeals;
+                CHECK(fake::guestHP==1 && fake::guestHPMax==3);
+                CHECK(fake::guestEnergy==12 && fake::guestEnergyMax==24);
+                fake::guestHP=4;fake::guestEnergy=30;
+            } else {
+                CHECK(which==kEvUser0 && fake::grid[0].id==112 && fake::grid[0].amount==1);
+                ++fake::captures;fake::grid[0].amount--;
+                fake::grid[1]={fake::piece==65?63:75,1};
+            }
+            fake::piece=0;
+            return;
+        }
         if(fake::piece==131 || fake::piece==132 || fake::piece==167) {
             CHECK(fake::usable && !fake::menu && player==fake::host && !fake::acting);
             CHECK(type==kEvOther && which==kEvUser0+1);
@@ -258,6 +275,11 @@ double GetBuiltinReal(CInstance* actor,uint32_t key) {
 }
 int buffRows=0,buffMask=0,buffReads=0,buffSkip=-1;
 bool GetVar(int id,int slot,RValue* out) {
+    if(id==43 && (slot==0x573 || slot==0x576 || slot==0x1df || slot==0x1e2)) {
+        *out=Real(slot==0x573?fake::guestHP:slot==0x576?fake::guestHPMax:
+                  slot==0x1df?fake::guestEnergy:fake::guestEnergyMax);
+        return true;
+    }
     if(slot==0xD2 && id==42) {out->kind=kArray;out->i32=902;return buffRows!=0;}
     if(id==42 && (slot==0x1df || slot==0x1e2)) {
         *out=Real(slot==0x1df?fake::hostEnergy:fake::hostLimit);
@@ -307,11 +329,18 @@ bool GetVar(int id,int slot,RValue* out) {
     if (id==100 && slot==0x14c) { *out=Real(fake::duration); return true; }
     if (id==100 && slot==0x149) { *out=Real(fake::original); return true; }
     if (id==100 && slot==0x146) { out->kind=kArray; return true; }
+    if(id==100 && slot==0x836) return false; // no native station catalogue in this fixture
     CHECK(id==42 && slot==0x5A4);
     *out=Real(7);
     return true;
 }
 void SetVar(int id,int slot,RValue* v) {
+    if(id==43 && (slot==0x573 || slot==0x576 || slot==0x1df || slot==0x1e2)) {
+        auto& field=slot==0x573?fake::guestHP:slot==0x576?fake::guestHPMax:
+                    slot==0x1df?fake::guestEnergy:fake::guestEnergyMax;
+        field=ToReal(*v);
+        return;
+    }
     if(id==42 && slot==0x1df) {CHECK(fake::directEnergy);fake::hostEnergy=ToReal(*v);return;}
     if(id==42 && slot==0x573) { CHECK(v->real<=fake::hostMax);fake::hostHp=v->real;return; }
     if(id==42 && slot==0x89C) {
@@ -385,7 +414,7 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
         if(flock && a[2]==71) return std::abs(a[1]-8)<std::abs(a[1]-18)?779:778;
         if(a[2]==47) return fake::requestCount?888:kNoOne;
         if(a[2]>=150 && a[2]<=153) return fake::chestKind==a[2]?777:kNoOne;
-        if((a[2]>=70 && a[2]<=73) || a[2]==79 || a[2]==75 || (a[2]>=164 && a[2]<=207) || a[2]==210 || a[2]==211 || a[2]==276)
+        if((a[2]>=65 && a[2]<=73) || a[2]==79 || a[2]==75 || (a[2]>=164 && a[2]<=207) || a[2]==210 || a[2]==211 || a[2]==276)
             return fake::piece==a[2]?778:kNoOne;
         if (a[2]==109 || a[2]==obj::parStructure) {
             if(fake::probeCrowd && a[0]>fake::guest->x+12) return 100;
@@ -756,7 +785,7 @@ void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
 void SpritePart(int sprite,int index,double,double,double w,double h,double,double,double sx,double sy,int) {
     if(sprite==891) {
         CHECK(index==2 && w==100 && h==100 && sx==sy);
-        CHECK(sx==(fake::piece==71?1./6.:.14));
+        CHECK(sx==((fake::piece>=65 && fake::piece<=69) || fake::piece==71?1./6.:.14));
         ++fake::glyphs;
     }
 }
@@ -2139,6 +2168,58 @@ int main() {
         fake::piece=fake::animalDelay=0;
     }
     std::puts("PASS moving chicken, sheep and deer use P2 context once, with cooldown, droid, range and wall checks");
+    begin();fake::stationX=149;fake::usable=true;fake::piece=65;yyc::puzzle.x=second.x+9;
+    fake::guestHP=3;fake::guestHPMax=5;fake::guestEnergy=72;fake::guestEnergyMax=100;
+    {
+        auto& fairyGuest=coop::home::Data();
+        const auto initial=fairyGuest;
+        fairyGuest.hp=1;fairyGuest.hpMax=3;fairyGuest.energy=12;fairyGuest.energyMax=24;
+        const double hostHP=fake::hostHp,hostEnergy=fake::hostEnergy;
+        const int before=fake::fairyHeals;
+        fake::blocker=333;
+        frame(0,confirm);CHECK(fake::fairyHeals==before);
+        fake::blocker=-4;fake::animalGap=16.1;
+        frame(0,confirm);CHECK(fake::fairyHeals==before);
+        fake::animalGap=12;fake::usable=false;
+        frame(0,confirm);CHECK(fake::fairyHeals==before);
+        fake::usable=true;for(int i=0;i<6;++i) frame(0,0);
+        fake::glyphs=0;coop::couch_items::Draw(&second);CHECK(fake::glyphs==1);
+        frame(0,confirm);frame(0,confirm);
+        CHECK(fake::fairyHeals==before+1 && fairyGuest.hp==3 && fairyGuest.energy==24);
+        CHECK(fake::hostHp==hostHP && fake::hostEnergy==hostEnergy && !fake::shared && !fake::acting);
+        CHECK(fake::guestHP==3 && fake::guestHPMax==5 && fake::guestEnergy==72 && fake::guestEnergyMax==100);
+        fairyGuest=initial;
+    }
+    std::puts("PASS a field fairy restores both guest vitals through the native heal without changing the host's");
+    for(int kind:{65,66,67,68,69}) {
+        begin();fake::stationX=149;fake::usable=true;fake::piece=kind;yyc::puzzle.x=second.x+9;
+        const unsigned collect=kind==65?confirm|couch_input::kLT:confirm;
+        const auto before=fake::captures;
+        const auto vitals=coop::home::Data();
+        fake::grid[0]={112,0};fake::grid[1]={-4,0};frame(0,0);
+        if(kind!=65) {
+            fake::glyphs=0;coop::couch_items::Draw(&second);CHECK(!fake::glyphs);
+            frame(0,collect);CHECK(fake::captures==before && fake::piece==kind);
+        }
+        for(int i=0;i<16;++i) frame(0,0);
+        fake::grid[0].amount=1;
+        frame(0,collect);frame(0,collect);
+        CHECK(fake::captures==before+1 && fake::grid[0].amount==0 && fake::grid[1].amount==1);
+        CHECK(coop::home::Data().hp==vitals.hp && coop::home::Data().energy==vitals.energy && !fake::shared);
+        fake::piece=0;
+    }
+    std::puts("PASS a guest bottles a fairy or any insect with one native event and one shared empty bottle");
+    begin();fake::usable=true;fake::piece=66;yyc::puzzle.x=second.x+9;
+    fake::grid[0]={112,0};fake::grid[1]={-4,0};fake::stationX=second.x+11;
+    fake::stationGap=10;fake::callbacks=0;
+    frame(0,0);
+    frame(0,confirm);
+    CHECK(fake::piece==66 && fake::callbacks==0 && coop::couch_craft::Active(2));
+    fake::piece=0;fake::stationGap=27;
+    Reset();
+    std::puts("PASS insects with no empty bottle leave nearby station controls available");
+    fake::grid[0]={-4,0};fake::grid[1]={-4,0};
+
     begin();fake::stationX=128;fake::piece=70;fake::usable=true;
     yyc::puzzle.x=second.x+8;
     const int petBefore=fake::animalCalls;

@@ -20,6 +20,9 @@ namespace coop::couch_craft {
 namespace {
 using namespace yyc;
 constexpr int kFurnace=109;
+constexpr int kStructureIndex=0x836, kStructures=0x83E;
+constexpr int kStructureOutputs=8;
+constexpr uint32_t kStationRecipes=0x0070D250; // StructureItemsFilterForGear(index)
 constexpr int kCrafting=0x146;
 constexpr int kOriginal=0x149, kDuration=0x14C, kUiCrafting=215; // stations.cpp
 constexpr int kTimer=0x14D, kTimerTarget=0x14E;
@@ -39,6 +42,7 @@ struct Recipe {
     std::vector<int> stock;
     bool recognized=false;
     int batchLimit=kMaxBatch;
+    bool native=false;
 };
 struct Candidate {
     int id=kNoOne, object=kNoOne;
@@ -94,6 +98,7 @@ struct Panel {
     int axis=0;
     int warning=0;
     bool batchChanged=false;
+    bool nativeCatalog=false;
     std::string name;
     std::vector<Recipe> recipes;
     catalogue::Tabs tabs;
@@ -220,7 +225,7 @@ int Length(CInstance* first,RValue& array) {
 
 // The Data object's recipe table stores flat material/quantity pairs. Read
 // the raw table, not a localised description or the ItemGet display result.
-Cost Ingredients(CInstance* first,int item,bool extended=false,bool requireFields=false) {
+Cost Ingredients(CInstance* first,int item,bool extended=false,bool requireFields=false,bool native=false) {
     const int data=Integer(CallReal(first,"instance_find",{2,0}));
     if (data<=0 || item<0) return {};
     RValue items{};
@@ -231,7 +236,7 @@ Cost Ingredients(CInstance* first,int item,bool extended=false,bool requireField
         if (Length(first,row)>(requireFields?12:6)) {
             auto recipe=ArrayElement(&row,6);
             const int n=Length(first,recipe);
-            if (n>=2 && n<=12 && n%2==0) {
+            if (n>=2 && n<=(native?24:12) && n%2==0) {
                 for (int i=0;i<n;i+=2) {
                     const auto material=ArrayElement(&recipe,i);
                     const auto amount=ArrayElement(&recipe,i+1);
@@ -241,7 +246,7 @@ Cost Ingredients(CInstance* first,int item,bool extended=false,bool requireField
                     // bound, and only on their matching bulk ingredient.
                     const bool bulkSigil=(item==237 && id==10) || (item==238 && id==9) ||
                                          (item==240 && id==56);
-                    if (id<0 || id>=rows || id==item || qty<1 || qty>(bulkSigil?500:100) ||
+                    if (id<0 || id>=rows || id==item || qty<1 || qty>(native?10000:bulkSigil?500:100) ||
                         std::any_of(cost.begin(),cost.end(),[&](auto v){return v.first==id;})) {
                         cost.clear(); break;
                     }
@@ -274,6 +279,7 @@ const Supply supplies[]={
     {"furnace",69,"bread",{37,4}},
     {"furnace",82,"cooked fish",{67,4}},
     {"furnace",83,"cooked meat",{62,4}},
+    {"forge",111,"coin",{25}},
     {"forge",110,"key",{24,25}},
     {"forge",84,"arrow",{0,1}},
     {"forge",112,"bottle",{30,20}},
@@ -430,6 +436,86 @@ double JobProgress(int id) {
     return ratio;
 }
 
+struct StationRecipes {
+    std::vector<int> repeatable, visible;
+};
+bool CopyItems(CInstance* first,RValue& values,std::vector<int>& ids) {
+    if((values.kind&kKindMask)!=kArray) return false;
+    RValue len{};
+    const int count=CallBuiltin("array_length_1d",first,1,&values,&len) && IsNumber(len)?
+        Integer(ToReal(len)):-1;
+    Free(&len);
+    if(count<0 || count>512) return false;
+    for(int i=0;i<count;++i) {
+        const auto value=ArrayElement(&values,i);
+        const int id=IsNumber(value)?Integer(ToReal(value)):-1;
+        if(id<0 || id>=65536) return false;
+        if(std::find(ids.begin(),ids.end(),id)==ids.end()) ids.push_back(id);
+    }
+    return true;
+}
+bool ReadStationRecipes(CInstance* first,const Candidate& target,StationRecipes& out) {
+    auto* station=FindInstance(target.id);
+    if(!Same(station,target)) return false;
+    RValue indexValue{};
+    const int index=GetVar(target.id,kStructureIndex,&indexValue) && IsNumber(indexValue)?
+        Integer(ToReal(indexValue)):-1;
+    Free(&indexValue);
+    if(index<0) return false;
+
+    const int data=Integer(CallReal(first,"instance_find",{2,0}));
+    if(data<=0) return false;
+    RValue table{};
+    const int count=GetVar(data,kStructures,&table)?Length(first,table):0;
+    bool valid=false;
+    if(index<count && count<=1024) {
+        auto row=ArrayElement(&table,index);
+        if(Length(first,row)>=15) {
+            const auto object=ArrayElement(&row,1);
+            // The structure index alone is insufficient if an object was
+            // replaced or a different mod supplied the row for this ID.
+            if(IsNumber(object) && ToReal(object)==target.object &&
+               ToString(ArrayElement(&row,14))=="Forager") {
+                auto values=ArrayElement(&row,kStructureOutputs);
+                // The native row uses zero when it has no ordinary outputs.
+                valid=(IsNumber(values) && ToReal(values)==0) || CopyItems(first,values,out.repeatable);
+            }
+        }
+    }
+    Free(&table);
+    if(!valid || !Same(FindInstance(target.id),target)) return false;
+
+    // CreateCraftingMenu uses this lookup before drawing the original menu.
+    // It adds the next eligible gear upgrades and omits ones already queued.
+    // Neither this query nor the checks below open the original menu.
+    RValue value=Real(index), result{};
+    result.kind=kUndefined;
+    RValue* args[]={&value};
+    At<ScriptFn>(kStationRecipes)(station,first,&result,1,args);
+    const bool ok=(IsNumber(result) && ToReal(result)==0) || CopyItems(first,result,out.visible);
+    Free(&result);
+    return ok;
+}
+void AddNativeRecipes(CInstance* first,Panel& ui,const StationRecipes& entries,bool planning) {
+    auto add=[&](int item,bool repeatable) {
+        if(!Visible(first,item,planning)) return;
+        auto cost=Ingredients(first,item,true,true,true);
+        const int time=Read(first,kItemGet,item,7);
+        if(cost.empty() || time<=0 || time>3600) return;
+        auto label=couch_items::Label(first,item);
+        if(label.empty()) return;
+        for(auto& c:label) if(c>='A' && c<='Z') c=char(c+('a'-'A'));
+        const int limit=ui.target.object==kFurnace && BasicFurnace(item,cost)?kFurnaceMax:
+            repeatable?kMaxBatch:1;
+        ui.recipes.push_back({item,std::move(label),0,std::move(cost),time,{},true,limit,true});
+    };
+    for(int item:entries.visible)
+        add(item,std::find(entries.repeatable.begin(),entries.repeatable.end(),item)!=entries.repeatable.end());
+    if(planning) for(int item:entries.repeatable)
+        if(std::find(entries.visible.begin(),entries.visible.end(),item)==entries.visible.end())
+            add(item,true);
+}
+
 bool Tracked(const Panel& ui,const Reminder& reminder) {
     return reminder.target.id==ui.target.id && reminder.target.object==ui.target.object &&
            reminder.target.x==ui.target.x && reminder.target.y==ui.target.y && reminder.item==ui.job.item;
@@ -557,7 +643,7 @@ int Available(CInstance* first,const Recipe& recipe,std::vector<int>* stock=null
 
 bool Valid(CInstance* first,const Recipe& recipe) {
     return !recipe.cost.empty() &&
-           Ingredients(first,recipe.item,recipe.expectedDuration>0,recipe.recognized)==recipe.cost &&
+           Ingredients(first,recipe.item,recipe.expectedDuration>0,recipe.recognized,recipe.native)==recipe.cost &&
            Read(first,kItemGet,recipe.item,12)==1 &&
            (!recipe.expectedDuration || Read(first,kItemGet,recipe.item,7)==recipe.expectedDuration);
 }
@@ -593,6 +679,12 @@ bool Refresh(CInstance* first,Panel& ui) {
 }
 
 void Collect(CInstance* first,Panel& ui,bool planning,bool trace=false) {
+    StationRecipes entries;
+    ui.nativeCatalog=ReadStationRecipes(first,ui.target,entries);
+    if(ui.nativeCatalog) {
+        AddNativeRecipes(first,ui,entries,planning);
+        return;
+    }
     if(ui.target.object==kFurnace) for (const int item : {4,23,24,25}) {
         auto cost=Ingredients(first,item,false,planning);
         if (cost.empty() || !Visible(first,item,planning)) continue;
@@ -632,10 +724,14 @@ bool RefreshCatalog(CInstance* first,Panel& ui) {
     next.name=ui.name;
     next.target=ui.target;
     Collect(first,next,false);
+    // Loss of structure data for one refresh must not replace the real
+    // catalogue with the shorter fallback. An order still needs a fresh read.
+    if(ui.nativeCatalog && !next.nativeCatalog) return false;
+    ui.nativeCatalog=next.nativeCatalog;
     auto same=[](const Recipe& a,const Recipe& b) {
         return a.item==b.item && a.name==b.name && a.cost==b.cost &&
             a.expectedDuration==b.expectedDuration && a.recognized==b.recognized &&
-            a.batchLimit==b.batchLimit;
+            a.batchLimit==b.batchLimit && a.native==b.native;
     };
     if(std::equal(next.recipes.begin(),next.recipes.end(),ui.recipes.begin(),ui.recipes.end(),same))
         return false;
@@ -704,7 +800,7 @@ bool ReadPlan(CInstance* first,Plan& p,Counts* snapshot=nullptr) {
     auto& r=p.recipe;
     const int previous=p.unlocked;
     p.unlocked=-1;
-    if(r.cost.empty() || Ingredients(first,r.item,r.expectedDuration>0,true)!=r.cost ||
+    if(r.cost.empty() || Ingredients(first,r.item,r.expectedDuration>0,true,r.native)!=r.cost ||
        (r.expectedDuration && Read(first,kItemGet,r.item,7)!=r.expectedDuration)) return false;
     const int flag=Read(first,kItemGet,r.item,12);
     if(flag!=0 && flag!=1) return false;
@@ -947,11 +1043,19 @@ void BookStep(CInstance* first,Panel& ui,const couch_input::Pad& pad,int owner) 
 
 bool LargeAllowed(const Candidate& target,const Recipe& recipe) {
     return target.object==kFurnace && recipe.batchLimit==kFurnaceMax &&
-           !recipe.recognized && !recipe.expectedDuration && BasicFurnace(recipe.item,recipe.cost);
+           BasicFurnace(recipe.item,recipe.cost) &&
+           (recipe.native || (!recipe.recognized && !recipe.expectedDuration));
+}
+bool CanOrder(CInstance* first,const Candidate& target,const Recipe& recipe) {
+    if(!Valid(first,recipe)) return false;
+    if(!recipe.native) return true;
+    StationRecipes entries;
+    return ReadStationRecipes(first,target,entries) &&
+           std::find(entries.visible.begin(),entries.visible.end(),recipe.item)!=entries.visible.end();
 }
 bool Affordable(CInstance* first,const Candidate& target,const Recipe& recipe,int quantity) {
     return quantity>=1 && quantity<=kFurnaceMax && (quantity<=kMaxBatch || LargeAllowed(target,recipe)) &&
-           Valid(first,recipe) && Available(first,recipe)>=quantity;
+           CanOrder(first,target,recipe) && Available(first,recipe)>=quantity;
 }
 
 bool LivePlayer(CInstance* player,int id) {
@@ -1055,7 +1159,7 @@ bool Start(CInstance* first,int host,CInstance* actor,const Candidate& target,co
     for (auto [id,amount]:paid) {
         if(Read(first,kItemCount,id)!=baseline.at(id)-amount) return rollback();
     }
-    if (!present() || !Idle(first,station) || !Valid(first,recipe) ||
+    if (!present() || !Idle(first,station) || !CanOrder(first,target,recipe) ||
         Read(first,kItemGet,recipe.item,7)!=time.real) return rollback();
     // crafting[1] counts remaining runs. Duration still applies to one run.
     RValue item=Real(recipe.item), count=Real(quantity), none=Real(kNoOne), zero=Real(0), oldTime{},oldRecipe{};
@@ -1624,7 +1728,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
         text(277,30,"l3 list",.68,white,gui::kAlignCenter);
         if(book.entries.empty()) {
             text(18,119,"no verified recipes",.93,gold);
-            text(18,173,"b back   hold y for full menu",.72,white);
+            text(18,173,"b back to station",.72,white);
             return;
         }
         const auto& p=book.selection;
@@ -1638,20 +1742,23 @@ void Draw(CInstance* world,bool bottom,int owner) {
             text(20,117,"material",.68,white);
             text(330,117,"have / need",.67,white,gui::kAlignRight);
             text(412,117,"short",.67,white,gui::kAlignRight);
+            const double step=r.cost.empty()?29.:(std::min)(29.,174./r.cost.size());
+            const double density=std::clamp(step/25.,.61,1.);
             for(size_t i=0;i<r.cost.size();++i) {
                 const auto [id,per]=r.cost[i];
-                const int dy=149+int(i)*29,have=r.stock[i],diff=Short(p,i);
+                const double dy=149+i*step;
+                const int have=r.stock[i],diff=Short(p,i);
                 if(!book.links.empty() && book.links[book.link]==int(i))
-                    band(dy-13,26,gui::Rgb(34,81,104));
+                    band(dy-std::floor(step*.45),std::floor(step*.9),gui::Rgb(34,81,104));
                 unknown|=diff<0;
                 missing|=diff>0;
-                couch_items::DrawIcon(world,id,x+29*s,y+dy*s,23*s);
+                couch_items::DrawIcon(world,id,x+29*s,y+dy*s,23*s*density);
                 const auto& name=p.names[i];
-                text(48,dy,name,(std::min)(.75,8./(std::max)(1.,double(name.size()))),white);
+                text(48,dy,name,(std::min)(.75*density,8./(std::max)(1.,double(name.size()))),white);
                 const auto counts=(have<0?std::string("?"):std::to_string(have))+" / "+
                                   std::to_string(TotalCost(per,p.quantity));
-                text(330,dy,counts,(std::min)(.76,7.2/counts.size()),white,gui::kAlignRight);
-                text(412,dy,diff<0?"?":diff?std::to_string(diff):"-",.72,diff?red:green,gui::kAlignRight);
+                text(330,dy,counts,(std::min)(.76*density,7.2/counts.size()),white,gui::kAlignRight);
+                text(412,dy,diff<0?"?":diff?std::to_string(diff):"-",.72*density,diff?red:green,gui::kAlignRight);
             }
             if(!p.unlocked) {
                 const std::string label=p.skill.empty()?"locked":"locked  "+p.skill;
@@ -1711,6 +1818,12 @@ void Draw(CInstance* world,bool bottom,int owner) {
         return;
     }
     if(ui.recipes.empty()) {
+        if(ui.nativeCatalog) {
+            text(18,89,"no unlocked recipes",.94,gold);
+            text(18,173,"start   recipe book",.8,accent);
+            text(18,380,full,.71,gold);
+            return;
+        }
         text(18,89,"repeat a recipe",.94,gold);
         text(18,136,extra?"p1/p2 full menu":"hold y for full menu",.8,white);
         text(18,173,"craft 2 at once from your bag",.73,white);
@@ -1732,6 +1845,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
         text(216,185,ui.tabs.mode==catalogue::Tabs::Ready?"nothing ready":"all recipes ready",.89,white,gui::kAlignCenter);
         text(216,231,"move right stick to switch",.72,accent,gui::kAlignCenter);
         text(216,276,"start   recipe book",.74,gold,gui::kAlignCenter);
+        text(18,389,full,.70,gold);
         return;
     }
     for (int i=start;i<(std::min)(start+kRows,ui.tabs.Size());++i) {
@@ -1756,18 +1870,22 @@ void Draw(CInstance* world,bool bottom,int owner) {
     else if(ui.recipes[ui.row].batchLimit==1) text(412,246,"one at a time",.72,accent,gui::kAlignRight);
     else text(412,246,ui.quantity==1?"x max":"x one",.77,accent,gui::kAlignRight);
     const size_t columns=recipe.cost.size()>4?3:2;
+    const size_t costRows=(recipe.cost.size()+columns-1)/columns;
+    const double step=costRows<=2?32.:63./costRows;
+    const double density=(std::min)(1.,step/22.);
     for (size_t i=0;i<recipe.cost.size();++i) {
         const auto ingredient=recipe.cost[i];
-        const double left=24+418.*(i%columns)/columns,dy=275+32.*(i/columns);
+        const double left=24+418.*(i%columns)/columns;
+        const double dy=(costRows<=2?275.:262.+step*.5)+step*(i/columns);
         const int have=recipe.stock[i], need=TotalCost(ingredient.second,ui.quantity);
-        couch_items::DrawIcon(world,ingredient.first,x+left*s,y+panelSize.Y(dy)*s,23*s);
+        couch_items::DrawIcon(world,ingredient.first,x+left*s,y+panelSize.Y(dy)*s,23*s*density);
         auto label=(have<0?std::string("?"):std::to_string(have))+" / "+std::to_string(need);
         const bool shortItem=have>=0 && have<need;
         const auto red=gui::Rgb(250,148,148);
         const double cell=418./columns;
         const auto deficit=shortItem?"-"+std::to_string(need-have):std::string{};
         const double room=cell-34;
-        const double scale=(std::min)(.78,(room-(shortItem?10:0))/(18.*(label.size()+deficit.size())));
+        const double scale=(std::min)(.78*density,(room-(shortItem?10:0))/(18.*(label.size()+deficit.size())));
         text(left+18,dy,label,scale,have<need?red:white);
         if(shortItem) text(left+cell-16,dy,deficit,scale,red,gui::kAlignRight);
     }

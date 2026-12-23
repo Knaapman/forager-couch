@@ -8,6 +8,7 @@
 #include "couch_place.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include "couch.h"
@@ -467,9 +468,50 @@ KeyState BossKeyState(CInstance* target) {
     if(freeze>0 && std::isfinite(freeze)) return KeyState::Frozen;
     return freeze==0 && ReadFlag(target,0x8CA)?KeyState::Ready:KeyState::Unavailable;
 }
-// Only native critter User 1 actions that take no item or currency.
-// Cow milking and animal feed use different, item-specific scripts.
+// These critters have verified native interaction events. Cow milking
+// and animal feed require their own tool-specific routes.
+constexpr int kFairy=65,kTorchBug=66,kButterfly=67,kDeathMoth=68,kBugBeetle=69;
 constexpr int kChicken=71,kSheep=72,kDeer=73,kPet=79;
+constexpr int kEmptyBottle=112;
+bool Insect(int kind) {return kind>=kTorchBug && kind<=kBugBeetle;}
+// Native instance destruction can be deferred until the end of the event.
+// Each guest here runs once per Begin Step. Claim a critter before its
+// callback so a second guest cannot reuse a capture or heal pending removal.
+bool ClaimCritter(int id) {
+    static unsigned frame=0;
+    static std::array<int,3> claimed{};
+    if(frame!=interactionFrame) {
+        frame=interactionFrame;
+        claimed.fill(0);
+    }
+    if(id<=0 || std::find(claimed.begin(),claimed.end(),id)!=claimed.end()) return false;
+    const auto empty=std::find(claimed.begin(),claimed.end(),0);
+    if(empty==claimed.end()) return false;
+    *empty=id;
+    return true;
+}
+const char* AnimalLabel(int kind) {
+    switch(kind) {
+    case kFairy:return "fairy";
+    case kTorchBug:return "torchbug";
+    case kButterfly:return "butterfly";
+    case kDeathMoth:return "death moth";
+    case kBugBeetle:return "beetle";
+    case kChicken:return "chicken";
+    case kSheep:return "sheep";
+    case kDeer:return "magic deer";
+    default:return "pet";
+    }
+}
+bool HasBottle(CInstance* first) {
+    if(!first || IsDeactivated(first)) return false;
+    RValue arg=Real(kEmptyBottle),result{};
+    RValue* args[]={&arg};
+    At<ScriptFn>(0x006AB090)(first,first,&result,1,args); // ItemCount
+    const auto count=IsNumber(result)?ToReal(result):0.;
+    Free(&result);
+    return std::isfinite(count) && count>=1;
+}
 // Broad phase only. Native parEntity Step_2 measures the actual gap
 // between collision masks. Selection size one permits up to 16 pixels.
 constexpr double kAnimalReach=48.;
@@ -483,15 +525,16 @@ bool WithinInteractionGap(CInstance* actor,CInstance* target) {
     return within;
 }
 bool Animal(int kind) {
-    return kind==kChicken || kind==kSheep || kind==kDeer || kind==kPet;
+    return kind==kFairy || Insect(kind) || kind==kChicken || kind==kSheep || kind==kDeer || kind==kPet;
 }
 // The only native User 1 actions known to pay out immediately without
 // opening a screen. Recheck a collection's reach, wall and contents below.
 bool Collection(int kind) {return kind==112 || kind==125;}
 bool QuickAction(int kind) {return Animal(kind) || Collection(kind);}
 bool AnimalReady(CInstance* target,int kind) {
+    if(Insect(kind)) return true;
     if(!Animal(kind) || !ReadFlag(target,0x8CA)) return false;
-    if(kind==kPet) return true;
+    if(kind==kPet || kind==kFairy) return true;
     const auto delay=NumericField(target,0x6DF);
     return std::isfinite(delay) && delay<=0 && !ReadFlag(target,0x856);
 }
@@ -619,9 +662,11 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
     Interaction blockedKind=Interaction::Station;
     std::string label,blockedLabel;
     double blockedScore=1e6;
+    bool checkedBottles=false,hasBottle=false;
     for(int parent : {obj::parStructure,47,150,151,152,164,180,181,182,190,191,193,200,205,207,
                       kBookcase,kWardrobe,kBundle,165,171,185,192,197,198,203,kExit,kBossKey,kIceChest,
-                      kTower,kGalaxyExit,kBeet,kChicken,kSheep,kDeer,kPet}) {
+                      kTower,kGalaxyExit,kBeet,kChicken,kSheep,kDeer,kPet,
+                      kFairy,kTorchBug,kButterfly,kDeathMoth,kBugBeetle}) {
         if(combat && parent!=obj::parStructure && !Animal(parent)) continue;
         if((Animal(parent) || parent==kBeet) && !outside) continue;
         if(parent==kBossKey && (room<14 || room>17 || interactionDelay)) continue;
@@ -694,7 +739,7 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         } else if(Animal(parent)) {
             if(object!=parent) continue;
             type=Interaction::Animal;
-            title=object==kChicken?"chicken":object==kSheep?"sheep":object==kDeer?"magic deer":"pet";
+            title=AnimalLabel(object);
         } else if(parent==kBossKey) {
             if(object!=kBossKey) continue;
             const auto state=BossKeyState(candidate);
@@ -757,7 +802,13 @@ CInstance* Focus(CInstance* actor,const couch_input::Pad& pad) {
         // Rank only usable targets. Keep the nearest blocked candidate for
         // an explanation when no action is possible, including indoors.
         bool unavailable=type==Interaction::Frozen;
-        if(type==Interaction::Station || type==Interaction::Beet) {
+        if(type==Interaction::Animal && Insect(object)) {
+            if(!checkedBottles) {
+                checkedBottles=true;
+                hasBottle=HasBottle(FindInstance(hostId));
+            }
+            unavailable=!hasBottle;
+        } else if(type==Interaction::Station || type==Interaction::Beet) {
             Offer current;
             unavailable=CheckAction(FindInstance(hostId),actor,candidate,current) ||
                         (HeldStation(object) && HostWorldAction());
@@ -1045,10 +1096,46 @@ bool ConfirmEvent(CInstance* first,CInstance* target,int guestSlot) {
     return FindInstance(now.id)==target && !IsDeactivated(target) && !Menu(first);
 }
 
-void GuestAction(CInstance* target,CInstance* second) {
+void GuestAction(CInstance* target,CInstance* second,int user=1) {
     puppet::BeginActing(couch::GuestPeer());
-    __try { PerformEvent(target,second,kEvOther,kEvUser0+1); }
+    __try { PerformEvent(target,second,kEvOther,kEvUser0+user); }
     __finally { puppet::EndActing(); }
+}
+void HealGuestFromFairy(CInstance* fairy,CInstance* second) {
+    // objFairy Other_11 calls UseBottledFairy with the field fairy
+    // arguments. It writes PlayerFind's native health and energy.
+    // The guest HUD and saved vitals live off the puppet, so seed the
+    // native fields for this event and transfer its actual restoration back.
+    auto& guest=home::Data();
+    if(!(guest.hp>0 && guest.hp<=guest.hpMax && guest.energy>=0 &&
+         guest.energy<=guest.energyMax && std::isfinite(guest.hpMax) &&
+         std::isfinite(guest.energyMax) && guest.energyMax>0)) return;
+    constexpr int fields[]={slot::hp,0x576,0x1DF,0x1E2};
+    const double current[]={guest.hp,guest.hpMax,guest.energy,guest.energyMax};
+    double saved[4];
+    for(size_t i=0;i<4;++i){
+        saved[i]=NumericField(second,fields[i]);
+        if(!std::isfinite(saved[i])) return;
+    }
+    const int id=Id(second);
+    const auto roster=party::revision;
+    const auto write=[&](size_t i,double value) {
+        auto number=Real(value);
+        SetVar(id,fields[i],&number);
+    };
+    for(size_t i=0;i<4;++i) write(i,current[i]);
+    GuestAction(fairy,second);
+    if(FindInstance(id)!=second || IsDeactivated(second)) return;
+    const double healed=NumericField(second,slot::hp),restored=NumericField(second,fields[2]);
+    for(size_t i=0;i<4;++i) write(i,saved[i]);
+    if(roster!=party::revision || puppet::Instance(couch::GuestPeer())!=second || !(guest.hp>0)) return;
+    const float hp=std::isfinite(healed)?float(std::clamp(healed,current[0],current[1])):guest.hp;
+    const float energy=std::isfinite(restored)?float(std::clamp(restored,current[2],current[3])):guest.energy;
+    if(hp>guest.hp || energy>guest.energy) {
+        guest.hp=(std::max)(guest.hp,hp);
+        guest.energy=(std::max)(guest.energy,energy);
+        home::Dirty();
+    }
 }
 void HandOff(bool on, bool temporary = false, bool openBag = false) {
     if(on && InEncounter()) return;
@@ -1608,6 +1695,15 @@ static bool GuestWorld(CInstance* first,CInstance* second,const couch_input::Pad
                 home::Notify("stations in the overworld",2);
                 return true;
             }
+            auto* target=Focus(second,pad);
+            if(target && focusObject==kFairy && focusKind==Interaction::Animal &&
+               pad.down==(couch_input::kLT|XINPUT_GAMEPAD_A) && HasBottle(first) &&
+               AnimalInReach(second,target,kFairy) && FindInstance(focusId)==target &&
+               ClaimCritter(focusId)) {
+                focusId=kNoOne;focusText.clear();pendingUse={};interactionDelay=12;
+                GuestAction(target,second,0);
+                return true;
+            }
             if(auto* station=QuickStation(second,pad)) {
                 InspectStation(first,station,2);
                 interactionDelay=15;
@@ -1649,9 +1745,21 @@ static bool GuestWorld(CInstance* first,CInstance* second,const couch_input::Pad
                 const int id=focusId,kind=focusObject;
                 const double x=GetBuiltinReal(structure,va::YYVar_x),y=GetBuiltinReal(structure,va::YYVar_y);
                 focusId=kNoOne;focusText.clear();pendingUse={};interactionDelay=12;
-                GuestAction(structure,second);
-                if(kind!=kPet && FindInstance(id)==structure && !IsDeactivated(structure) &&
-                   NumericField(structure,0x6DF)>0) Harvest(x,y);
+                if(kind==kFairy) {
+                    if(!ClaimCritter(id)) return true;
+                    HealGuestFromFairy(structure,second);
+                } else if(Insect(kind)) {
+                    if(!HasBottle(first)) {
+                        home::Notify("need an empty bottle",2);
+                        return true;
+                    }
+                    if(!ClaimCritter(id)) return true;
+                    GuestAction(structure,second,0);
+                } else {
+                    GuestAction(structure,second);
+                    if(kind!=kPet && FindInstance(id)==structure && !IsDeactivated(structure) &&
+                       NumericField(structure,0x6DF)>0) Harvest(x,y);
+                }
                 Log("couch: P%d animal action object=%d id=%d",party::Seat(),kind,id);
                 return true;
             }
@@ -1759,7 +1867,7 @@ void DrawAction(CInstance* p,CInstance* target) {
     lastCue={focusId,focusObject,focusRoom,frames};
     if(home::RememberGlyph(x,cy,focusId)) return;
     // Only the shared camera may already have the host's glyph.
-    if(!couch::HostCueHidden() && NativeCue(target)) return;
+    if(!Insect(focusObject) && !couch::HostCueHidden() && NativeCue(target)) return;
     // Use the installed controller glyph for action 18. No embedded assets.
     RValue action=Real(18),index{},sheet{};
     index.kind=sheet.kind=kUndefined;
@@ -1803,7 +1911,8 @@ void Draw(CInstance* p) {
            GetBuiltinReal(p,va::YYVar_room)!=focusRoom ||
            GetBuiltinReal(target,va::YYVar_object_index)!=focusObject) return;
         if(focusKind==Interaction::Animal) {
-            if(AnimalInReach(p,target,focusObject)) DrawAction(p,target);
+            if(AnimalInReach(p,target,focusObject) &&
+               (!Insect(focusObject) || HasBottle(FindInstance(hostId)))) DrawAction(p,target);
             return;
         }
         if(GetBuiltinReal(target,va::YYVar_x)!=focusX ||

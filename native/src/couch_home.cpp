@@ -584,6 +584,21 @@ void GuestMeter(yyc::CInstance* world,int seat,double width,double height,double
     if(!text.empty()) gui::Text(x+84*s,y+46*s,text,(std::min)(.59,90./(Translate(text).size()*16))*s,
                                 accent,gui::kAlignCenter);
 }
+bool DrawMenuHold(unsigned visible,vitals::Lane lane,double scale) {
+    if(!gui::ContextHintsAllowed()) return false;
+    const int first=(visible&1)?couch_input::MenuProgress(1):0;
+    const int second=(visible&2)?couch_input::MenuProgress(2):0;
+    const int held=(std::max)(first,second);
+    if(!held) return false;
+    const int owner=second>first?2:1;
+    const auto label="opening menu "+std::to_string((119-held)/20)+"s";
+    vitals::DecisionMeter(lane,label,owner,held,100,Tint(owner),scale);
+    return true;
+}
+vitals::Lane LegacyMenuHoldLane(double w,double h,int view,bool hostPanel,double scale) {
+    if(view==3 && hostPanel) return vitals::Feedback(w,h,true,1,true,true);
+    return {w*.5,35+19*scale,w*.62};
+}
 void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
     if(!(w>=320 && h>=180)) return;
     const auto& config=Config();
@@ -736,16 +751,7 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
     if(!showHints) return;
     // The full menu pauses everybody. Keep the countdown in the reserved
     // team strip, out of the selected card and below the XP meter.
-    if(!warn && !vote && !down && !travel) {
-        const int host=(painted&1)?couch_input::MenuProgress(1):0;
-        const int guest=(painted&2)?couch_input::MenuProgress(2):0;
-        const int owner=guest>host?2:1,held=(std::max)(host,guest);
-        if(held>0) {
-            const auto label="opening menu "+std::to_string((119-held)/20)+"s";
-            vitals::DecisionMeter({teamX,row,strip-10*u},label,owner,held,100,Tint(owner),u);
-            return;
-        }
-    }
+    if(!warn && !vote && !down && !travel && DrawMenuHold(painted,{teamX,row,strip-10*u},u)) return;
     if(warn) {
         int position=0;
         const double slot=strip/warnings;
@@ -872,12 +878,15 @@ bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
     if(ui.waiting){ui.waiting=pad.down || std::hypot(pad.x,pad.y)>.45;return ui.waiting;}
     if(pad.pressed&XINPUT_GAMEPAD_BACK) ui.pending=true;
     if((pad.down|pad.pressed)&XINPUT_GAMEPAD_START) ui.pending=false;
-    if(pad.released&XINPUT_GAMEPAD_BACK && ui.pending){
+    const bool recoveryStart=!ui.open && !Config().enabled &&
+        (pad.pressed&XINPUT_GAMEPAD_START) && pad.down==XINPUT_GAMEPAD_START;
+    if((pad.released&XINPUT_GAMEPAD_BACK && ui.pending) || recoveryStart){
         ui.pending=false;
         if(ui.open) Close();
         else if(!couch_input::SharedMenu() && !couch_items::NativeUI(first)) {
             couch_items::CloseBag();
             ui.swap=Config().swap;ui.open=true;ui.axis=0;
+            if(recoveryStart) ui.row=Enabled;
             Log("couch: settings opened");
         }
         return true;
@@ -988,6 +997,10 @@ void Draw(yyc::CInstance* world,int view,int player) {
                 const vitals::Lane lane{x+12*s+available/2,safeTop+strip/2,available};
                 Warn(1,lane,Color(c.color1),s);
             }
+#ifdef COUCH_FOUR
+            else if(left && !placing && !couch::P1Down() && p.hp>0)
+                DrawMenuHold(1,LegacyMenuHoldLane(w,h,view,true,s),s);
+#endif
         }
         return;
     }
@@ -995,7 +1008,7 @@ void Draw(yyc::CInstance* world,int view,int player) {
         auto first=yyc::FindInstance(ui.host);
         if(ui.toast[1].end>now) Label(w/2,h*.75,ui.toast[1].text,Color(c.color2),s,gui::kAlignCenter);
         else if(ui.connected && ui.hintEnd>now && first && !couch_items::NativeUI(first))
-            Label(w/2,h*.75,c.enabled?"p2   start to join":"p2   view to enable co-op",Color(c.color2),s,gui::kAlignCenter);
+            Label(w/2,h*.75,c.enabled?"p2   start to join":"p2   start opens co-op settings",Color(c.color2),s,gui::kAlignCenter);
         return;
     }
     const bool borrowed=couch_input::SharedMenu();
@@ -1095,6 +1108,12 @@ void Draw(yyc::CInstance* world,int view,int player) {
     if(!couch_input::Primary().connected) Label(w/2,h*.24,"p1 disconnected",colors[2],s,gui::kAlignCenter);
     if(left) couch_items::DrawBag(world,view==3,1);
     if(right) couch_items::DrawBag(world,view==3,2);
+#ifdef COUCH_FOUR
+    // Forced camera layouts and missing spare cameras use the legacy
+    // docks. Show the same warning even without the adaptive layout.
+    if(!travel && !decisions[0].held && !decisions[1].held && !couch::P1Down() && Data().hp>0)
+        DrawMenuHold((panel[0]?1u:0u)|(panel[1]?2u:0u),LegacyMenuHoldLane(w,h,view,panel[0],s),s);
+#endif
     if(c.hud && !travel && gui::ContextHintsAllowed() && !right && Data().hp>0 && !couch::P1Down()) {
         const auto hint=couch_items::Prompt();
         if(hint.find("thaw")!=std::string::npos && now>=ui.toast[1].end)

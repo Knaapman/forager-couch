@@ -1,6 +1,6 @@
-# Forager Couch · Four-player Alpha 6
+# Forager Couch · Four-player Alpha 7
 
-> **Experimental branch.** The [public Windows release](https://github.com/Knaapman/forager-couch/releases/tag/v1.2.0) is for two players. This branch needs a [source build](COUCH.md#rebuild). We tested four simulated controllers in the running game at 4K. A session with four physical controllers is still pending.
+> **Experimental branch.** The [public Windows release](https://github.com/Knaapman/forager-couch/releases/tag/v1.2.0) is for two players. This branch needs a [source build](COUCH.md#rebuild). Alpha 6 ran at 4K with four virtual Xbox controllers and received family playtest feedback. Alpha 7 addresses that feedback with offline checks. [Test results](TESTS.md)
 
 **One PC, one TV/monitor, one island.** The goal is to play together with two to four controllers in a single Steam copy of Forager for Windows. Start solo and press **Start** on the next controller once P1 can walk.
 

@@ -956,4 +956,22 @@ int main(){
     CHECK(home::Data().energy==70 && fake::hostEnergy==40);
     home::Config().bags=0;
     puts("PASS Down prefers berries, falls back to owned eggs and never takes the partner's last egg or a potion");
+
+
+    // No View button is needed to recover from changing the co-op setting.
+    home::ResetPanel();
+    Reset();
+    home::Config().enabled=0;
+    constexpr unsigned Start=XINPUT_GAMEPAD_START, View=XINPUT_GAMEPAD_BACK;
+    Frame();Frame(0,Start|View);Frame(0,Start);Frame();
+    CHECK(!home::SettingsOpen() && !home::Config().enabled);
+    Frame(0,Start);Frame(0,Start);Frame();
+    CHECK(home::SettingsOpen() && !home::Config().enabled && gui::Has("disabled",true));
+    Frame(0,Right);Frame();
+    CHECK(home::Config().enabled && gui::Has("enabled",true));
+    Frame(0,B);Frame();
+    CHECK(!home::SettingsOpen() && home::Config().enabled);
+    Frame(0,Start);Frame();
+    CHECK(!home::SettingsOpen());
+    puts("PASS disabled co-op can be re-enabled using Start, Right and B on the second controller");
 }

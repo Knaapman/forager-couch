@@ -677,8 +677,8 @@ Pad Physical() {
 }
 
 // Some systems expose extra XInput pads (including idle virtual devices).
-// Before joining, let Start choose P2 or let View open settings so a
-// player can re-enable co-op even with an idle pad in the first free slot.
+// Before joining, let Start or View choose the controller that actually
+// wants to play. Either button can reach settings while co-op is disabled.
 // Never remap a joined player, manual swap, menu or the primary device.
 bool ClaimGuest(bool allowed,bool enabled) {
 #ifndef COUCH_FOUR
@@ -724,8 +724,8 @@ bool ClaimGuest(bool allowed,bool enabled) {
 #ifdef COUCH_FOUR
         if(ExtraDevice(i)) {held|=bit;continue;}
 #endif
-        const bool start=enabled && buttons==XINPUT_GAMEPAD_START;
-        const bool settings=Gestures(sample)==XINPUT_GAMEPAD_BACK;
+        const bool start=buttons==XINPUT_GAMEPAD_START && (enabled || sample.down==buttons);
+        const bool settings=sample.down==XINPUT_GAMEPAD_BACK;
         if(choice<0 && !(held & bit) && (start || settings)) {
             choice=i;
             selected=sample;
@@ -1316,12 +1316,13 @@ void Personal(bool available, bool open) {
 // A Y held from opening P2's own pack must never initiate a shared menu.
 namespace {
 constexpr ULONGLONG menuDuration=5000;
+constexpr ULONGLONG menuSampleLimit=250;
 struct MenuHold {
-    ULONGLONG start=0,sample=0;
+    ULONGLONG elapsed=0,sample=0;
     int slot=-1;
     unsigned epoch=0;
     int Progress() const {
-        return slot<0?0:(std::max)(1,int((sample-start)*100/menuDuration));
+        return slot<0?0:(std::max)(1,int(elapsed*100/menuDuration));
     }
     void Step(Pad& p,bool open,unsigned focus,ULONGLONG time,bool allowed=true) {
         if(!open || !p.connected) { *this={};return; }
@@ -1335,12 +1336,15 @@ struct MenuHold {
             p.down &= keep|key;
         }
         if(!alone || !allowed) { *this={};return; }
-        if(begin) {start=sample=time;slot=p.slot;epoch=focus;return;}
-        // A stall cannot stand in for observed input. After interruption,
-        // require release and another fresh Y press on this controller.
-        if(slot<0 || p.slot!=slot || epoch!=focus || time-sample>250) {*this={};return;}
+        if(begin) {elapsed=0;sample=time;slot=p.slot;epoch=focus;return;}
+        if(slot<0 || p.slot!=slot || epoch!=focus) {*this={};return;}
+        const auto gap=time-sample;
         sample=time;
-        if(time-start>=menuDuration) {
+        // A hitch can happen while the pad and panel stay active. Pause
+        // the countdown until fresh samples arrive. Never count the hitch
+        // itself as held time or require a release to recover from it.
+        if(gap<=menuSampleLimit) elapsed+=gap;
+        if(elapsed>=menuDuration) {
             p.pressed|=key;
             *this={};
         }
@@ -1673,24 +1677,19 @@ int main() {
             Pad p{};p.slot=device;p.connected=true;
             p.down=p.pressed=key;
             gate.Step(p,true,1,100);assert(!p.pressed);
-            gate.Step(p,true,1,550);assert(!p.pressed); // one tap plus a stall
-            gate.Step(p,true,1,750);assert(!p.pressed);
-            gate.Step(p,true,1,950);assert(!p.pressed);
-            gate.Step(p,true,1,1150);assert(!p.pressed);
-            p.down=0;gate.Step(p,true,1,1160);
-            p.down=p.pressed=key;gate.Step(p,true,1,1200);assert(!p.pressed);
-            gate.Step(p,true,1,1400);assert(!p.pressed);
-            gate.Step(p,true,1,1651);assert(!p.pressed); // 251 ms at threshold
-            gate.Step(p,true,1,1700);assert(!p.pressed);
-            p.down=0;gate.Step(p,true,1,1710);
-            p.down=p.pressed=key;gate.Step(p,true,1,1800);assert(!p.pressed);
-            gate.Step(p,true,1,2050);assert(!p.pressed);
-            for(int t=2250;t<6800;t+=250){
-                gate.Step(p,true,1,t);assert(!p.pressed);
+            gate.Step(p,true,1,350);assert(!p.pressed && gate.Progress()==5);
+            gate.Step(p,true,1,601);assert(!p.pressed && gate.Progress()==5);
+            gate.Step(p,true,1,6001);assert(!p.pressed && gate.Progress()==5);
+            for(int t=6251;t<10751;t+=250){
+                gate.Step(p,true,1,t);
+                assert(!p.pressed);
             }
-            gate.Step(p,true,1,6800);assert(p.pressed==key);
+            gate.Step(p,true,1,10750);assert(!p.pressed && gate.Progress()==99);
+            gate.Step(p,true,1,10751);assert(p.pressed==key);
+            p.down=p.pressed=0;
+            gate.Step(p,true,1,10800);assert(!gate.Progress());
         }
-        puts("PASS stalled Y holds require release and a fresh uninterrupted gesture on either controller");
+        puts("PASS stalled Y holds pause without resetting or counting missing input on either controller");
     }
     {
         const auto old=consentClock;
@@ -2189,6 +2188,8 @@ int main() {
     coop::home::Config().enabled=0;
     Sleep(510);
     assert(Poll(false,false).slot==0);
+    reports[2].wButtons=XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_START;
+    assert(Poll(false,false).slot==0);
     reports[2].wButtons=XINPUT_GAMEPAD_START;
     assert(Poll(false,false).slot==0);
     reports[2].wButtons=XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_START;
@@ -2198,14 +2199,25 @@ int main() {
     reports[2]={};
     Poll(false,false);
     reports[2].wButtons=XINPUT_GAMEPAD_BACK;
+    reports[2].sThumbRX=12000; // Off-centre stick cannot hide View.
     auto settings=Poll(false,false);
     assert(settings.slot==2 && settings.pressed==XINPUT_GAMEPAD_BACK);
     reports[2]={};
     assert(Poll(false,false).released==XINPUT_GAMEPAD_BACK && Primary().slot==1);
+    reports[0].wButtons=XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_A;
+    assert(Poll(false,false).slot==2);
+    reports[0]={};
+    Poll(false,false);
+    reports[0].wButtons=XINPUT_GAMEPAD_START;
+    auto recovery=Poll(false,false);
+    assert(recovery.slot==0 && recovery.pressed==XINPUT_GAMEPAD_START && Neutral(native()));
+    assert(!Poll(false,false).pressed);
+    reports[0]={};
+    Poll(false,false);
     coop::home::Config().enabled=1;
     reports[2].wButtons=XINPUT_GAMEPAD_START;
     assert(Poll(false,false).pressed==XINPUT_GAMEPAD_START);
-    puts("PASS View on an extra controller can reach settings while co-op disabled, no accidental chord takeover");
+    puts("PASS View or Start on a spare can reach settings while co-op is disabled, without a chord takeover");
 
     reports[2]={};
     coop::home::Config().swap=1;

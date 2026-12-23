@@ -818,11 +818,19 @@ int Parent(const spatial::Plan& p,unsigned mask) {
     return -1;
 }
 bool CanFold(const spatial::Plan& prior,const spatial::Plan& next,spatial::Solver& solver) {
-    if(next.Count()>=prior.Count() || prior.Count()>layout.capacity || layout.placing || layout.panels) return false;
+    if(next.Count()>=prior.Count() || prior.Count()>layout.capacity || layout.placing) return false;
     unsigned actors=0;
     for(int i=0;i<prior.Count();++i) {
-        actors|=prior.members[i];
-        if(Parent(next,prior.members[i])<0 || CheckPane(prior.members[i],prior.Tile(i),&solver)>1.) return false;
+        const auto mask=prior.members[i];
+        const auto old=prior.Tile(i);
+        const int parent=Parent(next,mask);
+        actors|=mask;
+        if(parent<0 || CheckPane(mask,old,&solver)>1.) return false;
+        if(mask&layout.panels) {
+            const auto future=next.Tile(parent);
+            if(next.members[parent]!=mask || old.x!=future.x || old.y!=future.y ||
+               old.w!=future.w || old.h!=future.h) return false;
+        }
     }
     return actors==layout.frame.active;
 }
@@ -989,6 +997,7 @@ void SpatialFrame(CInstance* self,int room) {
     }
     Bosses(self);
     spatial::Solver solver(frame,layout.capacity);
+    solver.frame.readers=layout.panels;
     // With no overlays, pressure comes solely from actors moving apart.
     // Prefer a new subdivision over rotating everyone's active windows.
     solver.actorBounds=!layout.panels && !layout.placing;
@@ -1004,7 +1013,7 @@ void SpatialFrame(CInstance* self,int room) {
     // remain authoritative if someone changes direction or opens a menu.
     const bool folding=layout.mergeAge>0 && layout.tracker.active==frame.active;
     if(layout.mergeAge>0 && !folding) layout.tracker.Resume(prior,layout.tracker.active);
-    if(folding && (layout.panels || layout.placing || solver.Rate(layout.merging).pressure>1.))
+    if(folding && (!CanFold(prior,layout.merging,solver) || solver.Rate(layout.merging).pressure>1.))
         layout.tracker.Resume(prior,frame.active);
     auto requested=layout.tracker.Update(solver);
     bool together=false;

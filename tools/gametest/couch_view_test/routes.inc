@@ -384,12 +384,17 @@ for(const auto& d:ways) for(int readersAtCamp:{1,3}) {
     if(changes!=1) ++shuffle;
     put(*actors[explorer],0,0);
     sample(screen.hz*2);
+    CHECK(panes()==2 && last==layout.displayed);
+    // The party is close enough to merge. The readers keep their dock
+    // until they finish, then the original reunion rule takes over.
+    for(auto& open:browsing) open=false;
+    sample(screen.hz*2);
     CHECK(panes()==1);
     ++camp;
 }
 std::printf("Already browsing at camp %d, party split %d, wrong side %d, extra changes %d\n",camp,torn,behind,shuffle);
 CHECK(!torn && !behind && !shuffle);
-puts("PASS leaving a group that is already using its menus keeps the other readers together");
+puts("PASS a scout can leave and return while camp keeps its menus in place until closed");
 
 // Start with two distant pairs. Cut either half or both halves in two,
 // then reunite just the adjacent quarters of a T or grid. Mirror/rotate

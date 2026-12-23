@@ -9,7 +9,7 @@ def insert(s,needle,value):
 test=(tests/'test.cpp').read_text(encoding='utf-8-sig')
 test=test.split('    // Let both controllers page, filter and transfer')[0]+(base/'observations.inc').read_text(encoding='utf-8-sig')+'}\n#endif\n'
 # The upstream glyph check assumes single-target scenes. NPC and chicken share a scene here.
-test=test.replace('sx==(fake::piece==71?1./6.:.14)','sx==1./6. || sx==.14')
+test=test.replace('sx==((fake::piece>=65 && fake::piece<=69) || fake::piece==71?1./6.:.14)','sx==1./6. || sx==.14')
 test=insert(test,'    if(actor==&npc && key==va::YYVar_bbox_top)', '    if((actor==&furnace || actor==&chest) && key==va::YYVar_bbox_top) return -12;')
 test=insert(test,'    if(id==888 && slot==0x8D0)', '    if((id==100 || id==777) && slot==0x8D0) return false;')
 test="void DelayDoor(); void AgeTrip();\n"+test

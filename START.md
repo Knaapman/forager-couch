@@ -1,8 +1,8 @@
-# Forager Couch · 2.0.0-alpha.6-dev
+# Forager Couch · 2.0.0-alpha.7-dev
 
 **Windows · Steam Forager 4.1.9 · Build 6160665 · Two to four XInput controllers**
 
-**Alpha 6 is experimental.** Start on a fresh Classic island. A 4K session in Forager on Windows verified that each of four players could buy land using simulated controller input. Testing with four physical controllers is still pending.
+**Alpha 7 is experimental.** A family playtest of Alpha 6 informed this update. See the [test results](TESTS.md) for what has been verified since.
 
 ## Start a party
 
@@ -28,6 +28,7 @@ The party keeps the same numbers when someone leaves. Hold **View** and tap **St
 | LT + A | Quick crafting at a supported station |
 | LT + B | Regroup with P1 as a guest |
 | View on P2 | Co-op settings and controller checks |
+| Start on P2 with co-op disabled | Open settings. Press Right on **Co-op** to enable it, then B to go back. Press Start again to join. |
 
 **One inventory, separate characters.** Every player sees the same quantities. There is no transfer step. One berry leaves the stack once and affects the eater. Health, energy and tool choice belong to each player. Skills, unlocks, the map and coins belong to the party.
 
@@ -39,7 +40,7 @@ Release the bumper, then tap **X** once to use the selected item on yourself. Re
 
 **In the backpack**, navigate with the stick or D-pad. Use LB/RB for pages, Start for details, L3 for tools, R3 for help and B to go back. Some rare foods require the Supplies panel. Timed potions that depend on the native character still require P1.
 
-**Need the full menu?** Outside combat, P1 or P2 can open their backpack, release the buttons and hold **Y alone for five seconds**. Release early to cancel. This screen can pause everyone. P1 handles shared dialogue initiated by P3 or P4. Market purchases and vault transfers use the native interface.
+**Need the full menu?** Outside combat, P1 or P2 can open their backpack, release the buttons and hold **Y alone** until the five-second countdown finishes. Release early to cancel. From a read-only recipe book or a building preview, return to your backpack first. The full menu can pause everyone. P1 handles shared dialogue initiated by P3 or P4. Market purchases and vault transfers use the native interface.
 
 ## Help a teammate
 
@@ -71,13 +72,15 @@ Highlight a **Healing Potion** or regular food in the shared backpack and press 
 2. Move to a tile next to owned land with the left stick or D-pad. Tap **A** to review its price. **R3** marks the tile for later.
 3. Center both sticks and hold **A alone for one second** to spend the shared gold. Everyone sees the warning. Release early to cancel or press **B** to back out. If the price or map changes, review the offer again.
 
+**Fairies and insects** are available to guests in the overworld. Press **A** near a fairy to restore your own hearts and stamina. Hold **LT** and press **A** to bottle a nearby fairy in focus. Press **A** near a torchbug, butterfly, death moth or beetle to catch it. Capturing uses one empty bottle from the shared pack.
+
 ## Split and reunite
 
 **Automatic view** keeps nearby players together. Head north to split off at the top. Brief detours near the edge usually keep the shared view. A split starts with a crop of your current view and eases into place over about **0.3 seconds**. If three players stay together and one heads off, the trio gets **60%** of the screen when space allows.
 
 **Personal panels leave the world running.** When everyone in your view has a panel open, the panels can expand into the extra space. The other views stay playable. Enemies and hunger stay active while you read.
 
-If someone follows the explorer, a temporary third view can open while they catch up. The team at home can keep browsing, building or gathering. Crossing paths or browsing your backpack keeps you on your side. Stay close for a moment to merge. With just two players, P2 can click **R3** in the overworld outside boss fights to cycle through dynamic, shared, vertical and horizontal views.
+If someone follows the explorer, a temporary third view can open while they catch up. The team at home can keep browsing, building or gathering. Stay close for a moment to merge. If a reunion would move an open menu, that view waits for the menu to close. Other views can still reunite. With just two players, P2 can click **R3** in the overworld outside boss fights to cycle through dynamic, shared, vertical and horizontal views.
 
 If Forager runs out of spare cameras, a distant guest can be offscreen. Walk back toward P1 or use **LT + B** to regroup. Losing a camera alone won't teleport you. Dungeons and interiors still keep everyone within the original camera's reach.
 

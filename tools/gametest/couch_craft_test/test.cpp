@@ -35,6 +35,9 @@ std::vector<double> cost;
 // exercise distinct material rows and unlocks at the same station.
 std::map<int,std::vector<double>> prices;
 std::set<int> lockedItems;
+std::vector<int> stationOutputs,stationOffers;
+bool exposeCatalog=false, temporarilyUnreadable=false, incompatibleStructure=false;
+bool removedOfferOnPayment=false;
 const std::vector<double>& Price(int id) {
     auto it=prices.find(id);
     return it==prices.end()?cost:it->second;
@@ -102,6 +105,11 @@ bool GetVar(int id,int key,RValue* out) {
     if(id==200 && key==0x5cc){ *out=Tag(1000); return true; }
     auto* a=FindInstance(id);
     CHECK(a && a->kind!=125 && !a->asleep);
+    if(key==0x836) {
+        if(!sim::exposeCatalog) return false;
+        *out=Real(0);
+        return true;
+    }
     if(key==0x149 && sim::missingSlot) return false;
     if(sim::fresh && ((key==0x149 && a->original==-4) || (key==0x14c && !a->duration))) {
         if(sim::fresh==1) return false;
@@ -126,6 +134,8 @@ int LengthOf(int id) {
     if(id==1900) return sim::extraStructure?2:1;
     if(id==1901 || id==1905) return 15;
     if(id==1902) return 2;
+    if(id==1907) return int(sim::stationOutputs.size());
+    if(id==1908) return int(sim::stationOffers.size());
     if(id==100 || id==101) return sim::jobSize;
     if(id==1000) return kItemRows;
     if(id>=kRowsBase && id<kRowsBase+kItemRows) return sim::rowSize;
@@ -138,12 +148,15 @@ RValue ArrayElement(RValue* array,int index) {
     if(id==1900) return Tag(sim::extraStructure && index==0?1905:1901);
     if(id==1901 || id==1905) {
         if(index==0) return Real(-1);
-        if(index==1) return Real(id==1905?110:sim::structureType);
+        if(index==1) return Real(sim::incompatibleStructure?109:id==1905?110:sim::structureType);
         if(index==2) return Tag(id==1905?1906:1904,kString);
         if(index==5) return Tag(1902);
+        if(index==8) return Tag(1907);
         CHECK(index==14); return Tag(1903,kString);
     }
     if(id==1902) return Real(index?sim::stonePrice:1);
+    if(id==1907) return Real(sim::stationOutputs.at(index));
+    if(id==1908) return Real(sim::stationOffers.at(index));
     if(id==1000) return Tag(kRowsBase+index);
     if(id>=kRowsBase && id<kRowsBase+kItemRows) {CHECK(index==6);return Tag(kPricesBase+id-kRowsBase);}
     if(id>=kPricesBase && id<kPricesBase+kItemRows) return Real(sim::Price(id-kPricesBase).at(index));
@@ -210,6 +223,7 @@ RValue* __cdecl Remove(CInstance*,CInstance*,RValue* out,int argc,RValue** args)
         CHECK(qty>=0);
         if(!qty) sim::bag.erase(id);
     }
+    if(sim::removedOfferOnPayment) sim::stationOffers.clear();
     if(sim::fault==13 && sim::debits==1) sim::replaced=true;
     if(sim::debits==4) {
         switch(sim::fault) {
@@ -248,7 +262,14 @@ RValue* __cdecl Structure(CInstance*,CInstance*,RValue* out,int argc,RValue** ar
     else {CHECK(args[1]->real==11);*out=Real(!sim::extraStructure || args[0]->real || sim::forgeUnlocked);}
     return out;
 }
+RValue* __cdecl NativeRecipes(CInstance* first,CInstance* other,RValue* out,int argc,RValue** args) {
+    CHECK(sim::exposeCatalog && other==&sim::p1 && !sim::incompatibleStructure);
+    CHECK((first==&sim::station || first==&sim::other) && argc==1 && ToReal(*args[0])==0);
+    if(!sim::temporarilyUnreadable) *out=Tag(1908);
+    return out;
+}
 template<> ScriptFn At<ScriptFn>(uint32_t key) {
+    if(key==0x0070D250) return NativeRecipes;
     if(key==0x0070DD60 || key==0x00840EA0) return Structure;
     if(key==0x006C5F10) return Item;
     if(key==0x006AB090) return Stock;
@@ -331,6 +352,8 @@ void Ready() {
     bag={{0,24},{1,20},{3,8},{4,10}}; cost={0,3,1,1,3,1,4,2};
     missingSlot=menu=locked=failedWrite=brokenBag=replaced=false;
     fresh=0;
+    stationOutputs.clear();stationOffers.clear();
+    exposeCatalog=temporarilyUnreadable=incompatibleStructure=removedOfferOnPayment=false;
     debits=gains=reads=0;time=90;limit=10;failItem=-1;jobSize=2;
     rowSize=7;fault=recipient=0;
     text.clear();note.clear();labels.clear();spent.clear();prices.clear();lockedItems.clear();
@@ -1208,7 +1231,7 @@ int main() {
         Press(1,A);
         CHECK(station.item==spec.item && station.runs==2 && bag.empty() && debits==int(spec.materials.size()));
     }
-    CHECK(unique.size()==64);
+    CHECK(unique.size()==65);
     int spirits=0;
     for(const auto& spec:supplies) if(std::string(spec.station)=="spirit forge") {
         Reset();Ready();other.kind=134;rowSize=13;labels[spec.item]=spec.name;

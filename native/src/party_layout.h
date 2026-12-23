@@ -14,6 +14,7 @@ struct Frame {
     double seconds=1./60.;
     double (*pressure)(unsigned mask,Rect tile,void* context)=nullptr;
     void* context=nullptr;
+    unsigned readers=0;
 };
 struct Bounds {
     double l=0,r=0,t=0,b=0;
@@ -56,7 +57,7 @@ struct Plan {
 };
 struct Cost {
     double pressure=0, score=0, distance=0, merging=0, panel=0;
-    int conflict=0;
+    int conflict=0, shiftedReaders=0;
     bool Fits(double limit) const {return pressure<=1. && merging<=limit;}
 };
 struct Solver {
@@ -66,7 +67,7 @@ struct Solver {
     Plan best{};
     const Plan* anchors=nullptr;
     Cost cost{};
-    bool found=false,lockOrientation=false,actorBounds=false;
+    bool found=false,lockOrientation=false,actorBounds=false,protectReaderReunions=true;
     // The same partial group in one of 17 rectangles occurs repeatedly.
     // Avoid re-running the caller's GUI and cursor geometry for every plan.
     mutable double checks[17][16]{};
@@ -102,6 +103,27 @@ struct Solver {
     Position Span(Rect a) const {
         return {(std::min)(146.,frame.width*.6)*(.4+.6*a.w),
                 (std::min)(108.,frame.height*.51)*(.4+.6*a.h)};
+    }
+    int ShiftedReaders(const Plan& p) const {
+        if(!anchors || !frame.readers) return 0;
+        int shifted=0;
+        for(int i=0;i<anchors->Count();++i) {
+            const unsigned readers=anchors->members[i]&frame.readers;
+            if(!readers) continue;
+            const auto prior=anchors->Tile(i);
+            unsigned still=0;
+            for(int j=0;j<p.Count();++j) {
+                const auto next=p.Tile(j);
+                // Menu docking also depends on which players share the
+                // view. Retiling the same rectangle with a different
+                // group can move the menu to the opposite edge.
+                if(p.members[j]==anchors->members[i] &&
+                   next.x==prior.x && next.y==prior.y && next.w==prior.w && next.h==prior.h)
+                    still|=p.members[j];
+            }
+            shifted+=group[readers&~still].count;
+        }
+        return shifted;
     }
     Cost Rate(const Plan& p) const {
         Cost c;
@@ -168,6 +190,7 @@ struct Solver {
         // pane. A T formed from a four-way grid has no preferred axis.
         if(anchors && anchors->previousAxis && p.Count()==2 && p.shape!=anchors->previousAxis) c.score+=9.;
         c.pressure=(std::max)(c.distance,c.panel);
+        c.shiftedReaders=ShiftedReaders(p);
         return c;
     }
     void Consider(const Plan& p,double limit) {
@@ -178,6 +201,11 @@ struct Solver {
            (p.shape!=anchors->shape || !std::equal(p.members,p.members+p.Count(),anchors->members)) &&
            std::is_permutation(p.members,p.members+p.Count(),anchors->members)) return;
         const auto next=Rate(p);
+        // Wait for the reader to close their menu before a reunion takes
+        // their dock with it. Other panes can still reunite on their side.
+        // Solve can retry without this guard when the old roster no longer
+        // has enough players or cameras for its old pane arrangement.
+        if(protectReaderReunions && anchors && p.Count()<anchors->Count() && next.shiftedReaders) return;
         if(found) {
             if(next.conflict!=cost.conflict) {
                 if(next.conflict>cost.conflict) return;
@@ -189,6 +217,8 @@ struct Solver {
                 if(!next.Fits(limit)) return;
             } else if(!next.Fits(limit) && std::abs(next.pressure-cost.pressure)>.001) {
                 if(next.pressure>cost.pressure) return;
+            } else if(next.shiftedReaders!=cost.shiftedReaders) {
+                if(next.shiftedReaders>cost.shiftedReaders) return;
             } else if(best.Count()!=p.Count()) {
                 if(p.Count()>best.Count()) return;
             } else if(next.score>=cost.score-1.e-6) return;
@@ -287,19 +317,31 @@ struct Tracker {
                 s.best.previousAxis=current.Count()==2?current.shape:current.previousAxis;
             current=s.best;preferredCut=s.Cut(current);return keep();
         };
-        if(changed) {s.Solve(1.);return commit();}
+        if(changed) {
+            s.Solve(1.);
+            if(!s.found) {
+                s.protectReaderReunions=false;
+                s.Solve(1.);
+            }
+            return commit();
+        }
         // Re-evaluate the divider only when a base dimension crosses
         // its size threshold. A moving cursor that needed equal halves
         // should not oscillate the seam every time it touches an edge.
         const int cut=s.Cut(current);
         if(cut!=preferredCut) {
-            preferredCut=cut;
             auto resized=current;
             resized.first=cut;
-            if(cut==5 || s.Rate(resized).panel<=1.) current=resized;
+            if(!s.ShiftedReaders(resized)) {
+                preferredCut=cut;
+                if(cut==5 || s.Rate(resized).panel<=1.) current=resized;
+            }
         }
         const auto prior=s.Rate(current);
-        if(resumed && prior.pressure>1.) {s.Solve(1.);return commit();}
+        if(resumed && prior.pressure>1.) {
+            s.Solve(1.);
+            return s.found?commit():keep();
+        }
         const bool safe=!prior.conflict && prior.pressure<=1.;
         if(safe && current.Count()==1) {s.best=current;s.cost=prior;s.found=true;return keep();}
         // A safe layout can only merge. Skip the more expensive
@@ -307,7 +349,7 @@ struct Tracker {
         s.lockOrientation=(prior.panel<=1. || s.actorBounds) && current.Count()<s.capacity;
         if(safe) s.Solve(.76,current.Count()-1);
         else s.Solve(1.);
-        if(s.best==current) return keep();
+        if(!s.found || s.best==current) return keep();
         // When every available layout exceeds a target (e.g. a distant
         // cursor), tiny changes of angle must not rotate the entire screen.
         if(prior.panel>1. && s.cost.panel>1. && prior.conflict==s.cost.conflict &&

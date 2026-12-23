@@ -459,6 +459,54 @@ int main(int argc,char** argv) {
     browsing[0]=true;frame();CHECK(panes()==2 && layout.mergeAge==0 && roster[2].pane.x==0);
     browsing[0]=false;frame(70);CHECK(panes()==1);
     puts("PASS overlay and actor loss preserve sides, separating or opening a panel cancels an unfinished reunion");
+    // P2 reads in the upper half while P1 returns, crosses the seam and
+    // walks away again. Merging or reorienting used to move the same menu.
+    StopViews(&one);
+    put(one,0,180);put(two,0,0);frame(60);
+    CHECK(panes()==2 && roster[2].pane.y==0);
+    browsing[1]=true;frame(16);
+    const auto reader=*home::vitals::CurrentPanels(2,width,height);
+    const auto dock=reader.panel[2];
+    for(int pass=0;pass<4;++pass) {
+        put(one,0,pass%2?175.:0.);frame(95);
+        const auto* plan=home::vitals::CurrentPanels(2,width,height);
+        CHECK(panes()==2 && plan && roster[2].pane.y==0);
+        const auto& box=plan->panel[2];
+        CHECK(box.x==dock.x && box.y==dock.y && box.scale==dock.scale && box.columns==dock.columns);
+    }
+    browsing[1]=false;put(one,0,0);frame(90);
+    CHECK(panes()==1);
+    // Only the reader's half stays put. Two other views may merge to
+    // free their own divider while the first player keeps reading.
+    party::Bind(3,2);party::Bind(4,3);
+    StopViews(&one);
+    put(one,-220,-220);put(two,220,-220);put(three,-220,220);put(four,220,220);
+    frame(60);CHECK(panes()==4);
+    browsing[0]=true;frame(18);
+    const auto fixedPane=roster[1].pane;
+    const auto fixedDock=home::vitals::CurrentPanels(1,width,height)->panel[1];
+    put(two,220,204);frame(95);
+    CHECK(panes()==3 && roster[2].pane.view==roster[4].pane.view);
+    const auto& panel=home::vitals::CurrentPanels(1,width,height)->panel[1];
+    CHECK(roster[1].pane.x==fixedPane.x && roster[1].pane.y==fixedPane.y &&
+          panel.x==fixedDock.x && panel.y==fixedDock.y && panel.scale==fixedDock.scale);
+    browsing[0]=false;
+    party::Leave(3);party::Leave(4);
+    put(one,0,0);put(two,0,0);frame(90);
+    CHECK(panes()==1);
+    puts("PASS reading holds the menu through repeated reunions while other panes can join");
+    {
+        // A grouped dock may change sides even if the rectangle is the
+        // same. Include membership in the reader's continuity check.
+        const spatial::Plan paired{2,{9,6}};
+        const spatial::Plan crossed{2,{13,2}};
+        auto readers=layout.frame;
+        readers.readers=2u;
+        spatial::Solver solver(readers,4);
+        solver.anchors=&paired;
+        CHECK(!solver.ShiftedReaders(paired) && solver.ShiftedReaders(crossed)==1);
+        puts("PASS unchanged tiles with different members count as moving a reader's dock");
+    }
     StopViews(&one);frame(30);
     const auto still=cameras[roster[1].pane.view];
     for(int i=0;i<180;++i) {

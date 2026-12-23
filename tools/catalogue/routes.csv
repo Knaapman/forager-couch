@@ -12,7 +12,11 @@ id,name,parent,status,route,check
 53,objArchaeologist,47,shared,NPC,Museum dialogue
 60,objHopFrog,47,verify,NPC,Custom event overrides base NPC
 63,objTrader,47,verify,NPC,Custom trade event overrides base NPC
-65,objFairy,64,verify,Review,Check healing recipient and bottle actions
+65,objFairy,64,independent,Animal,Guest healing uses Other 11 and bottling uses Other 10
+66,objTorchBug,64,independent,Capture,Requires a shared empty bottle
+67,objButterfly,64,independent,Capture,Requires a shared empty bottle
+68,objDeathMoth,64,independent,Capture,Requires a shared empty bottle
+69,objBeetle,64,independent,Capture,Requires a shared empty bottle
 70,objCow,64,verify,Review,Check item-specific milking
 71,objChicken,64,independent,Animal,Product cooldown
 72,objSheep,64,independent,Animal,Product cooldown

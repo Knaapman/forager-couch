@@ -13,7 +13,7 @@ from typing import NamedTuple
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 STATION = {"Craft", "Trade", "Native", "Collect", "Hold", "Talk"}
-DIRECT = {"Animal", "Chest", "Door", "Interior", "Key", "Puzzle", "Talk", "Root"}
+DIRECT = {"Animal", "Capture", "Chest", "Door", "Interior", "Key", "Puzzle", "Talk", "Root"}
 STATUSES = ("independent", "shared", "missing", "verify")
 
 
@@ -102,9 +102,10 @@ def validate(objects, rows):
         require(obj and (obj.name, obj.parent) == (rule.name, rule.parent),
                 f"expected {i} {rule.name} parent {rule.parent}, got {obj}")
         if rule.route in (STATION | DIRECT | {"NPC", "Pickup"}) - {"Root"}:
-            event = 10 if rule.route == "Pickup" else 11
-            require(any(event in objects[p].other for p in lineage(i)),
-                    f"{obj.name} missing Other_{event}")
+            required = (10, 11) if i == 65 else (10,) if rule.route in {"Pickup", "Capture"} else (11,)
+            for event in required:
+                require(any(event in objects[p].other for p in lineage(i)),
+                        f"{obj.name} missing Other_{event}")
     result = rows.copy()
     for i, obj in objects.items():
         if i in rows:
