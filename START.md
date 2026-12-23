@@ -1,8 +1,8 @@
-# Forager Couch · 2.0.0-alpha.8-dev
+# Forager Couch · 2.0.0-alpha.9-dev
 
 **Windows · Steam Forager 4.1.9 · Build 6160665 · Two to four XInput controllers**
 
-**Alpha 8 is experimental.** A family playtest of Alpha 6 informed this update. See the [test results](TESTS.md) for what has been verified since.
+**Alpha 9 is a playtest preview.** See the [test results](TESTS.md) for verified scenarios.
 
 ## Start a party
 

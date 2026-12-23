@@ -46,6 +46,7 @@ std::string note;
 std::map<int,std::string> labels;
 bool missingSlot=false,menu=false,locked=false,failedWrite=false,brokenBag=false;
 bool replaced=false,guestMenu=false,extraStructure=false,forgeUnlocked=false;
+bool nuclearUpgrade=false;
 int room=kRoomGame;
 int structureType=109,stonePrice=13;
 int fresh=0;
@@ -91,6 +92,7 @@ std::string ToString(const RValue& x){
     if(x.i32==1903) return "Forager";
     if(x.i32==1904) return "furnace";
     if(x.i32==1906) return "forge";
+    if(x.i32==1921) return "nuclear forge";
     if(x.i32==113) return "objCookpot";
     if(x.i32==121) return "objMill";
     if(x.i32==123) return "objInscriptionTable";
@@ -103,6 +105,7 @@ std::string ToString(const RValue& x){
 }
 bool GetVar(int id,int key,RValue* out) {
     if(id==200 && key==0x83E){ *out=Tag(1900); return true; }
+    if(id==200 && key==0x839){ *out=Tag(1909); return true; }
     if(id==200 && key==0x5cc){ *out=Tag(1000); return true; }
     auto* a=FindInstance(id);
     CHECK(a && a->kind!=125 && !a->asleep);
@@ -132,8 +135,9 @@ void SetVar(int id,int key,RValue* in) {
 }
 constexpr int kRowsBase=1100,kPricesBase=1500,kItemRows=320;
 int LengthOf(int id) {
-    if(id==1900) return sim::extraStructure?2:1;
-    if(id==1901 || id==1905) return 15;
+    if(id==1900) return 1+int(sim::extraStructure)+int(sim::nuclearUpgrade);
+    if(id==1901 || id==1905 || id==1920) return 15;
+    if(id==1909) return 4;
     if(id==1902) return 2;
     if(id==1907) return int(sim::stationOutputs.size());
     if(id==1908) return int(sim::stationOffers.size());
@@ -146,11 +150,15 @@ int LengthOf(int id) {
 RValue ArrayElement(RValue* array,int index) {
     const int id=array->i32;
     CHECK(array->kind==kArray && index>=0 && index<LengthOf(id));
-    if(id==1900) return Tag(sim::extraStructure && index==0?1905:1901);
-    if(id==1901 || id==1905) {
+    if(id==1900) {
+        if(sim::nuclearUpgrade && index==1+int(sim::extraStructure)) return Tag(1920);
+        return Tag(sim::extraStructure && index==0?1905:1901);
+    }
+    if(id==1909) return Real(500+index);
+    if(id==1901 || id==1905 || id==1920) {
         if(index==0) return Real(-1);
-        if(index==1) return Real(sim::incompatibleStructure?109:id==1905?110:sim::structureType);
-        if(index==2) return Tag(id==1905?1906:1904,kString);
+        if(index==1) return Real(sim::incompatibleStructure?109:id==1905 || id==1920?110:sim::structureType);
+        if(index==2) return Tag(id==1920?1921:id==1905?1906:1904,kString);
         if(index==5) return Tag(1902);
         if(index==8) return Tag(1907);
         CHECK(index==14); return Tag(1903,kString);
@@ -194,6 +202,14 @@ double CallReal(CInstance* actor,const char* fn,std::initializer_list<double> ar
         return sim::hit[actor==&sim::p1?0:1];
     }
     if(name=="instance_find") {CHECK(*args.begin()==2);return 200;}
+    if(args.size() && *args.begin()>=500 && *args.begin()<=503 && name.rfind("ds_",0)==0) {
+        const auto* a=args.begin();
+        if(name=="ds_exists") return a[1]==kDsTypeList;
+        const int size=a[0]==500?1+int(sim::extraStructure):0;
+        if(name=="ds_list_size") return size;
+        CHECK(name=="ds_list_find_value" && a[1]>=0 && a[1]<size);
+        return a[1];
+    }
     if(name=="instance_exists") {CHECK(*args.begin()==215);return sim::menu;}
     if(name=="sprite_exists") {CHECK(args.size()==1);return *args.begin()==761;}
     if(name=="sprite_get_width" || name=="sprite_get_height") {
@@ -262,7 +278,8 @@ RValue* __cdecl Gain(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
     return out;
 }
 RValue* __cdecl Structure(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
-    CHECK((argc==1 || argc==2) && (args[0]->real==0 || (sim::extraStructure && args[0]->real==1)));
+    CHECK((argc==1 || argc==2) && args[0]->real>=0 &&
+          args[0]->real<=int(sim::extraStructure)+int(sim::nuclearUpgrade));
     if(argc==1) *out=Real(sim::bag[1]>=sim::stonePrice?1:0);
     else if(args[1]->real==5) *out=Tag(1902);
     else {CHECK(args[1]->real==11);*out=Real(!sim::extraStructure || args[0]->real || sim::forgeUnlocked);}
@@ -354,7 +371,7 @@ namespace sim {
 using namespace coop::couch_craft;
 void Ready() {
     hit[0]=hit[1]=-4;
-    guestMenu=extraStructure=forgeUnlocked=false;
+    guestMenu=extraStructure=forgeUnlocked=nuclearUpgrade=false;
     coop::home::Data().items.clear();
     p1={1,22,0};p2={2,22,100};station={100,110,0};other={101,110,100};
     bag={{0,24},{1,20},{3,8},{4,10}}; cost={0,3,1,1,3,1,4,2};
@@ -922,6 +939,18 @@ void StationParity() {
     std::puts("PASS both owners reject blocked stations at open, resume, payment, Y and queue completion, refunding a late obstruction");
     std::puts("PASS both menus refresh partner unlocks, preserve identity and require a new confirmation after list changes");
     std::puts("PASS Build masks locked blueprints in All, omits them from Missing and reveals the focused slot after unlock");
+
+    Reset();Ready();extraStructure=forgeUnlocked=nuclearUpgrade=true;bag[1]=100;
+    for(int owner:{1,2}) {
+        CHECK(build::Open(&p1,owner));
+        auto& menu=build::panels[owner-1];
+        CHECK(menu.group().rows.size()==2 && build::Selected(owner)==0);
+        text.clear();build::Draw(&p1,owner,true);
+        CHECK(text.count("forge") && !text.count("nuclear forge"));
+        build::Close(owner);
+        CHECK(!build::Resume(&p1,owner,2) && !build::Active(owner));
+    }
+    std::puts("PASS a native Nuclear Forge record with valid cost and unlock is absent from both Build menus and cannot resume placement");
 
     for(int mode=0;mode<=7;++mode) {
         Reset();Ready();auto& target=mode==1?station:other;

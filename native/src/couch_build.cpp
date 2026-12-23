@@ -14,7 +14,8 @@
 namespace coop::couch_build {
 namespace {
 using namespace yyc;
-constexpr int kStructures=0x83E;
+constexpr int kStructureCategory=0x839,kStructures=0x83E;
+constexpr const char* kCategories[]={"industrial","farming","economic","magical"};
 constexpr uint32_t kStructureGet=0x0070DD60, kMaxBuild=0x00840EA0, kItemCount=0x006AB090;
 constexpr int kRows=5;
 constexpr int kUnknownSprite=761; // sprUnknownItem, used by uiBuild for unlearned blueprints
@@ -84,10 +85,12 @@ bool Check(CInstance* first,int index,uint32_t fn) {
     const double n=Query(first,index,fn);
     return fn==kStructureGet ? n==1 : n>0;
 }
-int Table(CInstance* first,RValue& table) {
+int Data(CInstance* first) {
     const double data=CallReal(first,"instance_find",{2,0});
-    if (!(data>0 && data<=2147483647. && data==std::floor(data)) ||
-        !GetVar(int(data),kStructures,&table)) return -1;
+    return data>0 && data<=2147483647. && data==std::floor(data)?int(data):-1;
+}
+int Table(CInstance* first,int data,RValue& table) {
+    if(data<0 || !GetVar(data,kStructures,&table)) return -1;
     const int count=Length(first,table);
     return count<=1024 ? count : -1;
 }
@@ -120,41 +123,62 @@ bool Materials(CInstance* first,Entry& entry) {
     if (!ok) entry.cost.clear();
     return ok;
 }
-void Populate(CInstance* first,Panel& ui) {
-    RValue table{};
-    const int count=Table(first,table);
-    std::string category;
-    for (int i=0;i<count;++i) {
-        auto row=ArrayElement(&table,i);
-        if (Length(first,row)<15 || ToString(ArrayElement(&row,14))!="Forager") continue;
-        const int object=Integer(ArrayElement(&row,1));
-        auto recipe=ArrayElement(&row,5);
-        const int n=Length(first,recipe);
-        if (object==0 && n==0) { category=Name(row); continue; }
-        if (object<=0 || n<2 || n%2 || n>64) continue;
-        const double known=Query(first,i,kStructureGet);
-        if (known!=0 && known!=1) continue;
-        // The native catalogue preserves the slot for an unlearned
-        // blueprint. It uses sprUnknownItem and question marks there.
-        const bool locked=known==0;
-        auto name=locked?std::string("???????"):Name(row);
-        if (name.empty()) continue;
-        const int sprite=locked?kUnknownSprite:Integer(ArrayElement(&row,0));
-        Entry entry{i,object,sprite,std::move(name),{}};
-        entry.locked=locked;
-        if (ui.groups.empty() || ui.groups.back().name!=category)
-            ui.groups.push_back({category,{}});
-        ui.groups.back().rows.push_back(std::move(entry));
+bool ReadCatalogue(CInstance* first,RValue& table,int count,RValue& listHandles,Panel& ui) {
+    // uiBuild Create_0 copies Data.structureCategory[0..3] in order.
+    // Data.structures also contains structures upgraded in the world,
+    // such as Nuclear Forge, that have no entry in these native lists.
+    constexpr int groups=int(sizeof(kCategories)/sizeof(*kCategories));
+    if(count<=0 || Length(first,listHandles)<groups) return false;
+    std::vector<bool> seen(count);
+    for(int category=0;category<groups;++category) {
+        const int list=Integer(ArrayElement(&listHandles,category));
+        if(list<0 || CallReal(first,"ds_exists",{double(list),kDsTypeList})!=1.) return false;
+        const int size=Integer(Real(CallReal(first,"ds_list_size",{double(list)})));
+        if(size<0 || size>count) return false;
+        Category group{kCategories[category],{}};
+        for(int position=0;position<size;++position) {
+            const int index=Integer(Real(CallReal(first,"ds_list_find_value",{double(list),double(position)})));
+            if(index<0 || index>=count || seen[index]) return false;
+            seen[index]=true;
+            auto row=ArrayElement(&table,index);
+            if(Length(first,row)<15 || ToString(ArrayElement(&row,14))!="Forager") continue;
+            const int object=Integer(ArrayElement(&row,1));
+            auto recipe=ArrayElement(&row,5);
+            const int n=Length(first,recipe);
+            if(object<=0 || n<2 || n%2 || n>64) continue;
+            const double known=Query(first,index,kStructureGet);
+            if(known!=0 && known!=1) continue;
+            // The original list leaves its unlearned blueprints visible
+            // with sprUnknownItem and no name or ingredients.
+            const bool locked=known==0;
+            auto name=locked?std::string("???????"):Name(row);
+            if(name.empty()) continue;
+            const int sprite=locked?kUnknownSprite:Integer(ArrayElement(&row,0));
+            Entry entry{index,object,sprite,std::move(name),{}};
+            entry.locked=locked;
+            group.rows.push_back(std::move(entry));
+        }
+        if(!group.rows.empty()) ui.groups.push_back(std::move(group));
     }
+    return !ui.groups.empty();
+}
+bool Populate(CInstance* first,Panel& ui) {
+    const int data=Data(first);
+    RValue table{},listHandles{};
+    const int count=Table(first,data,table);
+    const bool valid=count>0 && GetVar(data,kStructureCategory,&listHandles) &&
+                     ReadCatalogue(first,table,count,listHandles,ui);
+    Free(&listHandles);
     Free(&table);
+    if(!valid) ui.groups.clear();
+    return valid;
 }
 // The partner can learn a skill while this menu remains open. Rebuild the
 // catalogue without retaining any borrowed GML data. Preserve focus by
 // structure identity even when a new category appears ahead of it.
 bool Rebuild(CInstance* first,Panel& ui) {
     Panel next;
-    Populate(first,next);
-    if(next.groups.empty()) return false; // transient unreadable table
+    if(!Populate(first,next)) return true; // consume any confirmation against an unreadable list
     const auto& focus=ui.selected();
     bool changed=next.groups.size()!=ui.groups.size();
     for(size_t c=0;c<next.groups.size();++c) {
@@ -182,7 +206,7 @@ bool Rebuild(CInstance* first,Panel& ui) {
 bool Current(CInstance* first,const Entry& entry) {
     RValue table{};
     bool ok=false;
-    if (entry.index<Table(first,table)) {
+    if (entry.index<Table(first,Data(first),table)) {
         auto row=ArrayElement(&table,entry.index);
         ok=Length(first,row)>=15 && Integer(ArrayElement(&row,1))==entry.object &&
            Name(row)==entry.name && ToString(ArrayElement(&row,14))=="Forager";
@@ -298,8 +322,7 @@ bool Open(CInstance* first,int owner) {
     Close(owner);
     auto& ui=panels[owner-1];
     ui.tabs.tilted=true; // an aim held through the shortcut is not a flick
-    Populate(first,ui);
-    if (!Active(owner)) {
+    if (!Populate(first,ui)) {
         home::Notify(home::Config().dutch?"bouwen niet beschikbaar":"build unavailable",owner);
         return false;
     }

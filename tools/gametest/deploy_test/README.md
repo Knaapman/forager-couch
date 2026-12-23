@@ -7,17 +7,18 @@ From the extracted package root, run
 
 This test imports the deployment functions without starting deployment. It creates a private fixture folder here and uses short text files for every simulated game, mod and receipt. It substitutes fixture hashes and a simulated game-running check. It never opens the registry, reads an actual Steam library, loads a DLL, launches a game or touches a save.
 
-The 29 installer groups cover UTF-8 library names, missing and repeated paths, ambiguous installations, missing or stale packages, all 17 approved upgrade paths, receipt repair, rollback, altered or foreign files, mixed backup folders, lab and study build detection, compatibility, a simulated game start, concurrent changes, clean installation and removal, and cleanup of recognised receipts. The fixture removes only its own generated directory.
+The 30 installer groups cover UTF-8 library names, missing and repeated paths, ambiguous installations, missing or stale packages, all 18 approved upgrade paths, receipt repair, rollback, altered or foreign files, mixed backup folders, lab and study build detection, compatibility, a simulated game start, concurrent changes, clean installation and removal, and cleanup of recognised receipts. The fixture removes only its own generated directory.
 
 The three Python checks build a temporary archive with inert placeholder binaries. They compare the PowerShell source inventory to the ZIP, check the offline guide, camera motion, routes and trade suites, and verify that changed sources, mismatched checksums and stale or missing manifests stop packaging. The private desktop test ships with its source files, command script and guide. Local controller reports, logs and compiled test binaries stay out of the archive. Neither test launches the mod or verifies a real Steam installation.
 
 ## Using the installer when Forager is closed
 
-Extract **Forager-Couch-2.0.0-alpha.8-dev.zip** into a new writable folder. The automatic source archives require a [local build](../../../COUCH.md#rebuild). **Install.cmd** recognises 17 exact prior binaries by their SHA-256 digests and keeps a verified copy in that folder.
+Extract **Forager-Couch-2.0.0-alpha.9-dev.zip** into a new writable folder. The automatic source archives require a [local build](../../../COUCH.md#rebuild). **Install.cmd** recognises 18 exact prior binaries by their SHA-256 digests and keeps a verified copy in that folder.
 
 | Prior build | Digest prefix | Rollback copy |
 |---|---|---|
 | 1.2.0 | 083DE216 | Forager-Couch-1.2.0.rollback |
+| 2.0.0-alpha.8-dev | 91AF003F | Forager-Couch-2.0.0-alpha.8-dev.rollback |
 | 2.0.0-alpha.7-dev | AA71CA6D | Forager-Couch-2.0.0-alpha.7-dev.rollback |
 | 2.0.0-alpha.6-dev | F2229EA6 | Forager-Couch-2.0.0-alpha.6-dev.rollback |
 | 2.0.0-alpha.5-dev | 86B1F8F0 | Forager-Couch-2.0.0-alpha.5-dev.rollback |
@@ -35,7 +36,7 @@ Extract **Forager-Couch-2.0.0-alpha.8-dev.zip** into a new writable folder. The 
 | 1.3.0-dev recipes | 6827B5EA | Forager-Couch-1.3.0-dev-recipes.rollback |
 | 1.3.0-dev cues | 2CBBDDAB | Forager-Couch-1.3.0-dev-cues.rollback |
 
-**Rollback.cmd** restores the previous DLL. Alpha 1 through Alpha 8 use the same party profile format. Earlier two-player builds cannot read party profiles. Keep your matching pre-migration world and Player 2 backup if you plan to roll back. **Uninstall.cmd** removes the recognised co-op DLL and its receipt, preserving the rollback copy. A matching verified release can recover from a missing receipt. A receipt alone never authorises replacing a foreign DLL. On success, the command window briefly displays the result and closes automatically.
+**Rollback.cmd** restores the previous DLL. Alpha 1 through Alpha 9 use the same party profile format. Earlier two-player builds cannot read party profiles. Keep your matching pre-migration world and Player 2 backup if you plan to roll back. **Uninstall.cmd** removes the recognised co-op DLL and its receipt, preserving the rollback copy. A matching verified release can recover from a missing receipt. A receipt alone never authorises replacing a foreign DLL. On success, the command window briefly displays the result and closes automatically.
 
 The old mod folder remains separate. After upgrading, use the commands in the new folder. Unknown DLLs, unrecognised receipts and altered backups require inspection. Keep those files intact and use the original package or a fresh extraction. All three commands leave game progress untouched.
 

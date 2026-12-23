@@ -2,6 +2,16 @@
 
 Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md).
 
+## Alpha 9 and the level 65 playtest
+
+We loaded a separate copy of a level 65 world in Steam Forager with four virtual Xbox controllers at 3840 × 2160. The private menus showed 64 learned skills, a completed Feat and the existing shared inventory. We placed a Forge with P4, saw Coin immediately, spent one Gold Ingot and saw the resulting coins appear while teammates kept browsing.
+
+We also placed a Vault, transferred one Stone through the original interface and opened the private view. Both menus valued the Stone at 1 C. The private view showed one Stone in the Vault, the remaining backpack count and the storage location. After saving the test copy we compared the original save files and overworld data with their backups. The files matched byte for byte.
+
+In this world the original Magical build category showed five entries. The Alpha 8 private view showed 55, including upgrade variants such as Nuclear Furnace. The Nuclear Forge is an upgrade of an existing Forge using Nuclear Machinery. The live production test above used the regular Forge.
+
+After installing Alpha 9, four virtual controllers opened the four Build categories simultaneously. The same advanced world showed the original five Magical entries in order. A separate starting world showed five masked entries under Magical and still listed material shortages for known early blueprints. All 23 offline runs passed with 893 group results, and all 46 numbered regression cases passed.
+
 ## Alpha 8 menu parity
 
 We opened the original Gear, Skills and Feats screens in Forager, then compared the corresponding private screens in a fresh Classic test world at 3840 × 2160. Three virtual Xbox controllers independently browsed Gear, Feats, Skills, Build and the island map. P1 moved and gathered while P2 and P3 stayed in their menus. The test world saved and reloaded through Steam.

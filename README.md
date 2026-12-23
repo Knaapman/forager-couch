@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.8"><strong>Download the Windows playtest preview</strong></a><br>
+  <a href="https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.9"><strong>Download the Windows playtest preview</strong></a><br>
   <a href="#quick-start">Quick start</a> · <a href="START.md">Controller guide</a> · <a href="#help-playtest">Help playtest</a> · <a href="TESTS.md">Test results</a>
 </p>
 
@@ -14,14 +14,14 @@
 
 Play together on one camera and split into as many as four views when you spread out. Each player gets their own controller, hearts, stamina, tool selection and personal menus. The party shares the island, inventory, coins, XP and unlocks.
 
-**Four-player playtest preview.** Our family has played with three physical controllers. We also exercised four players at 4K in Forager using virtual Xbox controllers. Alpha 8 brings private menus closer to the original game's information and unlock rules. [What we tested and what remains](TESTS.md)
+**Four-player playtest preview.** Our family has played with three physical controllers. We also exercised four players at 4K in an advanced world in Forager using virtual Xbox controllers. Alpha 9 uses the original Build categories and keeps upgrade-only entries out of the building list. [What we tested and what remains](TESTS.md)
 
 ## Quick start
 
 You'll need **Steam Forager 4.1.9** (build **6160665**) on Windows and **2 to 4 XInput controllers**.
 
 1. With Forager closed, back up your world and co-op profiles. [Save and recovery guide](tools/gametest/couch_save_test/README.md)
-2. Extract the preview ZIP into a new folder and run **Install.cmd**. Keep the folder for **Uninstall.cmd** and **Rollback.cmd**. [Windows preview](https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.8) · [Install and rebuild guide](COUCH.md)
+2. Extract the preview ZIP into a new folder and run **Install.cmd**. Keep the folder for **Uninstall.cmd** and **Rollback.cmd**. [Windows preview](https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.9) · [Install and rebuild guide](COUCH.md)
 3. Launch through Steam, choose **Controller** if asked and load or create a Classic island. Look for **Couch Co-op Ready** at the title screen.
 4. Once P1 can walk, press **Start** on each guest controller. Leave guest pads idle for solo play.
 

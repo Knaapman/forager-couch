@@ -8,7 +8,7 @@ $original=$worker.PriorityClass
 try {
     $worker.PriorityClass='Idle'
     $total=0
-    $required=@{input=49; bag=168; actor=94; view=53; motion=16; hud=23; craft=151; trade=16; place=32; save=31; backup=6; learn=10; xp=16; dig=10; meals=23; combat=25; buffs=15; spawn=8; party=31; saveParty=38; mealsParty=43}
+    $required=@{input=49; bag=168; actor=94; view=53; motion=16; hud=23; craft=153; trade=16; place=32; save=31; backup=6; learn=10; xp=16; dig=10; meals=23; combat=25; buffs=15; spawn=8; party=31; saveParty=38; mealsParty=43}
     $suites=@('input','bag','actor','view','motion','hud','craft','trade','place','save','backup','learn','xp','dig','meals','combat','buffs','spawn','saveParty','mealsParty','party')
     foreach($part in $suites) {
         $name=$part -creplace 'Party$',''
@@ -33,7 +33,7 @@ try {
     $total+=$recoveryChecks
     $deploy=@(& (Join-Path $PSScriptRoot 'deploy_test\run.ps1'))
     $installedChecks=@($deploy | Where-Object {$_ -match '^PASS'}).Count
-    if($installedChecks -lt 29) { throw 'Offline installer fixture returned too few passing checks' }
+    if($installedChecks -lt 30) { throw 'Offline installer fixture returned too few passing checks' }
     Write-Output "deployment passed $installedChecks groups"
     $total+=$installedChecks
     Write-Output "All $($suites.Count+2) offline runs passed ($total group results across builds). This command checks simulated cases only."

@@ -323,6 +323,7 @@ bool GetVar(int id,int slot,RValue* out) {
         if (fake::noTable) return false;
         out->kind=kArray; out->i32=10; return true;
     }
+    if(id==200 && slot==0x839) {out->kind=kArray;out->i32=17;return true;}
     if(id==42 && slot==0x897) { *out=Real(15); return true; }
     if(id==42 && slot==0x89C) { *out=Real(fake::selected); return true; }
     if(id==42 && slot==0x603) { *out=Real(8); return true; }
@@ -386,6 +387,13 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
         return int(fake::placing)+int(fake::previews[0].id!=0)+int(fake::previews[1].id!=0);
     if(name=="instance_find" && a[0]==47) return 888;
     if (name=="instance_find") return 200;
+    if(args.size() && a[0]>=501 && a[0]<=504 && name.rfind("ds_",0)==0) {
+        if(name=="ds_exists") return a[1]==kDsTypeList;
+        const int size=a[0]==501?3:a[0]==502?1:0;
+        if(name=="ds_list_size") return size;
+        CHECK(name=="ds_list_find_value" && a[1]>=0 && a[1]<size);
+        return a[0]==501?1+a[1]:5;
+    }
     if(args.size() && a[0]==15 && name.rfind("ds_",0)==0) {
         if(name=="ds_exists") return a[1]==kDsTypeList;
         if(name=="ds_list_size") return 4;
@@ -467,6 +475,7 @@ int lengthOf(int id) {
     if(id==73) return fake::payoutLength;
     if(id==72) return fake::reqLength;
     if (id==10) return 6;
+    if (id==17) return 4;
     if (id>=11 && id<=16) return 15;
     if (id==20) return 0;
     if (id==21) return 2;
@@ -485,6 +494,7 @@ RValue ArrayElement(RValue* array,int index) {
     if(array->i32==73) {CHECK(index==(fake::payoutType==125?1:0));return Real(fake::payout);}
     if (array->i32==72) return Real(index?fake::requested:0);
     if (array->i32==10) return handle(11+index);
+    if (array->i32==17) return Real(501+index);
     if (array->i32>=11 && array->i32<=16) {
         const int row=array->i32-11;
         const bool group=row==0 || row==4;
