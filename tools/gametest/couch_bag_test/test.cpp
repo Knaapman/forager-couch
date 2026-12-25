@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 bool ReadyForCollection(yyc::CInstance*);
 void AgeOffer();
 bool CurrentAnimal(yyc::CInstance*,yyc::CInstance*,int);
@@ -33,6 +34,16 @@ bool nestedFairy=false;
 #ifdef COUCH_FOUR
 int rejoinDuringDebit=0,absentSeat=0;
 bool aidActors=false;
+// Enabled only by the four-seat parity fixture. IDs match the size of
+// Steam 4.1.9's English item-name catalog. Labels, sprites and prices are
+// synthetic so an off-by-one read cannot look like the expected item.
+constexpr int menuItems=319;
+bool menuSurvey=false;
+bool noPrice=false;
+int menuSeat=1,requestItem=0;
+double npcY=0.;
+std::vector<std::pair<int,int>> drawnIcons;
+std::vector<std::string> drawnLines;
 #endif
 bool namedEnergy=true;
 bool directEnergy=false;
@@ -272,6 +283,9 @@ double GetBuiltinReal(CInstance* actor,uint32_t key) {
     }
     if (key==va::YYVar_object_index) return actor==&furnace ? 109 : 22;
     if (key==va::YYVar_x) return actor==&furnace ? fake::stationX : actor->x;
+#ifdef COUCH_FOUR
+    if (actor==&npc && key==va::YYVar_y) return fake::npcY;
+#endif
     if (key==va::YYVar_y) return 0;
     CHECK(key==va::YYVar_id);
     return actor==&furnace ? 100 : actor==fake::guest ? 43 : 42;
@@ -380,6 +394,9 @@ double CallReal(CInstance*, const char* fn, std::initializer_list<double> args) 
     const std::string name(fn);
     const auto a=args.begin();
     if(name=="sprite_exists" && (a[0]==891 || a[0]==761)) return 1;
+#ifdef COUCH_FOUR
+    if(fake::menuSurvey && name=="sprite_exists" && a[0]>=10000 && a[0]<10000+fake::menuItems) return 1;
+#endif
     if(name=="sprite_get_number" && a[0]==891) return 5;
     if(name=="sprite_get_width" || name=="sprite_get_height") return a[0]==891?100:32;
     if(name=="instance_number" && a[0]==47) return fake::requestCount;
@@ -468,6 +485,9 @@ RValue* GlobalVar(int key) {
     return key==slot::skillUnlocked && !fake::missingSkills?&skills:nullptr;
 }
 int lengthOf(int id) {
+#ifdef COUCH_FOUR
+    if(fake::menuSurvey && id==2) return fake::menuItems;
+#endif
     if(id==77 || id==78) return 103;
     if(id==76) return int(fake::equipment.size());
     if(id==75) return 10;
@@ -486,6 +506,17 @@ int lengthOf(int id) {
 }
 RValue ArrayElement(RValue* array,int index) {
     CHECK(array->kind==kArray && index>=0 && index<lengthOf(array->i32));
+#ifdef COUCH_FOUR
+    if(fake::menuSurvey){
+        if(array->i32==72 && index==0) return Real(fake::requestItem);
+        const int id=array->i32-100;
+        if(id>=0 && id<fake::menuItems){
+            if(index==0) return Real(10000+id);
+            if(index==1) return handle(20000+id,kString);
+            if(index==3) return Real(fake::noPrice?-1.:id*.25);
+        }
+    }
+#endif
     if(array->i32==77) return Real(fake::featUnlocked.at(index));
     if(array->i32==78) return Real(fake::featProgress.at(index));
     if(array->i32==75) {CHECK(index==9);return Real(fake::nativeGlyph);}
@@ -537,6 +568,18 @@ RValue String(const char* text) {
 }
 std::string ToString(const RValue& r) {
     if (r.kind!=kString) return {};
+#ifdef COUCH_FOUR
+    if(fake::menuSurvey){
+        if(r.i32>=40000) return "task "+std::to_string(r.i32-40000);
+        if(r.i32>=30000) return "goal "+std::to_string(r.i32-30000);
+        if(r.i32>=25000){
+            const int quarter=r.i32-25000;
+            constexpr const char* tails[]={"",".25",".5",".75"};
+            return std::to_string(quarter/4)+tails[quarter%4];
+        }
+        if(r.i32>=20000) return "sample "+std::to_string(r.i32-20000);
+    }
+#endif
     if (r.i32>=600 && r.i32<=605) return fake::buildings[r.i32-600];
     if (r.i32==112) return "objFishTrap";
     if (r.i32==125) return "objBank";
@@ -558,6 +601,13 @@ BuiltinFn BuiltinAddress(const char* name) {
 }
 bool CallBuiltin(const char* name,CInstance* self,int argc,RValue* arg,RValue* result) {
     if(std::string(name)=="string") {
+#ifdef COUCH_FOUR
+        if(fake::menuSurvey){
+            CHECK(argc==1 && IsNumber(*arg) && ToReal(*arg)>=0 && ToReal(*arg)<fake::menuItems);
+            *result=handle(25000+int(ToReal(*arg)*4),kString);
+            return true;
+        }
+#endif
         CHECK(argc==1 && IsNumber(*arg) && ToReal(*arg)==2.5);
         *result=handle(704,kString);
         return true;
@@ -702,6 +752,9 @@ RValue* __cdecl FeatData(CInstance* first,CInstance* other,RValue* result,int ar
         ++fake::featNameReads;
     }
     *result=handle(702+field,kString);
+#ifdef COUCH_FOUR
+    if(fake::menuSurvey) *result=handle((field?40000:30000)+id,kString);
+#endif
     return result;
 }
 RValue* __cdecl LandsOwned(CInstance* first,CInstance* other,RValue* result,int argc,RValue**) {
@@ -819,6 +872,16 @@ void FocusSign(yyc::CInstance* first) {
 
 namespace coop::home {
 #ifdef COUCH_FOUR
+bool StorePersonal(int seat,const Personal& options){
+    CHECK(party::Valid(seat));
+    Config().personal[seat-1]=options;
+    return true;
+}
+bool StorePins(int seat,const belt::Pins& pins){
+    CHECK(party::Valid(seat) && belt::Valid(pins));
+    Config().pins[seat-1]=pins;
+    return true;
+}
 Partner& Data(int seat){static std::array<Partner,3> records{};return records.at(seat-2);}
 Partner& Data(){return Data(party::Seat());}
 void Dirty(int seat){CHECK(seat>=2 && seat<=4);++fake::dirty;}
@@ -837,6 +900,12 @@ namespace coop::gui {
 void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
 void Frame(const Rect&,int,double) {}
 void SpritePart(int sprite,int index,double,double,double w,double h,double,double,double sx,double sy,int) {
+#ifdef COUCH_FOUR
+    if(fake::menuSurvey) {
+        CHECK(w>0 && h>0 && sx>0 && sy>0);
+        fake::drawnIcons.emplace_back(sprite,index);
+    }
+#endif
     if(sprite==891) {
         CHECK(index==2 && w==100 && h==100 && sx==sy);
         CHECK(sx==((fake::piece>=65 && fake::piece<=69) || fake::piece==71?1./6.:.14));
@@ -1178,6 +1247,11 @@ int main() {
     CHECK(!craft::Open(&first,&yyc::furnace) && !BagOpen());
     fake::locked=false;
     CHECK(craft::Open(&first,&yyc::furnace));
+    CHECK(craft::panel.recipes[craft::panel.row].item==23 && craft::panel.quantity==1);
+    pad.pressed=XINPUT_GAMEPAD_DPAD_UP;
+    craft::Step(&first,&second,pad);
+    CHECK(craft::panel.recipes[craft::panel.row].item==4);
+    pad.pressed=XINPUT_GAMEPAD_A;
     grid[0].amount=1; // One wood left when the player confirms.
     craft::Step(&first,&second,pad);
     CHECK(BagOpen() && grid[0].amount==1 && fake::job==-4);
@@ -1197,6 +1271,8 @@ int main() {
     fake::failQueue=false;
     grid[0]={0,60}; grid[1]={1,30}; grid[2]={4,4};
     CHECK(craft::Open(&first,&yyc::furnace));
+    CHECK(craft::panel.recipes[craft::panel.row].item==23); // failed queue didn't replace the last recipe
+    action(XINPUT_GAMEPAD_DPAD_UP);
     for (int i=0;i<15;++i) action(right);
     CHECK(craft::panel.quantity==10);
     action(left); CHECK(craft::panel.quantity==9);
@@ -1211,6 +1287,8 @@ int main() {
 
     fake::job=-4; fake::runs=0; fake::craftLimit=3;
     CHECK(craft::Open(&first,&yyc::furnace));
+    CHECK(craft::panel.recipes[craft::panel.row].item==23 && craft::panel.quantity==1);
+    action(XINPUT_GAMEPAD_DPAD_UP);
     for (int i=0;i<7;++i) action(right);
     CHECK(craft::panel.quantity==3);
     grid[0].amount=4;
@@ -1266,6 +1344,7 @@ int main() {
     };
     auto reset=[&]() {
         CloseBag(1); CloseBag(2);
+        craft::Reset(); // Separate fixture worlds do not inherit another test's last recipe.
         coop::home::Config().bags=1;
         fake::height=2; fake::available=true;
         fake::job=-4; fake::runs=0; fake::duration=0; fake::original=-4;
@@ -1680,6 +1759,11 @@ int main() {
     }
     std::puts("PASS competing furnace confirmations, either owner wins without double charge");
 
+    fake::job=-4; fake::runs=0;
+    preview(1); preview(2);
+    CHECK(craft::hostPanel.recipes[craft::hostPanel.row].item==4);
+    CHECK(craft::panel.recipes[craft::panel.row].item==23 && craft::panel.quantity==1);
+    std::puts("PASS each controller returns to its own last furnace recipe with a fresh quantity");
     reset();
     preview(1); preview(2);
     craftPress(1,cancel);

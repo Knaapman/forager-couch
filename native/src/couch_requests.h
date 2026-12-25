@@ -2,6 +2,7 @@
 #include "couch_land.h"
 #include "couch_home.h"
 #include "couch_items.h"
+#include "party_ping.h"
 #include "gui.h"
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,14 @@ struct Page {
     int pos=0,refresh=0,have=0;
     bool open=false;
 };
+struct SharedRequest {
+    Request row{};
+    std::string progress;
+};
+inline SharedRequest team;
+inline std::string Island(int tile) {
+    return std::string(1,char('a'+tile%7))+std::to_string(1+tile/7);
+}
 inline std::vector<Request> Nearby(yyc::CInstance* first) {
     using namespace yyc;
     std::vector<Request> out;
@@ -54,9 +63,24 @@ inline std::vector<Request> Nearby(yyc::CInstance* first) {
     std::sort(out.begin(),out.end(),[](auto& a,auto& b){return a.id<b.id;});
     return out;
 }
+// A team objective is a bookmark, never a turn-in. Re-read the exact
+// spoken NPC and its requirement before showing progress or a location.
+inline void RefreshTeam(yyc::CInstance* first) {
+    if(!team.row.id) return;
+    const auto rows=Nearby(first);
+    if(std::find(rows.begin(),rows.end(),team.row)==rows.end()) {team={};return;}
+    std::map<int,int> bag;
+    if(!couch_items::Backpack(first,bag)) {team.progress.clear();return;}
+    const auto& r=team.row;
+    const int shortfall=r.need-bag[r.item];
+    team.progress=Island(r.tile)+"   "+(shortfall<=0?"ready   ":"need "+std::to_string(shortfall)+" ")+
+                  couch_items::Label(first,r.item);
+}
 inline void Step(Page& page,yyc::CInstance* first,int owner,unsigned press) {
-    const bool pin=(press&XINPUT_GAMEPAD_A)!=0;
-    if(pin || --page.refresh<=0) {
+    const bool pin=press==XINPUT_GAMEPAD_A;
+    const bool share=press==XINPUT_GAMEPAD_RIGHT_THUMB;
+    const bool ping=press==XINPUT_GAMEPAD_X;
+    if(pin || share || ping || --page.refresh<=0) {
         const Request selected=page.entries.empty()?Request{}:page.entries[page.pos];
         page.entries=Nearby(first);
         page.refresh=30;
@@ -69,6 +93,16 @@ inline void Step(Page& page,yyc::CInstance* first,int owner,unsigned press) {
     if(press & (XINPUT_GAMEPAD_DPAD_DOWN|XINPUT_GAMEPAD_RIGHT_SHOULDER)) page.pos=(page.pos+1)%n;
     else if(press & (XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_LEFT_SHOULDER)) page.pos=(page.pos+n-1)%n;
     else if(pin) couch_land::ToggleMarker(owner,page.entries[page.pos].tile);
+    else if(share) {
+        const auto row=page.entries[page.pos];
+        team=team.row==row?SharedRequest{}:SharedRequest{row,{}};
+        RefreshTeam(first);
+    } else if(ping && home::Config().hud) {
+        auto* npc=yyc::FindInstance(page.entries[page.pos].id);
+        if(npc && !yyc::IsDeactivated(npc))
+            party::Mark(party::Owner(owner),yyc::kRoomGame,yyc::GetBuiltinReal(npc,yyc::va::YYVar_x),
+                        yyc::GetBuiltinReal(npc,yyc::va::YYVar_y));
+    }
 }
 template<class Bar,class Text>
 void Draw(const Page& page,yyc::CInstance* world,int owner,double x,double y,double s,
@@ -93,10 +127,12 @@ void Draw(const Page& page,yyc::CInstance* world,int owner,double x,double y,dou
         bar(232,9,gui::Rgb(46,66,92));
         const auto fill=std::clamp(double(have)/row.need,0.,1.);
         if(fill>0) gui::Fill({x,y+232*s,x+428*s*fill,y+241*s},tint);
-        text(18,278,"island "+std::string(1,char('a'+row.tile%7))+std::to_string(1+row.tile/7),.76,white);
+        text(18,278,"island "+Island(row.tile),.76,white);
         text(408,278,couch_land::Marker(owner)==row.tile?"a clear":"a mark",.78,tint,gui::kAlignRight);
+        text(18,315,team.row==row?"r3 clear goal":"r3 team goal",.74,tint);
+        if(home::Config().hud) text(408,315,"x ping",.74,tint,gui::kAlignRight);
     }
     text(18,351,"loaded islands only",.71,gold);
-    text(18,385,"p2   aim and tap a twice",.71,white);
+    text(18,385,owner==1?"a near npc to talk":"aim and tap a twice",.71,white);
 }
 } // namespace coop::couch_requests

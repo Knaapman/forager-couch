@@ -36,6 +36,7 @@ struct Cam {
 #ifdef COUCH_FOUR
 yyc::CInstance three{5,673,672},four{6,674,672};
 bool aim3=false;
+int signalFills=0;
 yyc::CInstance* ghostFor[4]{};
 yyc::CInstance boss{55,840,570,27};
 bool bossHere=false;
@@ -216,7 +217,8 @@ double CallReal(CInstance*,const char* fn,std::initializer_list<double> args) {
     const std::string name(fn); auto a=args.begin();
     if(name=="instance_exists") {
         CHECK(args.size()==1 && (a[0]==289 || a[0]==265 || a[0]==287 || a[0]==324 ||
-              a[0]==212 || a[0]==261 || a[0]==267 || a[0]==410 || a[0]==412 || a[0]==413));
+              a[0]==212 || a[0]==261 || a[0]==267 || a[0]==410 || a[0]==412 || a[0]==413 ||
+              a[0]==234 || a[0]==235 || a[0]==263 || a[0]==264));
         return sim::covering==a[0];
     }
     if(name=="display_get_gui_width") return sim::width;
@@ -298,6 +300,9 @@ yyc::CInstance* Instance(net::PeerId p) {
 namespace coop::puppet {yyc::CInstance* Instance(net::PeerId){return &sim::two;}}
 #endif
 namespace coop::couch {bool Active(){return true;} bool P1Down(){return false;} bool NativeDeathActive(){return sim::death;}}
+#ifdef COUCH_FOUR
+namespace coop::couch {bool Reviving(){return party::Fallen()!=0;}}
+#endif
 namespace coop::couch_place {
 yyc::CInstance* Focus(int i){
 #ifdef COUCH_FOUR
@@ -346,6 +351,9 @@ void Text(double x,double y,const std::string& str,double scale,int,int) {
 void Box9(int,int,const Rect& r,double,double,int){Fill(r,0,1.);}
 void Fill(const Rect& r,int tint,double alpha) {
     ++sim::frames;
+#ifdef COUCH_FOUR
+    if(alpha==.98) ++sim::signalFills;
+#endif
     CHECK(r.x1>=0 && r.y1>=0 && r.x1<=r.x2 && r.y1<=r.y2 &&
           r.x2<=sim::width && r.y2<=sim::height);
 #ifndef COUCH_FOUR
@@ -488,6 +496,24 @@ int main() {
         room=yyc::kRoomGame;covering=-1;frame();CHECK(hints && arrows.size()==2);
     }
     puts("PASS native dialogue hides HUD for both owners, ambient text preserves private panels, skill handoff still works");
+    for(bool borrowed:{false,true}) {
+        shared=borrowed;
+        const int before=originalPasses,draws=hudPasses,paint=frames;
+        for(int id:{234,235,263,264,-1}) {
+            covering=id;
+            room=id<0?10:yyc::kRoomGame;
+            menu=id!=234; // first Vault draw can precede player ownership
+            WorldGui(&one,&one);
+            CHECK(frames==paint && hudPasses==draws && home::nativeOverlayHidden);
+        }
+        room=yyc::kRoomGame;
+        WorldGui(&one,&one);
+        CHECK(originalPasses==before+6 && hudPasses==draws+1 && !home::nativeOverlayHidden && !hints);
+        menu=shared=false;
+        frame();
+        CHECK(hints && arrows.size()==2);
+    }
+    puts("PASS Vault, socket, Market, Trader and Feats reserve the display and release it on return for both owners");
     browsing[0]=true;frame();CHECK(coop::couch::HostCueHidden());CHECK(arrows.size()==1 && arrows[0].color==home::Config().color1);
     browsing[0]=false;shared=true;frame();CHECK(labels.empty() && arrows.empty());
     shared=false;settings=true;frame();CHECK(labels.empty() && arrows.empty());

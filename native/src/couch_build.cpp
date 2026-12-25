@@ -275,6 +275,9 @@ void SuspendTracking() {
 }
 std::string Progress(int owner,unsigned page) {
     if(owner!=1 && owner!=2) return {};
+#ifdef COUCH_FOUR
+    if(!home::Config().personal[party::Owner(owner)-1].goals) return {};
+#endif
     const auto& lines=goals[owner-1].lines;
     return lines.empty()?std::string{}:lines[page%lines.size()];
 }

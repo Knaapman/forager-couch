@@ -1,4 +1,6 @@
 #include "party_seats.h"
+#include "party_ping.h"
+#include "couch_requests.h"
 #include "couch_stations.h"
 // Independent station panels. Only Y invokes the global native menu.
 #include "couch_craft.h"
@@ -53,6 +55,28 @@ struct Job {
     double fraction=-1;
     std::string label;
 };
+struct Machine {
+    Candidate target;
+    Job job;
+    std::string name;
+    int owner=0;
+};
+struct Workshop {
+    bool open=false,partial=false;
+    int row=0,axis=0,tick=0,idle=0;
+    std::vector<Machine> machines;
+};
+// Only remember identities. Prices, stock, queue and confirmation always
+// come from the live station again. Keys use the actual seat, not its lane.
+std::map<int,int> lastRecipe[5];
+struct Order {
+    Candidate target;
+    int seat,item,runs;
+    unsigned generation;
+    std::string label;
+    bool alert;
+};
+std::map<int,Order> orders;
 // The native queue holds just one job. A follow-up only exists in its
 // controller's open panel and is never written to the station or the save.
 enum class Phase { Browse, Status, Next, Waiting };
@@ -66,6 +90,9 @@ struct Plan {
 };
 struct Book {
     bool open=false,list=false,nativeCatalog=false;
+    bool stockView=false,stockRead=false;
+    std::map<int,int> pack;
+    Workshop workshop;
     bool quantityNeutral=false;
     std::vector<Recipe> entries;
     int row=0,axis=0,tick=0,held=0,page=0,link=0;
@@ -526,6 +553,118 @@ bool Tracked(const Panel& ui,const Reminder& reminder) {
 }
 
 bool Tracking(const Panel& ui,int owner) { return Tracked(ui,reminders[owner-1]); }
+bool MatchesOrder(const Order& o,const Candidate& target,int item,int runs) {
+    return o.target.id==target.id && o.target.object==target.object &&
+           o.target.x==target.x && o.target.y==target.y && o.item==item && runs<=o.runs &&
+           Included(o.seat) && party::roster[o.seat].generation==o.generation;
+}
+bool AutoAlert(const Panel& ui,int owner) {
+    const int seat=party::Owner(owner);
+#ifdef COUCH_FOUR
+    if(!home::Config().personal[seat-1].production) return false;
+#endif
+    const auto it=orders.find(ui.target.id);
+    return it!=orders.end() && it->second.alert && it->second.seat==seat &&
+           MatchesOrder(it->second,ui.target,ui.job.item,ui.job.runs);
+}
+void PollOrders(CInstance* first) {
+    // At most one notice per seat per poll, and no "completed" claim for
+    // cancelled jobs. A visible status card or manual watch owns its alert.
+    int freeCount[5]{};
+    std::string labels[5];
+    for(auto it=orders.begin();it!=orders.end();) {
+        auto& o=it->second;
+        auto* station=FindInstance(o.target.id);
+        if(station && IsDeactivated(station)) {++it;continue;}
+        if(Same(station,o.target) && MatchesOrder(o,o.target,o.item,o.runs)) {
+            int item=0,runs=0;
+            if(Running(first,o.target.id,item,runs)) {
+                if(MatchesOrder(o,o.target,item,runs)) {o.runs=runs;++it;continue;}
+            } else if(o.alert && Idle(first,o.target.id)) {
+                const auto& p=StationFor(o.seat);
+                const auto& watch=o.seat==1?reminders[0]:AtSeat(reminders[1],o.seat);
+                if(p.target.id!=o.target.id && watch.target.id!=o.target.id) {
+                    ++freeCount[o.seat];
+                    labels[o.seat]=o.label;
+                }
+            }
+        }
+        it=orders.erase(it);
+    }
+    for(int s=1;s<=LastSeat();++s) if(freeCount[s]) {
+#ifdef COUCH_FOUR
+        if(!home::Config().personal[s-1].production) continue;
+#endif
+        const auto msg=freeCount[s]==1?labels[s]+"   station free":std::to_string(freeCount[s])+" stations free";
+        party::As(s,[&]{home::Notify(msg,party::Lane(s));});
+    }
+}
+void ScanWorkshop(CInstance* first,Workshop& board) {
+    const int selected=board.machines.empty()?-1:board.machines[board.row].target.id;
+    board.machines.clear();
+    board.partial=false;
+    board.tick=board.idle=board.row=0;
+    // Do this only while the board is open. Cap work on automation-heavy
+    // islands, and never cache a pointer or walk an unverified object type.
+    int budget=256;
+    for(const auto& type:stations::entries) {
+        if(type.route!=stations::Route::Craft) continue;
+        const int n=Integer(CallReal(first,"instance_number",{double(type.object)}));
+        if(n<0 || n>budget) board.partial=true;
+        for(int i=0;i<n && budget>0;++i,--budget) {
+            const int id=Integer(CallReal(first,"instance_find",{double(type.object),double(i)}));
+            auto* p=id>0?FindInstance(id):nullptr;
+            if(!p || IsDeactivated(p)) continue;
+            const auto target=Identify(p);
+            if(target.id!=id || target.object!=type.object || !std::isfinite(target.x) ||
+               !std::isfinite(target.y) || Kind(p).empty()) continue;
+            int item=0,runs=0;
+            if(!Running(first,id,item,runs)) {
+                if(Idle(first,id)) ++board.idle;
+                continue;
+            }
+            const auto it=orders.find(id);
+            const int owner=it!=orders.end() && MatchesOrder(it->second,target,item,runs)?it->second.seat:0;
+            if(id==selected) board.row=int(board.machines.size());
+            board.machines.push_back({target,{item,runs,JobProgress(id),couch_items::Label(first,item)},type.label,owner});
+        }
+    }
+}
+bool RefreshCatalog(CInstance* first,Panel& ui);
+bool Refresh(CInstance* first,Panel& ui);
+void WorkshopStep(CInstance* first,Panel& ui,const couch_input::Pad& pad,int owner) {
+    auto& w=ui.book.workshop;
+    if(pad.pressed&(XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_LEFT_THUMB|XINPUT_GAMEPAD_START)) {
+        ui.book={};
+        ui.tabs.tilted=true;
+        ui.axis=pad.y<-.6?-1:pad.y>.6?1:0;
+        ui.previewed=0;
+        if(ui.phase!=Phase::Status) {
+            const int shown=ui.quantity;
+            if(!RefreshCatalog(first,ui)) Refresh(first,ui);
+            ui.batchChanged|=shown!=ui.quantity;
+        }
+        return;
+    }
+    if(++w.tick>=45) {ScanWorkshop(first,w);return;}
+    const int n=int(w.machines.size());
+    if(!n) return;
+    const int axis=pad.y<-.6?-1:pad.y>.6?1:0;
+    int delta=axis!=w.axis?axis:0;
+    w.axis=axis;
+    if(pad.pressed & XINPUT_GAMEPAD_DPAD_UP) delta=-1;
+    if(pad.pressed & XINPUT_GAMEPAD_DPAD_DOWN) delta=1;
+    if(pad.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) delta=-4;
+    if(pad.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) delta=4;
+    if(delta) {w.row=(w.row+n*4+delta)%n;return;}
+    if(pad.pressed!=XINPUT_GAMEPAD_X || (pad.down&~(XINPUT_GAMEPAD_X|couch_input::kLT))) return;
+    const auto& m=w.machines[w.row];
+    int item=0,runs=0;
+    if(!Same(FindInstance(m.target.id),m.target) || !Running(first,m.target.id,item,runs) ||
+       item!=m.job.item || runs>m.job.runs) {ScanWorkshop(first,w);return;}
+    if(home::Config().hud && party::Mark(party::Owner(owner),kRoomGame,m.target.x,m.target.y))
+        home::Notify("station marked",owner);
+}
 void PollReminders(CInstance* first) {
     // Nothing here writes a queue or gives rewards. An empty queue could mean
     // cancellation, so announce only that the station is free.
@@ -545,7 +684,10 @@ void PollReminders(CInstance* first) {
             if(part>=0) r.status+="   "+std::to_string(int(part*100))+"%";
             continue;
         }
-        if(Idle(first,r.target.id)) home::Notify(r.label+"   station free",who);
+        if(Idle(first,r.target.id)) party::As(who,[&]{
+            const auto& local=reminders[party::Lane(who)-1];
+            home::Notify(local.label+"   station free",party::Lane(who));
+        });
         r={};
     }
 }
@@ -939,6 +1081,7 @@ bool RefreshBookCatalog(CInstance* first,Panel& ui,int owner) {
 
 void BookStep(CInstance* first,Panel& ui,const couch_input::Pad& pad,int owner) {
     auto& book=ui.book;
+    if(book.workshop.open) {WorkshopStep(first,ui,pad,owner);return;}
     const int axis=pad.y<-.6?-1:pad.y>.6?1:0;
     const auto tap=[&](unsigned button) {
         return pad.pressed==button && !(pad.down&~(button|couch_input::kLT));
@@ -981,6 +1124,11 @@ void BookStep(CInstance* first,Panel& ui,const couch_input::Pad& pad,int owner) 
     if(pad.pressed & (XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_LEFT_SHOULDER)) delta=-1;
     if(pad.pressed & (XINPUT_GAMEPAD_DPAD_DOWN|XINPUT_GAMEPAD_RIGHT_SHOULDER)) delta=1;
     if(book.list) {
+        if(tap(XINPUT_GAMEPAD_A)) book.stockView=!book.stockView;
+        if(book.stockView && (tap(XINPUT_GAMEPAD_A) || ++book.tick%20==0)) {
+            book.pack.clear();
+            book.stockRead=couch_items::Backpack(first,book.pack);
+        }
         if(tap(XINPUT_GAMEPAD_X)) {
             combined[owner-1]=!combined[owner-1];
             book.page=0;
@@ -1223,6 +1371,12 @@ void Commit(CInstance* first,CInstance* actor,int owner) {
     }
     bool uncertain=false;
     const bool ok=Start(first,host,actor,target,recipe,quantity,uncertain,owner);
+    if(ok) {
+        const int seat=party::Owner(owner);
+        lastRecipe[seat][target.object]=recipe.item;
+        if(orders.size()<128 || orders.count(target.id))
+            orders[target.id]={target,seat,recipe.item,quantity,party::roster[seat].generation,recipe.name,true};
+    }
     Close(owner);
     if(ok && !before.empty() && LivePlayer(first,host)) couch_items::ReconcileSpend(first,before);
     if (ok && quantity>1)
@@ -1235,12 +1389,20 @@ std::string Progress(int owner,unsigned page) {
     if(owner!=1 && owner!=2) return {};
     const auto& lines=List(owner).lines;
     const auto& job=reminders[owner-1].status;
-    if(lines.empty()) return job;
-    const auto index=page%(lines.size()+(job.empty()?0:1));
-    return index==lines.size()?job:lines[index];
+#ifdef COUCH_FOUR
+    if(!home::Config().personal[party::Owner(owner)-1].goals) return job;
+#endif
+    const auto& request=couch_requests::team.progress;
+    const auto total=lines.size()+!job.empty()+!request.empty();
+    if(!total) return {};
+    const auto index=page%total;
+    if(index<lines.size()) return lines[index];
+    return index==lines.size() && !job.empty()?job:request;
 }
 bool Supports(CInstance* station) { return !Kind(station).empty(); }
 void SuspendTracking() {
+    couch_requests::team={};
+    orders.clear();
     observation={};
     learned.clear();
     singles.clear();
@@ -1260,6 +1422,7 @@ void SuspendTracking() {
 }
 void Reset() {
     SuspendTracking();
+    for(auto& memory:lastRecipe) memory.clear();
     goals[0]=goals[1]={};
     combined[0]=combined[1]=false;
     suspended=false;
@@ -1294,6 +1457,8 @@ void Observe(CInstance* first,CInstance* second,bool menu) {
         if(observation.menu) Learn(first,second);
         if(observation.menu || (observation.requested>0 && --observation.timeout<=0)) observation={};
         if(++polling%20==0) {
+            if(polling%60==0) couch_requests::RefreshTeam(first);
+            if(!orders.empty()) PollOrders(first);
             PollReminders(first);
             if(AnyGoals() || !lists[2].rows.empty()) UpdateGoals(first);
         }
@@ -1357,6 +1522,14 @@ static bool Show(CInstance* first,CInstance* station,int owner,bool inspect) {
     ui.name=kind;
     ui.target=target;
     ListRecipes(first,ui);
+    const auto& memory=lastRecipe[party::Owner(owner)];
+    if(const auto prior=memory.find(target.object);prior!=memory.end()) {
+        for(int i=0;i<int(ui.recipes.size());++i) if(ui.recipes[i].item==prior->second && !ui.recipes[i].concealed) {
+            ui.row=i;
+            Refresh(first,ui);
+            break;
+        }
+    }
     if (!inspect && ui.recipes.empty() && target.object==kFurnace) {
         Close(owner);
         home::Notify("no recipes available",owner);
@@ -1417,8 +1590,12 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
     CInstance* station=FindInstance(id);
     CInstance* actor=owner==1 ? first : second;
     const bool waiting=ui.phase==Phase::Waiting;
-    if ((!ui.book.open && (pad.pressed & XINPUT_GAMEPAD_B)) || !InReach(first,actor,ui.target) ||
-        !pad.connected) {
+    const bool closing=!ui.book.open && (pad.pressed & XINPUT_GAMEPAD_B);
+    const bool reachable=pad.connected && InReach(first,actor,ui.target);
+    if(closing || !reachable) {
+        if(closing && reachable && ui.phase==Phase::Browse && !ui.tabs.Empty() &&
+           !ui.recipes[ui.row].concealed)
+            lastRecipe[party::Owner(owner)][ui.target.object]=ui.recipes[ui.row].item;
         if(waiting) home::Notify("next batch cancelled",owner);
         Close(owner);
         return false;
@@ -1439,6 +1616,14 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         BookStep(first,ui,pad,owner);
         return false;
     }
+    if(!waiting && alone(XINPUT_GAMEPAD_LEFT_THUMB)) {
+        ui.book={};
+        ui.book.open=ui.book.workshop.open=true;
+        ui.previewed=0;
+        ui.book.workshop.axis=pad.y<-.6?-1:pad.y>.6?1:0;
+        ScanWorkshop(first,ui.book.workshop);
+        return false;
+    }
     if(!waiting && alone(XINPUT_GAMEPAD_START)) {
         OpenBook(first,ui,owner);
         ui.book.axis=pad.y<-.6?-1:pad.y>.6?1:0;
@@ -1454,6 +1639,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         const bool running=Running(first,id,item,runs);
         if(!running && Idle(first,id)) {
             if(Tracking(ui,owner)) reminders[owner-1]={};
+            if(AutoAlert(ui,owner)) orders.erase(id);
             if(waiting) {
                 // A cancelled multi-run job or an unreadable price must not
                 // trigger a replacement purchase. Never resize a queued job.
@@ -1489,7 +1675,11 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         if(waiting) return false;
         if(ui.phase==Phase::Status) {
             if(alone(XINPUT_GAMEPAD_X)) {
-                if(Tracking(ui,owner)) reminders[owner-1]={};
+                if(Tracking(ui,owner) || AutoAlert(ui,owner)) {
+                    if(Tracking(ui,owner)) reminders[owner-1]={};
+                    const auto it=orders.find(id);
+                    if(it!=orders.end() && it->second.seat==party::Owner(owner)) it->second.alert=false;
+                }
                 else reminders[owner-1]={ui.target,item,ui.job.label,ui.job.label+"   "+std::to_string(runs)+" left"};
             } else if(taken) {
                 if(alone(XINPUT_GAMEPAD_A) || alone(XINPUT_GAMEPAD_Y) || alone(couch_input::kRT))
@@ -1676,7 +1866,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
     gui::PersonalPanel({x,y,x+432*s,y+panelSize.Height()*s},s);
     const auto& source=ui.book.selection.station;
     const auto heading=std::string(owner==1?"p1 ":"p2 ")+
-        (ui.book.list?(combined[owner-1]?"team list":"my list"):source.empty()?ui.name:source);
+        (ui.book.workshop.open?"production":ui.book.list?(combined[owner-1]?"team list":"my list"):source.empty()?ui.name:source);
     text(18,30,heading,(std::min)(1.04,(ui.book.open?11.:13.)/heading.size()),accent);
     const bool waiting=ui.phase==Phase::Waiting;
     const bool taken=PartnerQueued(owner,ui.target.id);
@@ -1688,6 +1878,38 @@ void Draw(CInstance* world,bool bottom,int owner) {
         const int green=gui::Rgb(159,236,168);
         text(412,30,"b back",.80,white,gui::kAlignRight);
         band(51,2,gui::Rgb(46,66,92));
+        if(book.workshop.open) {
+            const auto& board=book.workshop;
+            const int n=int(board.machines.size());
+            const int start=board.row/4*4;
+            text(18,75,std::to_string(n)+" working",.78,green);
+            text(412,75,std::to_string(board.idle)+" idle",.78,white,gui::kAlignRight);
+            if(!n) text(216,197,"no active batches",.92,gold,gui::kAlignCenter);
+            for(int i=start;i<(std::min)(start+4,n);++i) {
+                const auto& m=board.machines[i];
+                const int dy=111+(i-start)*60;
+                band(dy-14,55,i==board.row?gui::Rgb(37,76,101):gui::Rgb(31,49,73));
+                couch_items::DrawIcon(world,m.job.item,x+36*s,y+(dy+12)*s,32*s);
+                const auto label=m.job.label.empty()?"in progress":m.job.label;
+                text(64,dy,label,(std::min)(.81,11./label.size()),white);
+                const auto runs="x"+std::to_string(m.job.runs);
+                text(412,dy,runs,(std::min)(.81,6./runs.size()),gold,gui::kAlignRight);
+                auto place=m.name;
+                if(m.target.x>=0 && m.target.x<1344 && m.target.y>=0 && m.target.y<1344)
+                    place+="  "+std::string(1,char('a'+int(m.target.x)/192))+std::to_string(1+int(m.target.y)/192);
+                // P2 inside a guest's GUI transform is a placeholder for
+                // that guest. Keep attribution to a real P2 unambiguous.
+                if(m.owner) place+="  by "+std::to_string(m.owner);
+                text(64,dy+24,place,(std::min)(.68,13./place.size()),accent);
+                if(m.job.fraction>=0) text(412,dy+24,std::to_string(int(100*m.job.fraction))+"%",.68,green,gui::kAlignRight);
+            }
+            band(341,2,gui::Rgb(46,66,92));
+            if(n) text(18,361,"up/down "+std::to_string(board.row+1)+"/"+std::to_string(n),.7,white);
+            if(n && home::Config().hud) text(412,361,"x mark",.76,accent,gui::kAlignRight);
+            text(18,390,board.partial?"scan limited":"loaded stations",.70,gold);
+            if(n>4) text(412,390,"lb rb page",.70,white,gui::kAlignRight);
+            return;
+        }
         if(book.list) {
             const auto& list=List(owner);
             const bool team=combined[owner-1];
@@ -1710,7 +1932,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
                 }
                 band(114,27,gui::Rgb(37,76,101));
                 text(20,127,"material",.68,white);
-                text(330,127,"have / need",.67,white,gui::kAlignRight);
+                text(330,127,book.stockView?"pack / stored":"have / need",.64,white,gui::kAlignRight);
                 text(412,127,"short",.67,white,gui::kAlignRight);
                 for(int j=0;j<6 && page*6+j<int(list.rows.size());++j) {
                     const auto& row=list.rows[page*6+j];
@@ -1718,13 +1940,19 @@ void Draw(CInstance* world,bool bottom,int owner) {
                     const int diff=row.have<0 || row.required<0?-1:(std::max)(0,row.required-row.have);
                     couch_items::DrawIcon(world,row.item,x+29*s,y+dy*s,21*s);
                     text(48,dy,row.name,(std::min)(.74,8./(std::max)(1.,double(row.name.size()))),white);
-                    const auto counts=(row.have<0?"?":std::to_string(row.have))+" / "+
+                    auto counts=(row.have<0?"?":std::to_string(row.have))+" / "+
                                       (row.required<0?"?":std::to_string(row.required));
+                    if(book.stockView) {
+                        const int carried=book.pack.count(row.item)?book.pack.at(row.item):0;
+                        counts=!book.stockRead || carried<0 || row.have<carried?"? / ?":
+                            std::to_string(carried)+" / "+std::to_string(row.have-carried);
+                    }
                     text(330,dy,counts,(std::min)(.75,7.2/counts.size()),white,gui::kAlignRight);
                     text(412,dy,diff<0?"?":diff?std::to_string(diff):"-",.72,diff?red:green,gui::kAlignRight);
                 }
             }
             if(pages>1) text(18,321,"lb rb  "+std::to_string(page+1)+"/"+std::to_string(pages),.72,white);
+            if(!list.rows.empty()) text(412,321,book.stockView?"a totals":"a storage",.73,accent,gui::kAlignRight);
             band(341,2,gui::Rgb(46,66,92));
             text(18,361,team?"x  my list and hud":"x  team list and hud",.78,accent);
             text(18,390,"no items reserved",.7,white);
@@ -1784,6 +2012,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
         return;
     }
     text(412,30,waiting?"b cancel":"b close",.80,white,gui::kAlignRight);
+    if(!waiting) text(277,30,"l3 jobs",.65,accent,gui::kAlignCenter);
     if(waiting) {
         const auto& job=ui.job;
         const auto& recipe=ui.recipes[ui.row];
@@ -1819,7 +2048,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
         }
         text(18,309,taken?"partner queued a batch":"a next batch",.8,gold);
         if(!taken) text(412,309,"rt repeat",.78,gold,gui::kAlignRight);
-        text(18,344,Tracking(ui,owner)?"x stop reminder":"x alert when free",.8,accent);
+        text(18,344,Tracking(ui,owner) || AutoAlert(ui,owner)?"x stop reminder":"x alert when free",.8,accent);
         text(18,378,"start book",.73,accent);
         if(!taken) text(412,378,extra?"p1/p2 menu":"hold y may pause",.70,white,gui::kAlignRight);
         return;

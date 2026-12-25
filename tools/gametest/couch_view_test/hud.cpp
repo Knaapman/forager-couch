@@ -202,7 +202,16 @@ bool BagOpen(int n){return fake::open[party::Owner(n)];}
 void DrawBag(yyc::CInstance*,bool bottom,int lane) {
     const int seat=party::Owner(lane);
     if(fake::legacyDocks) {
-        CHECK(fake::open[seat] && !gui::PanelTransform::current);
+        const auto* map=gui::PanelTransform::current;
+        CHECK(fake::open[seat] && bool(map)==home::Config().personal[seat-1].compact);
+        if(map) {
+            const double x=seat==1?24.:544.;
+            const auto card=map->Map({x,123,x+432,537});
+            CHECK(!bottom && map->seat==seat && map->columns==map->scale);
+            CHECK(card.x1>0 && card.y1>0 && card.x2<fake::w && card.y2<fake::h);
+            CHECK(seat==1?card.x2<fake::w*.5:card.x1>fake::w*.5);
+            fake::dockScale[seat]=map->scale;
+        }
         ++fake::draws[seat];
         return;
     }
@@ -216,9 +225,12 @@ void DrawBag(yyc::CInstance*,bool bottom,int lane) {
     CHECK(map.columns>=map.scale && map.columns<=map.scale*(strip::Compact()?1.52:1.221)+.000001);
     if(const auto* plan=home::vitals::CurrentPanels(seat,fake::w,fake::h)) {
         const auto expected=fake::DisplayPanel(*plan,seat);
-        CHECK(std::abs(map.scale-expected.scale)<.000001 && std::abs(map.columns-expected.columns)<.000001);
-        CHECK(std::abs(map.x-expected.x)<.001 && std::abs(map.y-expected.y)<.001);
-        CHECK(map.scale>=plan->panel[seat].scale-.001 && map.columns>=plan->panel[seat].columns-.001);
+        const double ratio=home::Config().personal[seat-1].compact?.8:1.;
+        CHECK(std::abs(map.scale-expected.scale*ratio)<.000001 && std::abs(map.columns-expected.columns*ratio)<.000001);
+        const auto actual=map.Map({x,123,x+432,537});
+        CHECK(std::abs(actual.x1+actual.x2-expected.box.x1-expected.box.x2)<.001);
+        CHECK(std::abs(actual.y1+actual.y2-expected.box.y1-expected.box.y2)<.001);
+        CHECK(map.scale>=plan->panel[seat].scale*ratio-.001 && map.columns>=plan->panel[seat].columns*ratio-.001);
     }
     // The fallback fixtures use equal splits. In a weighted 3+1 split,
     // two browsing companions must leave the field open for the third.
@@ -310,6 +322,15 @@ int main(){
         party::Bind(s,s-1);fake::open[s]=true;
         if(s>1) {Data(s).hpMax=float(2+s);Data(s).hp=2.5f;}
     }
+    for(int pref=0;pref<4;++pref) {
+        Config().view=pref;
+        ui.row=Camera;
+        CHECK(Value(Camera)=="auto   party");
+        Change(1);CHECK(couch::fixedSeats && Value(Camera)=="fixed seats" && Config().view==pref);
+        Change(-1);CHECK(!couch::fixedSeats && Value(Camera)=="auto   party" && Config().view==pref);
+    }
+    ui.row=Enabled;Config().view=0;
+    puts("PASS fixed seats setting in a party preserves every saved two-controller camera preference");
     for(auto bounds: {std::pair<int,int>{1280,720},{1365,767},{2560,1080},{1024,768},{3840,2160},{640,360}}){
         w=bounds.first;h=bounds.second;
         for(int mode=0;mode<5;++mode){
@@ -494,6 +515,15 @@ int main(){
         menuProgress[seat]=0;
         ui.open=false;
     }
+    for(int view:{1,2,3}) for(int compact:{1,2}) {
+        fake::open[1]=fake::open[2]=true;
+        for(int s=1;s<=2;++s) Config().personal[s-1].compact=s==compact;
+        draw(view);
+        CHECK(draws[1]==1 && draws[2]==1);
+        CHECK(std::abs(dockScale[compact]-.8*(std::min)({w/1000.,h/(view==3?878.:660.),1.4}))<.001);
+        Config().personal[compact-1].compact=false;
+    }
+    puts("PASS compact menus also respect manual duo layouts without shrinking a partner's panel");
     fake::legacyDocks=false;
     fake::open[1]=fake::open[2]=false;
     puts("PASS native menu hold countdown in all manual camera modes and beside settings");
@@ -1024,6 +1054,19 @@ int main(){
     }
     CHECK(readingFrames==600 && expanded>0);
     puts("PASS 600 reading layouts preserve camera plans, active seats, card clearance and panel boundaries");
+    for(auto bounds:{std::pair<int,int>{640,360},{1280,720},{1365,767},{3840,2160}}) {
+        w=bounds.first;h=bounds.second;
+        for(const auto& plan:{spatial::Plan{0,{15}},spatial::Plan{2,{3,12}},spatial::Plan{3,{1,2,12}},grid}) {
+            publish(plan,15);
+            for(unsigned mask=0;mask<=15;++mask) {
+                for(int s=1;s<=4;++s) Config().personal[s-1].compact=(mask&party::Bit(s))!=0;
+                draw();
+                for(int s=1;s<=4;++s) CHECK(draws[s]==1);
+            }
+        }
+    }
+    for(auto& pref:Config().personal) pref.compact=false;
+    puts("PASS 256 compact menu combinations keep independent sizes and dock centres through shared and split layouts");
     for(auto bounds:{std::pair<int,int>{640,360},{1024,768},{1365,767},{1517,650},{3840,2160}}) {
         w=bounds.first;h=bounds.second;
         publish({0,{15}},0);cards();

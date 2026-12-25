@@ -101,6 +101,8 @@ std::string ToString(const RValue& x){
     if(x.i32==135) return "objSigilMaker";
     if(x.i32==122) return "objCauldron";
     if(x.i32==124) return "objFlowerPress";
+    if(x.i32==136) return "objCarpentryStation";
+    if(x.i32==137) return "objMasonryTable";
     return x.i32==110?"objForge":x.i32==111?"objSewingStation":"objBank";
 }
 bool GetVar(int id,int key,RValue* out) {
@@ -200,6 +202,15 @@ double CallReal(CInstance* actor,const char* fn,std::initializer_list<double> ar
     if(name=="collision_line") {
         CHECK(args.size()==7 && args.begin()[4]==271 && args.begin()[0]==actor->x);
         return sim::hit[actor==&sim::p1?0:1];
+    }
+    if(name=="instance_number" || (name=="instance_find" && *args.begin()!=2)) {
+        int n=0;
+        for(auto* s:{&sim::station,&sim::other}) if(s->kind==*args.begin() && !s->asleep) {
+            if(name=="instance_find" && args.begin()[1]==n) return s->id;
+            ++n;
+        }
+        CHECK(name=="instance_number");
+        return n;
     }
     if(name=="instance_find") {CHECK(*args.begin()==2);return 200;}
     if(args.size() && *args.begin()>=500 && *args.begin()<=503 && name.rfind("ds_",0)==0) {
@@ -446,6 +457,87 @@ void Frame(int owner) {
 bool Shows(const std::string& part) {
     for(const auto& line:text) if(line.find(part)!=std::string::npos) return true;
     return false;
+}
+void WorkshopChecks() {
+    using namespace coop;
+    using namespace coop::party;
+    Clear(); Bind(1,0);Bind(2,1);
+#ifdef COUCH_FOUR
+    Bind(3,2);Bind(4,3);
+#endif
+    const int last=LastSeat();
+    int total=0;
+    for(const auto& type:stations::entries) if(type.route==stations::Route::Craft) {
+        ++total;
+        for(bool advanced:{false,true}) {
+            couch_craft::Reset();Ready();
+            structureType=station.kind=other.kind=type.object;
+            exposeCatalog=true;rowSize=13;cost={0,1};
+            stationOffers={17,9,83,2,4,24};
+            stationOutputs={9,2,4,24};
+            if(!advanced) lockedItems={9,2,24};
+            for(int s=1;s<=last;++s) {
+                Scope scope(s);
+                const int lane=Lane(s);
+                auto& target=s==1?station:other;
+                CHECK(Inspect(&p1,&target,lane));
+                const auto& ui=ForOwner(lane);
+                CHECK(ui.nativeCatalog && ui.recipes.size()==stationOffers.size());
+                for(int id:stationOffers) {
+                    const auto& r=ui.recipes[ui.row];
+                    CHECK(r.item==id && r.concealed==bool(lockedItems.count(id)));
+                    CHECK(r.concealed?(r.name=="???????" && r.cost.empty()):r.cost.size()==1);
+                    Frame(lane);Press(lane,XINPUT_GAMEPAD_DPAD_DOWN);
+                }
+                for(int k=0;k<s;++k) Press(lane,XINPUT_GAMEPAD_DPAD_DOWN);
+                Press(lane,XINPUT_GAMEPAD_B);
+            }
+            for(int s=last;s>=1;--s) {
+                Scope scope(s); const int lane=Lane(s);
+                CHECK(Inspect(&p1,s==1?&station:&other,lane));
+                const auto& ui=ForOwner(lane);
+                CHECK(ui.quantity==1 && ui.row==(lockedItems.count(stationOffers[s])?0:s));
+                Close(lane);
+            }
+            CHECK(!debits && !gains && !menu);
+        }
+    }
+    CHECK(total==13);
+    std::puts("PASS 13 craft routes, early and advanced synthetic catalogues, every seat, native order, concealment and independent memory");
+    couch_craft::Reset();Ready();
+    structureType=station.kind=other.kind=110;
+    exposeCatalog=true;rowSize=13;cost={0,1};
+    stationOffers=stationOutputs={17,9};
+    for(int s=1;s<=2;++s) {
+        CHECK(Inspect(&p1,s==1?&station:&other,s));
+        if(s==2) Press(s,XINPUT_GAMEPAD_DPAD_DOWN);
+        Press(s,XINPUT_GAMEPAD_A);
+    }
+    CHECK(orders.size()==2 && station.item==17 && other.item==9);
+    ChangeSignalRoom(kRoomGame);
+    CHECK(Inspect(&p1,&station,1));
+    Press(1,XINPUT_GAMEPAD_LEFT_THUMB);Frame(1);
+    CHECK(Shows("production") && Shows("2 working") && Shows("a1  by 1") && Shows("a1  by 2"));
+    Press(1,XINPUT_GAMEPAD_DPAD_DOWN);Press(1,XINPUT_GAMEPAD_X);
+    double x=-1,y=-1;
+    CHECK(Ping(1,kRoomGame,x,y) && x==other.x);
+    Press(1,XINPUT_GAMEPAD_A);Press(1,XINPUT_GAMEPAD_B);
+    CHECK(Active(1) && hostPanel.phase==Phase::Status && debits==2);
+    Close(1);Finish(other);note.clear();PollOrders(&p1);
+    CHECK(recipient==2 && note=="item 9   station free" && orders.size()==1);
+    note.clear();station.item=9;PollOrders(&p1);CHECK(note.empty() && orders.empty());
+    std::puts("PASS live order ownership, individual free alert, stale job rejection, read-only production board and machine ping");
+    const auto now=SignalClock::now();
+    for(int s=2;s<=last;++s) {
+        CHECK(Mark(s,kRoomGame,s,9,now) && !Mark(s,kRoomGame,33,12,now));
+        CHECK(Ping(s,kRoomGame,x,y,now) && x==s && y==9);
+        CHECK(!Ping(s,kRoomGame,x,y,now+std::chrono::seconds(5)));
+        Bind(s,s+10);
+        CHECK(!Ping(s,kRoomGame,x,y,now));
+    }
+    ChangeSignalRoom(-1);CHECK(!Ping(1,kRoomGame,x,y));
+    std::puts("PASS simultaneous pings respect expiry, rate limit, room changes and controller reassignment");
+    couch_craft::Reset();Ready();Clear();structureType=109;rowSize=7;
 }
 void RecipeBooks() {
     constexpr unsigned start=XINPUT_GAMEPAD_START, pin=XINPUT_GAMEPAD_RIGHT_THUMB,
@@ -943,8 +1035,8 @@ void StationParity() {
     Reset();Ready();extraStructure=forgeUnlocked=nuclearUpgrade=true;bag[1]=100;
     for(int owner:{1,2}) {
         CHECK(build::Open(&p1,owner));
-        auto& menu=build::panels[owner-1];
-        CHECK(menu.group().rows.size()==2 && build::Selected(owner)==0);
+        auto& buildPanel=build::panels[owner-1];
+        CHECK(buildPanel.group().rows.size()==2 && build::Selected(owner)==0);
         text.clear();build::Draw(&p1,owner,true);
         CHECK(text.count("forge") && !text.count("nuclear forge"));
         build::Close(owner);
@@ -1163,6 +1255,7 @@ int main() {
     using namespace coop::couch_craft;
     constexpr unsigned Y=XINPUT_GAMEPAD_Y,A=XINPUT_GAMEPAD_A,B=XINPUT_GAMEPAD_B,
         Right=XINPUT_GAMEPAD_DPAD_RIGHT,RB=XINPUT_GAMEPAD_RIGHT_SHOULDER;
+    WorkshopChecks();
     StationParity();
     FurnaceBatches();
     RecipeBooks();
@@ -1348,7 +1441,7 @@ int main() {
     }
     CHECK(spirits==3 && !coop::stations::Match(134,"objForge") && !coop::stations::Match(110,"objSpiritCrystal"));
     std::puts("PASS P2 Spirit Forge queues all three recipes once with matching name and object ID");
-    std::puts("PASS 64 candidate shapes across eleven station types, including six-material charges and panel bounds");
+    std::puts("PASS 65 candidate shapes across eleven station types, including six-material charges and panel bounds");
 
     for(int i=1;i<=4;++i) {
         Reset();Ready();

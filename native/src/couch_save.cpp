@@ -323,6 +323,49 @@ bool CommitBalance(const fs::path& root,const Settings& c) {
         std::to_string(r.together)+" "+std::to_string(r.rescue)+" "+std::to_string(measure)+"\n");
 }
 #ifdef COUCH_FOUR
+// Local controller preferences. Do not put toolbar references, quantities
+// or preferred food into the world's character files.
+constexpr wchar_t pinsFile[]=L"party-belts.txt";
+constexpr wchar_t personalFile[]=L"party-options.txt";
+bool ReadPersonal(const fs::path& root,ProfileRead& file,Preferences& out) {
+    if(!file.Open(root/personalFile) || file.bytes.size()>128) return false;
+    Preferences result{};
+    if(!file.bytes.empty()) {
+        std::istringstream input(file.bytes);
+        input.imbue(std::locale::classic());
+        std::string version;
+        if(!(input>>version) || version!="v1") return false;
+        for(auto& p:result) {
+            int panel=0,tracking=0,orders=0;
+            if(!(input>>p.vibration>>panel>>tracking>>orders) || !Valid(p.vibration,2) ||
+               !Valid(panel,1) || !Valid(tracking,1) || !Valid(orders,1)) return false;
+            p.compact=panel!=0;p.goals=tracking!=0;p.production=orders!=0;
+        }
+        input>>std::ws;
+        if(!input.eof()) return false;
+    }
+    out=result;
+    return true;
+}
+bool ReadPins(const fs::path& root,ProfileRead& file,belt::Sheet& pins) {
+    if(!file.Open(root/pinsFile)) return false;
+    belt::Sheet loaded{};
+    if(!file.bytes.empty()){
+        if(file.bytes.size()>256) return false;
+        std::istringstream input(file.bytes);
+        input.imbue(std::locale::classic());
+        std::string version;
+        if(!(input>>version) || version!="v1") return false;
+        for(auto& row:loaded){
+            for(int& item:row) if(!(input>>item)) return false;
+            if(!belt::Valid(row)) return false;
+        }
+        input>>std::ws;
+        if(!input.eof()) return false;
+    }
+    pins=loaded;
+    return true;
+}
 constexpr wchar_t measureFile[]=L"party-measure.txt";
 bool ReadMeasure(const fs::path& root, ProfileRead& file, int& value) {
     value=Settings{}.measure;
@@ -352,6 +395,10 @@ Settings LoadConfig(){
 #ifdef COUCH_FOUR
     ProfileRead measure;
     if(!ReadMeasure(root,measure,c.measure)) c.measure=0;
+    ProfileRead pins;
+    ReadPins(root,pins,c.pins);
+    ProfileRead personal;
+    ReadPersonal(root,personal,c.personal);
     // v2 stored ownership labels within the native total. Dropping
     // the labels exposes every item exactly once, with no grants.
     c.bags=0;
@@ -726,6 +773,44 @@ void Flush(bool final=false){
 }
 Settings& Config(){ static Settings c=LoadConfig();return c; }
 #ifdef COUCH_FOUR
+bool StorePersonal(int seat,const Personal& options) {
+    if(!party::Valid(seat) || !Valid(options.vibration,2)) return false;
+    const auto root=Root();
+    ProfileRead file;
+    Preferences previous{};
+    auto& current=Config().personal;
+    if(root.empty() || !ReadPersonal(root,file,previous) || previous!=current) return false;
+    if(previous[seat-1]==options) return true;
+    previous[seat-1]=options;
+    std::ostringstream bytes;
+    bytes.imbue(std::locale::classic());
+    bytes<<"v1\n";
+    for(const auto& row:previous)
+        bytes<<row.vibration<<" "<<row.compact<<" "<<row.goals<<" "<<row.production<<"\n";
+    file.Close();
+    if(!bytes || !Write(root/personalFile,bytes.str())) return false;
+    current=previous;
+    return true;
+}
+bool StorePins(int seat,const belt::Pins& updated){
+    if(!party::Valid(seat) || !belt::Valid(updated)) return false;
+    const auto root=Root();
+    ProfileRead file;
+    belt::Sheet previous{};
+    auto& current=Config().pins;
+    if(root.empty() || !ReadPins(root,file,previous) || previous!=current) return false;
+    if(previous[seat-1]==updated) return true;
+    previous[seat-1]=updated;
+    std::string bytes="v1\n";
+    for(const auto& row:previous){
+        for(int item:row) bytes+=std::to_string(item)+" ";
+        bytes.back()='\n';
+    }
+    file.Close();
+    if(!Write(root/pinsFile,bytes)) return false;
+    current=previous;
+    return true;
+}
 Partner& Data(int seat){return guests.at(size_t(seat-2));}
 Partner& Data(){return Data(party::Seat());}
 void Dirty(int seat){

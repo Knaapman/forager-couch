@@ -1460,6 +1460,9 @@ void Vibrate(int player, float intensity, int ms) {
 #endif
     if (slot < 0 || slot >= XUSER_MAX_COUNT) return;
     const auto& config = coop::home::Config();
+#ifdef COUCH_FOUR
+    if(coop::party::Valid(player)) intensity*=config.personal[player-1].vibration*.5f;
+#endif
     if (!Foreground() || !config.enabled || !config.rumble || !std::isfinite(intensity) || intensity <= 0 || ms <= 0) {
         StopPulse(slot);
         return;

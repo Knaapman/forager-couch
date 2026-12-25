@@ -64,6 +64,9 @@ struct PackMark {
     bool quickSkills=false;
     int gearSlot=-1;
     int feat=-1;
+    int favorite=-1;
+    int options=-1;
+    bool quickGear=false;
 };
 PackMark BookmarkBag(int owner);
 bool ResumeBag(yyc::CInstance* first,int owner,const PackMark& mark);
@@ -102,7 +105,7 @@ const char* SupplyAction(yyc::CInstance* first,int owner,int item,int total,int 
 // Guest use rechecks the selected item, the live toolbar and the shared stock.
 bool BeltAvailable(yyc::CInstance* first,int item);
 const char* BeltMeal(yyc::CInstance* first,int item);
-// Confirmed boss assist. Sender and target are actual seats, never panel lanes.
+// Confirmed nearby assist. Sender and target are actual seats, never panel lanes.
 bool GivePotion(yyc::CInstance* first,int sender,int target);
 #endif
 bool ConsumeArrow(yyc::CInstance* first);

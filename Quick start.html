@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Forager Couch | Alpha 9 controller guide</title>
+<title>Forager Couch | Alpha 10 controller guide</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d1523;color:#f5f8fc;font:clamp(16px,1.3vw,23px)/1.44 'Segoe UI',sans-serif}
 main{width:min(94%,68em);margin:2em auto}header,section,footer{margin-bottom:1em}h1{font-size:2.4em;letter-spacing:-.05em;line-height:1.04;margin:.2em 0 .45em}
@@ -16,7 +16,7 @@ footer{border:none}aside{font-size:.87em;color:#a6bad2}
 @media print{body{color:#17263a;background:white;font-size:11pt}article,footer{background:white;border:1px solid #678;break-inside:avoid}strong,h2,em,article:nth-child(even) h2,aside,dd,.tag,kbd{color:#17263a}kbd{background:white;box-shadow:none;padding:0}section{grid-template-columns:1fr 1fr}main{margin:0;width:100%}}
 </style>
 <main>
-<header><div class="tag">Forager Couch &nbsp; / &nbsp; Alpha 9 &nbsp; / &nbsp; Steam 4.1.9</div>
+<header><div class="tag">Forager Couch &nbsp; / &nbsp; Alpha 10 &nbsp; / &nbsp; Steam 4.1.9</div>
 <h1>One island, up to four controllers</h1>
 <p><em>Experimental build. Start on a fresh Classic island.</em> All four players bought land in a 4K Windows game session with simulated controller input. A four-controller physical test is still pending.</p>
 <p>Close Forager. Back up your world and guest profiles together. Extract the built ZIP to a new folder and run <strong>Install.cmd</strong>. Keep this folder for removal.</p>
@@ -31,6 +31,7 @@ footer{border:none}aside{font-size:.87em;color:#a6bad2}
 <dt>↑</dt><dd>Browse the shared backpack.</dd>
 <dt>↓</dt><dd>Eat one quick meal. Only the eater benefits.</dd>
 <dt>← / →</dt><dd>Team skills / Build.</dd>
+<dt>LT + R3</dt><dd>Ping your position for five seconds.</dd>
 <dt>LT + B</dt><dd>Return to P1 as a guest.</dd></dl>
 <p>Match your player number and color to a corner card. It shows your hearts, stamina and belt. Team XP and gold sit at the top.</p></article>
 <article><h2>Check a recipe</h2>
@@ -38,10 +39,12 @@ footer{border:none}aside{font-size:.87em;color:#a6bad2}
 <dl><dt>All</dt><dd>Browse known recipes in game order.</dd>
 <dt>Ready</dt><dd>See what you can make now.</dd>
 <dt>Missing</dt><dd>Check supplies and shortages.</dd></dl>
+<p>Click <kbd>L3</kbd> at the station to check active jobs. Press <kbd>Start</kbd> to open the recipe book. There, <kbd>R3</kbd> pins a recipe and <kbd>L3</kbd> opens the shopping list. Use <kbd>X</kbd> for team totals and <kbd>A</kbd> for stored quantities.</p>
 <p>Choose a recipe with <kbd>↑</kbd> or <kbd>↓</kbd>, adjust the quantity with <kbd>←</kbd> or <kbd>→</kbd>, then press <kbd>A</kbd>. Check your selection if a teammate spends the last materials.</p></article>
 <article><h2>Split and reunite</h2>
 <p>Automatic view allows quick detours. When you split, each side starts with a crop of the shared view and settles in about <em>0.3 seconds</em>. Three together and one apart can share the screen <em>60/40</em> when space allows.</p>
 <p>Crossing paths or opening a backpack keeps your side. Stay together briefly to merge. With two players, P2 can click <kbd>R3</kbd> in the overworld outside boss fights to cycle views.</p>
+<p>For three or four players, P2 can choose <kbd>View</kbd> → Camera → Fixed seats to keep separate views until you switch back or restart.</p>
 <p>If spare cameras run out, a guest may be offscreen. Walk back or use <kbd>LT + B</kbd> to regroup. Camera loss alone won't teleport you. Indoors, stay within Forager's original view.</p></article>
 <article><h2>Build and buy land</h2>
 <p>Open Build with <kbd>Right</kbd>. Use <kbd>LB</kbd> and <kbd>RB</kbd> to change category. Press <kbd>A</kbd> on a structure to start placing it.</p>
@@ -50,17 +53,23 @@ footer{border:none}aside{font-size:.87em;color:#a6bad2}
 <p><strong>Any player can buy land.</strong> Press <kbd>→</kbd> then <kbd>X</kbd>. Choose an adjacent tile. Tap <kbd>A</kbd> to review the price. Hold <kbd>A</kbd> alone for <em>one second</em> to spend shared gold. Release early to cancel.</p></article>
 <article><h2>Fight and revive</h2>
 <p>With P3 or P4 present, gather around P1. The summoner holds <kbd>A</kbd> in the sigil details. Everyone else taps <kbd>A</kbd> to approve. <kbd>B</kbd> cancels.</p>
-<p>Stand beside one injured teammate during a boss fight. Hold <kbd>LT</kbd> first, then hold <kbd>Down</kbd> for <em>0.75 seconds</em> to use a Healing Potion on them. Check the player number. Release early to cancel.</p>
+<p>Stand beside one injured teammate in the world or during a boss fight. Hold <kbd>LT</kbd> first, then hold <kbd>Down</kbd> for <em>0.75 seconds</em> to use a Healing Potion on them. Check the player number. Release early to cancel.</p>
 <p>Personal menus close during recognized boss fights. Automatic overworld views shift toward a nearby boss. An orange <em>!</em> can point to one offscreen.</p>
 <p>A distant fallen guest can hold <kbd>LT + B</kbd> for <em>1.5 seconds</em> to return to a standing P1. This uses part of the default <em>12 seconds</em>. To revive, stand beside the fallen player, release <kbd>A</kbd>, then hold it for <em>1.5 seconds</em>.</p></article>
 <article><h2>One backpack, separate choices</h2>
-<p><strong>For yourself</strong> use <kbd>LB / RB</kbd> in the world and tap <kbd>X</kbd> once. Guests can select their best tools, certain foods and Healing Potions. Restoratives must be in stock and on P1's toolbar.</p>
+<p><strong>For yourself</strong> use <kbd>LB / RB</kbd> in the world and tap <kbd>X</kbd> once. Guests can select their best tools, certain foods and Healing Potions. Press <kbd>RT</kbd> in your pack to pin up to five quick items. <kbd>Down</kbd> tries these first. In Tools, click <kbd>R3</kbd> to edit the list.</p>
 <p><strong>For a teammate</strong> highlight a Healing Potion or regular food in your pack and press <kbd>X</kbd>. Choose a teammate with <kbd>↑</kbd> or <kbd>↓</kbd>. Press <kbd>A</kbd> to use one or <kbd>B</kbd> to cancel.</p>
 <p>Everyone draws from the same stacks. Personal panels can expand when everyone in that view is reading. Enemies and hunger stay active.</p>
 <p>Skills and unlocks are shared. Manual XP defaults to 5/9 while joined, or 80% more work per level. Recognized mining rod XP stays at full value. P2 can change settings with <kbd>View</kbd>.</p>
 <p>To leave as a guest, hold <kbd>View</kbd> and tap <kbd>Start</kbd>. Release, then press <kbd>Start</kbd> to rejoin.</p></article>
+<article><h2>Trade and store</h2>
+<p>Use <kbd>LT + A</kbd> beside a Market or Vault. <kbd>LB / RB</kbd> switches between station and backpack. Choose an item, set the amount with <kbd>← / →</kbd> and hold <kbd>A</kbd> alone for one second. Release early to cancel.</p>
+<p>If someone else spends the last item, check the selection again. Collect sale coins near P1. On the Vault side, <kbd>X</kbd> searches active Vaults. On the backpack side, <kbd>X</kbd> switches between one and the maximum, and <kbd>LT / RT</kbd> changes pages.</p></article>
+<article><h2>Personal shortcuts</h2>
+<p>Open your pack and press <kbd>LT</kbd> for Gear, then <kbd>X</kbd> for Feats. Click <kbd>R3</kbd> in the backpack to read the six help pages.</p>
+<p>Click <kbd>L3</kbd> in the pack for Tools. Use <kbd>LT</kbd> there for panel size, vibration, goals and alerts. Guests can choose a decoration. <kbd>Right</kbd> in Tools opens Requests. <kbd>R3</kbd> shares a goal there.</p></article>
 </section>
 <footer><h2>Save the world</h2>
 <p>Outside combat, P1 or P2 can open the full menu. Press <kbd>↑</kbd> to open your pack, release it, then hold <kbd>Y</kbd> alone for <em>five seconds</em>. This can pause everyone. Use the bumpers to reach the flag and choose <strong>Save and exit to menu</strong>. Wait for the title screen before quitting.</p>
 <p>Keep world and profile backups together. Earlier two-player builds cannot read the combined party profile. Close Forager before using <strong>Rollback.cmd</strong> after a supported upgrade or <strong>Uninstall.cmd</strong> for removal.</p></footer>
-<aside>Forager Couch 2.0.0-alpha.9-dev · Read START.md for controls and TESTS.md for known limits.</aside></main></html>
+<aside>Forager Couch 2.0.0-alpha.10-dev · Read START.md for controls and TESTS.md for known limits.</aside></main></html>

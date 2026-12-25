@@ -102,6 +102,18 @@ static void WanderTests(){
         });
         quickBar.clear();
         puts("PASS guest belts cycle only pinned safe meals, held X/RT cannot repeat or leak attacks after depletion, unpin or rejoin");
+        fresh(4);
+        quickBar={118};quickStock[54]=1;quickStock[88]=1;
+        home::Config().pins[1]={88};home::Config().pins[2]={54};
+        for(int s:{2,3,4}) { drive(s,1,0,0,lb);step(); }
+        CHECK(belt::Active(2)==88 && belt::Active(3)==54 && belt::Active(4)==-1);
+        drive(3,30,0,0,x);
+        CHECK(!quickStock[54] && quickStock[88]==1 && belt::Active(3)==-1 && belt::Active(2)==88);
+        drive(2,30,0,0,rt);
+        CHECK(!quickStock[88] && belt::Active(2)==-1 && quickBar.size()==1 && quickBar[0]==118);
+        quickBar.clear();
+        home::Config().pins={};
+        puts("PASS custom P2 and P3 belts can cycle and use different foods absent from P1's toolbar without changing P4");
     }
     {
         auto checkSpots=[&]{
@@ -417,8 +429,17 @@ int main(){
     constexpr unsigned lt=couch_input::kLT,heal=lt|XINPUT_GAMEPAD_DPAD_DOWN;
     trackHeld=true;
     home::Data().hp=2;one.hp=2;
-    lead(1,lt);lead(50,heal);CHECK(!gives);step();
+    lead(1,lt);lead(50,heal);CHECK(gives==1 && giver==1 && recipient==2);step();
+    step(1,lt);step(50,heal);CHECK(gives==2 && giver==2 && recipient==1);step();
+    hostBag=true;
+    lead(1,lt);lead(50,heal);CHECK(gives==2);step();
+    step(1,lt);step(50,heal);CHECK(gives==3 && giver==2 && recipient==1);step();
+    hostBag=false;
+    lead(1,lt);lead(42,heal);
     activeBoss=27;
+    lead(50,heal);CHECK(gives==3);step();
+    gives=0;
+    puts("PASS quick aid outside combat works both ways, honours personal controls and stops as combat starts");
     lead(55,heal);CHECK(!gives);step(); // simultaneous buttons
     lead(1,lt);lead(45,heal);
     CHECK(!gives && previewFor==1 && preview=="hold to heal player 2");
@@ -450,7 +471,7 @@ int main(){
         step(50,heal);step();CHECK(gives==2);
     }
     activeBoss=0;one.hp=3;home::Data().hp=3;step(15);trackHeld=false;
-    puts("PASS boss-only ally potion chord at 30/60 FPS, preview and single use, blocked holds require a fresh press");
+    puts("PASS ally potion chord in boss fights at 30/60 FPS, preview and single use, blocked holds require a fresh press");
     for(int i:{3,4})guestPad[i]={true,i-1,0,0,0,0,start,start,0};
     step();
     CHECK(party::Mask()==15 && created[3] && created[4]);

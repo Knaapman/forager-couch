@@ -1,4 +1,6 @@
 #include "party_rules.h"
+#include "party_ping.h"
+#include "couch_views.h"
 #include "party_seats.h"
 // Local-only second actor. A network puppet supplies the real objPlayer and all
 // rendering. Its normal Step stays suppressed to avoid double-consuming P1 input.
@@ -354,6 +356,10 @@ void SyncPosition() {
 // companion is reading a personal panel. Regroup before drawing that panel,
 // including while P2 is down, so nobody is stranded beyond the view.
 void KeepInView(CInstance* p1,float x,float y,const Limits& view) {
+#ifdef COUCH_FOUR
+    if(!view.overworld && view.Contains(g.x,g.y))
+        SampleTether(party::Seat(),g.room,g.player,x,y,g.x,g.y,view.left,view.top,view.right,view.bottom);
+#endif
     if (view.overworld || view.Contains(g.x,g.y)) return;
     Regroup(p1,x,y,view);
     SyncPosition();
@@ -682,8 +688,8 @@ static void ParkRescue() {
 // enabled and can persist this value. Never transfer an old fatal hit to a
 // new world or avatar. Fresh world joins recover saved zero HP in Tick.
 #ifdef COUCH_FOUR
-// Only bind to the current boss sample. The menu lock survives short
-// phase gaps, but spending a potion must not outlive the actual boss.
+// Quick aid works both in normal play and during a boss. Never carry a
+// hold across the start or end of combat, including a boss phase gap.
 struct PotionHold {
     int target=0;
     int64_t start=0;
@@ -720,8 +726,8 @@ static void CombatFrame(CInstance* first){
     const bool native=locked && RescuePaused(first);
     // A previous sample still marked ready means its End Step was
     // skipped (a transition, reward, roster change or interrupted tick).
-    if(potion.ready || !boss || native) potion={};
-    potion.ready=boss && !native;
+    if(potion.ready || was!=locked || boss!=locked || native) potion={};
+    potion.ready=boss==locked && !native;
     couch_input::CombatLock(locked && !native);
     if(was==locked) return;
     Log("party: combat menus %s",locked?"blocked":"restored");
@@ -970,6 +976,7 @@ static void CloseSeat(bool keepGoals) {
     g=next;
 }
 void Reset() {
+    party::ChangeSignalRoom(-1);
 #ifdef COUCH_FOUR
     for(int i=3;i<=4;++i) party::As(i,[]{CloseSeat(false);});
     party::Clear();
@@ -1090,15 +1097,17 @@ static bool PotionStep(CInstance* first,int player,int room,int world,const Cont
     constexpr unsigned trigger=couch_input::kLT,down=XINPUT_GAMEPAD_DPAD_DOWN;
     bool any=false;
     for(int i=1;i<=4;++i) if(party::Joined(i) && (pads[i].down&trigger)) any=true;
-    if(!any || blocked || !party::Fighting() || party::game.online!=party::Mask() ||
+    if(!any || blocked || party::game.online!=party::Mask() ||
        party::Count()<2 || Reviving() || NativeDeathActive() || party::Voting() ||
        home::nativeOverlayHidden || home::SettingsOpen() || !home::Config().enabled ||
-       couch_input::SharedMenu() || couch_items::BagOpen(1) || yyc::IsDeactivated(first) ||
+       couch_input::SharedMenu() || yyc::IsDeactivated(first) ||
        PlayerStat(player,yyc::slot::hp,0)<1){
         potion={};return true;
     }
     bool busy[5]{};
-    busy[1]=PlayerStat(player,0x443,0)>0; // native freeze timer, if present
+    // A personal panel captures its owner's chord only. A different
+    // player can still help a hurt friend who is browsing recipes.
+    busy[1]=couch_items::BagOpen(1) || PlayerStat(player,0x443,0)>0;
     for(int i=1;i<=4;++i) if(party::Joined(i)){
         if(!pads[i].connected || pads[i].slot<0 || pads[i].slot!=party::roster[i].device){
             potion={};return true;
@@ -1108,8 +1117,8 @@ static bool PotionStep(CInstance* first,int player,int room,int world,const Cont
         auto* avatar=puppet::Instance(GuestPeer());
         if(!g.joined || g.returnAfterDeath || !avatar || yyc::IsDeactivated(avatar) ||
            g.slot!=pads[i].slot || g.player!=player || g.room!=room || g.world!=world ||
-           !(home::Data().hp>=1) || couch_items::BagOpen(2)){potion={};return true;}
-        busy[i]=g.iced || g.dodge.frames || g.recall;
+           !(home::Data().hp>=1)){potion={};return true;}
+        busy[i]=couch_items::BagOpen(2) || g.iced || g.dodge.frames || g.recall;
     }
     for(int i=1;i<=4;++i) if(party::Joined(i)){
         const auto& pad=pads[i];
@@ -1135,7 +1144,7 @@ static bool PotionStep(CInstance* first,int player,int room,int world,const Cont
                 potion.hold[j]={};
                 if(j!=i) home::Notify("heal cancelled",j);
             }
-            if(!BossPresent(first)){potion={};return true;}
+            if(BossPresent(first)!=party::Fighting() || RescuePaused(first)){potion={};return true;}
             couch_items::GivePotion(first,i,target);
             if(yyc::FindInstance(player)!=first || yyc::IsDeactivated(first) ||
                int(GetBuiltinReal(first,yyc::va::YYVar_room))!=room || WorldSlot()!=world ||
@@ -1283,6 +1292,14 @@ static void PartyGuest(CInstance* first,int room,int player,int world,float x,fl
                std::hypot(pad.rx,pad.ry)>.22f || action);
     if(attack) actor::Strike(first,guest,g.x,g.y,g.aimX,g.aimY);
 }
+static void SignalPlace(int seat,int room,double x,double y,const couch_input::Pad& pad){
+    constexpr unsigned chord=couch_input::kLT|XINPUT_GAMEPAD_RIGHT_THUMB;
+    if(room!=yyc::kRoomGame || !home::Config().hud || !pad.connected ||
+       pad.down!=chord || !(pad.pressed&XINPUT_GAMEPAD_RIGHT_THUMB) ||
+       couch_items::BagOpen(party::Lane(seat)) || party::Voting() || Reviving() ||
+       home::SettingsOpen() || couch_input::SharedMenu()) return;
+    if(party::Mark(seat,room,x,y)) couch_input::Vibrate(seat,.18f,65);
+}
 static void PartyTick(CInstance* first,couch_input::Pad second,int room,int player,int world,int reward,bool covered){
     Controllers pads{{{},couch_input::Primary(),second,couch_input::Extra(3),couch_input::Extra(4)}};
     if(room==9 || (world<0 && IsPartyRoom(room))){
@@ -1373,6 +1390,13 @@ static void PartyTick(CInstance* first,couch_input::Pad second,int room,int play
         SyncPosition();
     }
     if(!ready) party::Interrupt();
+    if(ready) {
+        SignalPlace(1,room,x,y,pads[1]);
+        for(int i=2;i<=4;++i) if(party::Joined(i)) {
+            party::Scope select(i);
+            SignalPlace(i,room,g.x,g.y,pads[i]);
+        }
+    }
     const bool votingAtStart=party::Voting();
     const bool assisting=Reviving();
     TeamAction(first,player,x,y,pads,!ready);
@@ -1402,6 +1426,7 @@ static void TickPair(CInstance* p1) {
     const int room=int(GetBuiltinReal(p1,yyc::va::YYVar_room));
     const int player=int(GetBuiltinReal(p1,yyc::va::YYVar_id));
     const int world=IsPartyRoom(room) ? WorldSlot() : -1;
+    party::ChangeSignalRoom(world<0?-1:room);
     const bool arriving=g.joined && (g.room!=room || g.player!=player);
     // Cards must block the very first Start + attack, including a return
     // from the skill tree. P1 keeps native reward ownership in solo play.
@@ -1661,6 +1686,12 @@ static void TickPair(CInstance* p1) {
     if(overworld && !MenuOpen(p1)) couch_place::AdvanceTimer(p2);
     bool consumed=false;
     if (!Reviving() && p.hp>0) {
+#ifdef COUCH_FOUR
+        if(!native && !frozen && !arriving) {
+            SignalPlace(1,room,px,py,couch_input::Primary());
+            SignalPlace(2,room,g.x,g.y,pad);
+        }
+#endif
         const PartyCheck pair(p1,p2);
         couch_items::HostStep(p1);
         if(!pair.Valid()) return;
@@ -1688,9 +1719,10 @@ static void TickPair(CInstance* p1) {
         if (couch_input::SharedMenu()) couch_input::SetSharedMenu(false);
         if (MenuOpen(p1)) { g.recall=0; SetViews(nullptr,nullptr,false); return; }
     }
-    if(overworld) SetViews(p1, p2, !party::Fighting() && (pad.pressed & XINPUT_GAMEPAD_RIGHT_THUMB) != 0);
+    const bool cameraTap=(pad.pressed & XINPUT_GAMEPAD_RIGHT_THUMB) && !(pad.down & couch_input::kLT);
+    if(overworld) SetViews(p1, p2, !party::Fighting() && cameraTap);
     else if(couch_items::BagOpen(1)) SetViews(p1,p2,false);
-    else if(pad.pressed & XINPUT_GAMEPAD_RIGHT_THUMB)
+    else if(cameraTap)
         home::Notify(IsInterior(room)?"interior   shared view":"dungeon   shared view");
     if (g.cooldown > 0) --g.cooldown;
     if (g.invulnerable > 0) --g.invulnerable;

@@ -15,6 +15,7 @@ struct Frame {
     double (*pressure)(unsigned mask,Rect tile,void* context)=nullptr;
     void* context=nullptr;
     unsigned readers=0;
+    bool combat=false;
 };
 struct Bounds {
     double l=0,r=0,t=0,b=0;
@@ -158,6 +159,10 @@ struct Solver {
                 const double overlap=(std::max)(0.,overlapX)*(std::max)(0.,overlapY);
                 const double loss=1.-overlap/(std::min)(a.w*a.h,old.w*old.h);
                 c.score+=loss*(2.2*common+(m==before?6.:0.));
+                // If a reader has to subdivide, prefer the child nearest
+                // their former dock over moving them across a whole seam.
+                // Full overlap leaves ordinary directional splits intact.
+                if(frame.readers) c.score+=loss*5.*group[m&before&frame.readers].count;
                 // A visitor can cross from one arm of a T to the long
                 // pane. Expand that pane on its original side instead of
                 // moving the two stationary groups to a different axis.
@@ -371,8 +376,12 @@ struct Tracker {
         if(!(pending==s.best)) {pending=s.best;age=together=0.;}
         age+=dt;
         together=travelling?together+dt:0.;
+        // A step past the boundary while harvesting should not buy a
+        // whole split/reunion cycle. Fade the extra grace out as the gap
+        // grows. Combat, unsafe panel geometry and hard splits stay fast.
+        const double grace=f.combat?.10:.10+std::clamp(1.10-prior.distance,0.,.08);
         if(merge ? age+1.e-9>=.65 || together+1.e-9>=.35 :
-                   age+1.e-9>=(handoff?.18:.10)) return commit();
+                   age+1.e-9>=(handoff?.18:grace)) return commit();
         return current;
     }
 };

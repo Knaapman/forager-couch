@@ -1,6 +1,6 @@
 # Camera and HUD simulation
 
-Alpha 6 checks the small direction arrows against other players, prompts, notices, rescue markers and pane edges. The HUD cases include all 24 four-corner assignments, larger menus for players with a view to themselves and a panel reset during a rescue.
+The camera suite checks small direction arrows, colored pings and boss cues against the usable part of each pane. It exercises fixed seats through crossings, disconnects and lost cameras, as well as automatic split and reunion. The HUD cases cover all 24 corner assignments, 256 combinations of personal menu sizes and a panel reset during a rescue. Simulated native Vault, Market, Trader, Socket and Feats screens should draw without additional co-op cards.
 
 Run these commands from the source tree on Windows with the Visual Studio x86 C++ build tools installed.
 
@@ -11,6 +11,8 @@ tools\gametest\couch_view_test\motion.cmd
 ```
 
 The first command exercises the original two-player camera and the party camera against synthetic actors, room cameras and controls. It checks separation and reunion, screen direction, crossing paths, viewport coverage, culling, sparse rosters, placement previews, island pins and restoration when a camera becomes unavailable.
+
+Indoors, the native camera still sets the movement boundary. Tests approach all four edges with each guest across the eleven supported rooms. They check that the arrow toward P1 disappears at rest and stays out of the way during native menus, interactions, combat and rescues.
 
 The second command sends the production HUD through a simulated GameMaker draw API. It checks independent menu coordinates and labels, fractional hearts, shared warnings, skill progression and rescues. The final executable uses the existing couch_bag_test doubles to exercise actual travel and station holds in several rosters, including P1 with only P3 or P4 present. It also sends raw Y presses to the P3 and P4 panel dispatcher. Backpacks, skills, build, land and trade previews must stay private even if a test skips the normal controller filter.
 

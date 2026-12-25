@@ -4,11 +4,24 @@
 #include "couch_input.h"
 #ifdef COUCH_FOUR
 #include "party_seats.h"
+#include "couch_pins.h"
 #endif
 #include <map>
 #include <string>
 #include <utility>
 namespace coop::home {
+#ifdef COUCH_FOUR
+struct Personal {
+    int vibration=2;
+    bool compact=false, goals=true, production=true;
+    bool operator==(const Personal& other) const {
+        return vibration==other.vibration && compact==other.compact &&
+               goals==other.goals && production==other.production;
+    }
+};
+using Preferences=std::array<Personal,4>;
+bool StorePersonal(int seat,const Personal& options);
+#endif
 struct Settings {
     int enabled=1, view=0;
 #ifdef COUCH_FOUR
@@ -21,6 +34,8 @@ struct Settings {
     balance::Rules combat{};
 #ifdef COUCH_FOUR
     int measure=1; // Experimental party branch uses its own local opt-out.
+    belt::Sheet pins{};
+    Preferences personal{};
 #else
     int measure=0;
 #endif
@@ -39,6 +54,7 @@ void Joined();
 void Alert(int player);
 void Dirty(); // mark current guest state changed
 #ifdef COUCH_FOUR
+bool StorePins(int seat,const belt::Pins& next);
 Partner& Data(int seat); // P2..P4, independent of the current acting scope
 void Dirty(int seat); // for transfers or changes outside the acting scope
 #endif

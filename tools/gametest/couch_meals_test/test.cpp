@@ -18,6 +18,9 @@ double GuiWidth() { return 1280; }
 double GuiHeight() { return 720; }
 bool blockedPrompt=false, readyPrompt=false;
 void Text(double,double,const std::string& str,double,int,int) {
+#ifdef COUCH_FOUR
+    if(fake::menuSurvey) fake::drawnLines.push_back(SeatText(str,fake::menuSeat));
+#endif
     if(str=="boss already here") blockedPrompt=true;
     if(str=="hold a to summon") readyPrompt=true;
 }
@@ -360,6 +363,9 @@ void Test() {
 }
 } // namespace sigils
 
+#ifdef COUCH_FOUR
+#include "parity.inc"
+#endif
 int main() {
     coop::home::requireDecisionDraw=false; // No GUI in this fixture. flow.cpp tests live holds.
     using namespace fake;
@@ -572,6 +578,7 @@ int main() {
     sigils::Test();
 #ifdef COUCH_FOUR
 #include "party.inc"
+    parity::Run();
 #endif
     return 0;
 }

@@ -1,7 +1,8 @@
 #include "couch.h"
 #ifdef COUCH_FOUR
 #include "party_seats.h"
-#include "party_layout.h"
+#include "couch_views.h"
+#include "party_ping.h"
 #include "party_rules.h"
 #include "couch_strip.h"
 #include <chrono>
@@ -51,6 +52,7 @@ struct Lens {
     double foldX,foldY,foldZ;
     unsigned docked;
     double releaseAge,releaseX;
+    int bossId,bossIndex;
 #endif
 };
 struct Layout {
@@ -68,6 +70,7 @@ struct Layout {
     double guiW=0,guiH=0;
     std::chrono::steady_clock::time_point last{};
     spatial::Position bosses[8]{};
+    int bossIds[8]{};
     int bossCount=0;
     spatial::Frame frame{};
     spatial::Position cursor[4]{};
@@ -144,6 +147,55 @@ void ClosePlayers(double w,double h,double s,const home::WorldGlyph& glyph) {
         compass::Draw({x,y,0,1,true,false},s,tint,i+1,false,false,true);
     }
 }
+#ifdef COUCH_FOUR
+// A signal stays where it was sent. Float the badge above the sender
+// until they move away. Hide it if every nearby spot is already in use.
+bool PlaceSignal(compass::CueMap& cues,gui::Rect pane,double u,double v,
+                 double sy,compass::Projection& at) {
+    if(!std::isfinite(u) || !std::isfinite(v)) return false;
+    const double x=pane.x1+u*(pane.x2-pane.x1),y=pane.y1+v*(pane.y2-pane.y1);
+    const double s=cues.s;
+    if(x<cues.area.x1 || x>cues.area.x2 || y<cues.area.y1 || y>cues.area.y2)
+        return cues.Place(pane,u,v,false,at);
+    // Player positions are at their feet, while actor clearance uses the
+    // centre six world units higher. Keep an alternative on both sides
+    // for a short pane whose top and bottom are occupied by the HUD.
+    for(double offset:{-16*s,-22*sy-18*s,4*sy+18*s}) {
+        for(int shift:{0,-1,1}) {
+            at={x+shift*31*s,y+offset};
+            if(cues.Claim(compass::Bounds(at,s,false))) return true;
+        }
+    }
+    for(int dir:{-1,1}) {
+        at={x+dir*(12*sy+20*s),y-6*sy};
+        if(cues.Claim(compass::Bounds(at,s,false))) return true;
+    }
+    return false;
+}
+void Signals(compass::CueMap& cues,const Lens& eye,gui::Rect pane) {
+    const auto& c=home::Config();
+    const double s=cues.s,sy=(pane.y2-pane.y1)/eye.appliedHeight;
+    for(int seat=1;seat<=4;++seat) {
+        double x,y;
+        if(!party::Ping(seat,layout.room,x,y)) continue;
+        compass::Projection p;
+        if(!PlaceSignal(cues,pane,(x-eye.left)/eye.appliedWidth,(y-eye.top)/eye.appliedHeight,sy,p)) continue;
+        const auto accent=home::Color(party::ColorIndex(seat,c.color1,c.color2));
+        const auto ink=gui::Rgb(14,26,44);
+        // A small attention badge, distinct from a flag or a rescue label.
+        auto box=[&](double l,double t,double r,double b,int color) {
+            gui::Fill({p.x+l*s,p.y+t*s,p.x+r*s,p.y+b*s},color,.98);
+        };
+        box(-10,-8,10,8,ink);box(-8,-11,8,11,ink);
+        box(-8,-6,8,6,accent);box(-6,-9,6,9,accent);
+        box(-2,-6,2,1,ink);box(-2,3,2,6,ink);
+        if(p.edge) {
+            p.x+=18*s*p.dx;p.y+=18*s*p.dy;
+            compass::Draw(p,s,accent,seat,false,false,true);
+        }
+    }
+}
+#endif
 void Markers(double w,double h,const home::WorldGlyph& glyph) {
     const auto& c=home::Config();
     if(!c.hud || !layout.active || !layout.initialized || layout.room!=kRoomGame || !Active() ||
@@ -221,6 +273,24 @@ void Markers(double w,double h,const home::WorldGlyph& glyph) {
             const int tile=marks[index];
             if(tile>=0 && tile<49) draw(96+(tile%7)*192,96+(tile/7)*192,index,true,false);
         }
+#ifdef COUCH_FOUR
+        if(mode==1 && (panel[0] || panel[1])) continue;
+        compass::CueMap cues{box,s,{}};
+        cues.area.y1+=(t>0?6:113)*s;
+        cues.area.y2-=(t+ph<h?36:109)*s;
+        for(int j=0;j<n;++j) cues.Block(compass::Bounds(drawn[j],s,false));
+        const double sx=pw/eye.appliedWidth,sy=ph/eye.appliedHeight;
+        for(int j=0;j<2;++j) {
+            const auto& actor=layout.lens[j];
+            const double x=l+(actor.actorX-eye.left)*sx,y=t+(actor.actorY-eye.top)*sy;
+            cues.Block({x-12*sx,y-16*sy-25*s,x+12*sx,y+9*sy});
+        }
+        if(glyph.visible) {
+            const double x=l+(glyph.x-eye.left)*sx,y=t+(glyph.y-eye.top)*sy;
+            cues.Block({x-9*sx,y-9*sy,x+9*sx,y+9*sy});
+        }
+        Signals(cues,eye,box);
+#endif
     }
 }
 // WorldControl draws even when objPlayer.Step is suspended. Sample the
@@ -245,7 +315,11 @@ Cover NativeCover(CInstance* world) {
     // Room 9 still needs home::Draw to transfer skill control even in a
     // fade. The native death animation, item card, orb choice and travel
     // screens own the whole display in playable rooms.
-    if(!IsPartyRoom(int(GetBuiltinReal(world,va::YYVar_room)))) return Cover::Clear;
+    const int room=int(GetBuiltinReal(world,va::YYVar_room));
+    // rmFeats runs without a player Step. WorldControl can still draw the
+    // last party's corner cards on top of feat icons and requirements.
+    if(room==10) return Cover::Screen;
+    if(!IsPartyRoom(room)) return Cover::Clear;
     if(NativeDeathActive()) return Cover::Screen;
     constexpr int itemGet=289,transition=287,zoneLoader=324,orbAllocation=265;
     constexpr int popup=212,trivia=261,leaderboard=267;
@@ -253,6 +327,12 @@ Cover NativeCover(CInstance* world) {
         if(CallReal(world,"instance_exists",{double(id)})!=0) return Cover::Screen;
     if(DiscoveryCard(world)) return Cover::Screen;
     if(!Active()) return Cover::Clear;
+    // The full-width grids spend the left margin on item slots too.
+    // Detect their actual objects, including the first draw before an
+    // owner is latched. Items and Gear still have a safe roster gutter.
+    constexpr int storage=234,socket=235,market=263,trader=264;
+    for(int id:{storage,socket,market,trader})
+        if(CallReal(world,"instance_exists",{double(id)})!=0) return Cover::Screen;
     // An actual conversation owns the display even after the controls
     // change hands. Transient world text only suppresses nearby cues.
     static const int speech=CoverObject(world,"objText");
@@ -277,7 +357,6 @@ bool AnyPanel() {
 // Project markers into their actual pane. Screen order changes independently
 // of seat number. Avoid duplicating an icon over a visible actor.
 double Ease(double t);
-const spatial::Position* NearestBoss(double x,double y);
 // PartyDraw paints these after the world cues. Reserve the actual feedback
 // lanes, including each owner's badge in a grouped or reuniting camera.
 void ReserveHud(compass::CueMap& cues,const home::vitals::PanelPlan& panels,bool split) {
@@ -290,6 +369,53 @@ void ReserveHud(compass::CueMap& cues,const home::vitals::PanelPlan& panels,bool
         const auto area=home::vitals::FeedbackArea(panels,seat);
         if(split && !strip::Compact()) cues.Block({area.x1+7*u,area.y1+4*u,area.x1+45*u,area.y1+25*u});
         if(area.y2<panels.free.y2) cues.Block({area.x1,area.y2-33*u,area.x2,area.y2});
+    }
+}
+void IndoorHints(CInstance* world,double w,double h,unsigned mask,const std::array<home::WorldGlyph,5>& glyphs) {
+    const auto& c=home::Config();
+    if(!mask || layout.active || !Active() || !c.hud || w<320 || h<180 ||
+       !gui::ContextHintsAllowed() || couch_input::SharedMenu() || party::Fighting() ||
+       party::Voting() || Reviving() || P1Down() || AnyPanel()) return;
+    const int room=int(GetBuiltinReal(world,va::YYVar_room));
+    if(!IsDungeon(room) && !IsInterior(room)) return;
+    int player=-1;
+    for(int seat=2;seat<=4;++seat) if(mask&party::Bit(seat)) {
+        const auto& cue=tethers[seat];
+        if(!party::Joined(seat) || cue.room!=room || cue.generation!=party::roster[seat].generation ||
+           cue.player<=0 || glyphs[seat].visible || (player>0 && player!=cue.player)) mask&=~party::Bit(seat);
+        else player=cue.player;
+    }
+    if(!mask) return;
+    auto* first=FindInstance(player);
+    if(!first || IsDeactivated(first) || GetBuiltinReal(first,va::YYVar_object_index)!=obj::player ||
+       couch_items::FullScreenMenu(first) || !CallReal(world,"view_get_visible",{0}) ||
+       CallReal(world,"view_get_surface_id",{0})>=0) return;
+    const double cam=CallReal(world,"view_get_camera",{0});
+    if(!(cam>=0 && std::isfinite(cam))) return;
+    const double l=CallReal(world,"camera_get_view_x",{cam}),t=CallReal(world,"camera_get_view_y",{cam});
+    const double cw=CallReal(world,"camera_get_view_width",{cam}),ch=CallReal(world,"camera_get_view_height",{cam});
+    if(!(cw>=100 && ch>=90 && std::isfinite(l+t+cw+ch))) return;
+    const double sx=w/cw,sy=h/ch,s=(std::min)({w/1120.,h/650.,1.45});
+    compass::CueMap cues{{},s,{}};
+    ReserveHud(cues,home::vitals::PlanPanels({},w,h,party::Mask(),0),false);
+    spatial::Position pos[5]{};
+    for(int seat=1;seat<=4;++seat) if(party::Joined(seat)) {
+        auto* p=seat==1?first:puppet::Instance(net::PeerId(seat-1));
+        if(!p || IsDeactivated(p)) return;
+        const double x=(GetBuiltinReal(p,va::YYVar_x)-l)*sx,y=(GetBuiltinReal(p,va::YYVar_y)-t-6)*sy;
+        if(!std::isfinite(x+y)) return;
+        pos[seat]={x,y};
+        cues.Block({x-12*sx,y-16*sy,x+12*sx,y+9*sy});
+        if(glyphs[seat].visible) {
+            const double gx=(glyphs[seat].x-l)*sx,gy=(glyphs[seat].y-t)*sy;
+            cues.Block({gx-9*sx,gy-9*sy,gx+9*sx,gy+9*sy});
+        }
+    }
+    for(int seat=2;seat<=4;++seat) if(mask&party::Bit(seat)) {
+        const auto p=pos[seat];
+        compass::Projection arrow;
+        if(cues.Near(p.x,p.y,pos[1].x-p.x,pos[1].y-p.y,17*(std::max)(sx,sy)+10*s,arrow))
+            compass::Draw(arrow,s,home::Color(party::ColorIndex(seat,c.color1,c.color2)),seat,false,false,true);
     }
 }
 void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) {
@@ -386,10 +512,14 @@ void SpatialGui(double w,double h,const std::array<home::WorldGlyph,5>& glyphs) 
         // legible before spending space on ordinary party directions.
         partners(true);
         if(!(members&layout.placing)) {
-            if(const auto* boss=NearestBoss(eye.left+eye.appliedWidth*.5,eye.top+eye.appliedHeight*.5)) {
-                const auto p=project(*boss);
-                if(p.x<0 || p.x>1 || p.y<0 || p.y>1) draw(p,0,gui::Rgb(255,176,107),false,false);
+            if(eye.bossIndex>=0 && eye.bossIndex<layout.bossCount) {
+                const auto p=project(layout.bosses[eye.bossIndex]);
+                // A boss hidden behind a player card is off the usable
+                // screen too. Aim the cue at the same target as the lens.
+                if(!cues.area.Contains(l+pw*p.x,t+ph*p.y))
+                    draw(p,0,gui::Rgb(255,176,107),false,false);
             }
+            Signals(cues,eye,box);
             for(int i=0;i<4;++i) if(marks[i]>=0 && marks[i]<49) {
                 const spatial::Position p{96.+(marks[i]%7)*192,96.+(marks[i]/7)*192};
                 if(std::hypot(p.x-frame.actor[i].x,p.y-frame.actor[i].y)>=19) draw(project(p),i+1,colors[i],true,false);
@@ -419,6 +549,8 @@ void __cdecl WorldGui(CInstance* self,CInstance* other) {
     const auto glyph=home::actionGlyph;
 #ifdef COUCH_FOUR
     const auto glyphs=home::actionGlyphs;
+    const unsigned warnings=edgeHints;
+    edgeHints=0;
 #endif
     home::ClearGlyphs();
     const auto cover=NativeCover(self);
@@ -434,6 +566,7 @@ void __cdecl WorldGui(CInstance* self,CInstance* other) {
         gui::End();
         return;
     }
+    if(warnings) IndoorHints(self,w,h,warnings,glyphs);
 #endif
     const int ink=gui::Rgb(22,28,44);
     if(gui::ContextHintsAllowed()) {
@@ -769,19 +902,33 @@ void Bosses(CInstance* self) {
             auto* p=FindInstance(int(id));
             if(!p || IsDeactivated(p)) continue;
             const double x=GetBuiltinReal(p,va::YYVar_x),y=GetBuiltinReal(p,va::YYVar_y);
-            if(std::isfinite(x) && std::isfinite(y)) layout.bosses[layout.bossCount++]={x,y};
+            if(!std::isfinite(x) || !std::isfinite(y)) continue;
+            layout.bossIds[layout.bossCount]=int(id);
+            layout.bosses[layout.bossCount++]={x,y};
         }
     }
 }
-const spatial::Position* NearestBoss(double x,double y) {
-    const spatial::Position* nearest=nullptr;
-    double best=1.e10;
+int NearestBoss(double x,double y,int previous) {
+    int nearest=-1,prior=-1;
+    double best=1.e10,priorDistance=0;
     for(int i=0;i<layout.bossCount;++i) {
         const auto& p=layout.bosses[i];
         const double d=(x-p.x)*(x-p.x)+(y-p.y)*(y-p.y);
-        if(d<best){best=d;nearest=&p;}
+        if(d<best){best=d;nearest=i;}
+        if(layout.bossIds[i]==previous) {prior=i;priorDistance=d;}
     }
-    return nearest;
+    // Two similarly distant sigil bosses must not tug the camera back
+    // and forth. Track instance IDs even when GameMaker reorders them.
+    return prior>=0 && priorDistance<=1.44*best+144.?prior:nearest;
+}
+spatial::Position BossLead(double dx,double dy,double rx,double ry) {
+    if(rx<=0 || ry<=0) return {};
+    // Fade both axes together at the edge of useful tracking range.
+    // A boss many screens east shouldn't turn a northbound camera south.
+    const double extent=(std::max)(std::abs(dx)/rx,std::abs(dy)/ry);
+    const double weight=1.-Ease((extent-1.10)/.40);
+    return {weight*std::clamp(dx*.42,-.45*rx,.45*rx),
+            weight*std::clamp(dy*.42,-.45*ry,.45*ry)};
 }
 // A party keeps the same borrowed port as long as possible even when
 // its index changes in a new T layout. Restore still owns the original
@@ -996,6 +1143,7 @@ void SpatialFrame(CInstance* self,int room) {
         layout.guiW=width;layout.guiH=height;
     }
     Bosses(self);
+    frame.combat=party::Fighting();
     spatial::Solver solver(frame,layout.capacity);
     solver.frame.readers=layout.panels;
     // With no overlays, pressure comes solely from actors moving apart.
@@ -1015,7 +1163,13 @@ void SpatialFrame(CInstance* self,int room) {
     if(layout.mergeAge>0 && !folding) layout.tracker.Resume(prior,layout.tracker.active);
     if(folding && (!CanFold(prior,layout.merging,solver) || solver.Rate(layout.merging).pressure>1.))
         layout.tracker.Resume(prior,frame.active);
-    auto requested=layout.tracker.Update(solver);
+    // Reserve fixed seats only when every player actually has a camera.
+    // On constrained maps keep the adaptive solver and its visibility
+    // guarantees. Retry automatically when the borrowed ports return.
+    const bool assigned=fixedSeats && party::Extended() && !indoor && layout.capacity>=party::Count();
+    auto requested=assigned?AssignedSeats(frame.active):layout.tracker.Update(solver);
+    if(assigned && (layout.tracker.active!=frame.active || !(layout.tracker.current==requested)))
+        layout.tracker.Resume(requested,frame.active);
     bool together=false;
     if(folding && requested==layout.merging && !layout.tracker.Reunion(solver,prior,requested,together)) {
         layout.tracker.Resume(prior,frame.active);
@@ -1065,15 +1219,15 @@ void SpatialFrame(CInstance* self,int room) {
             if(!same && (layout.initialized || plan.Count()>1)) layout.labels[k]=1.;
         }
         double z=f.goal,cx=f.CenterX(z),cy=f.CenterY(z);
-        if(const auto* boss=NearestBoss(f.track.X(),f.track.Y())) {
+        c.bossIndex=NearestBoss(f.track.X(),f.track.Y(),same?c.bossId:0);
+        c.bossId=c.bossIndex>=0?layout.bossIds[c.bossIndex]:0;
+        if(c.bossIndex>=0) {
+            const auto& boss=layout.bosses[c.bossIndex];
             // Show a nearby threat if the current magnification permits.
             // A distant one gets a compass cue, never a map-wide zoom.
             const double rx=(.5*(f.x1-f.x0)*f.w*z-18),ry=(.5*(f.y1-f.y0)*f.h*z-20);
-            const auto lead=[](double delta,double radius) {
-                if(radius<=0 || std::abs(delta)>1.5*radius) return 0.;
-                return std::clamp(delta*.42,-.45*radius,.45*radius);
-            };
-            cx+=lead(boss->x-f.track.X(),rx);cy+=lead(boss->y-f.track.Y(),ry);
+            const auto lead=BossLead(boss.x-f.track.X(),boss.y-f.track.Y(),rx,ry);
+            cx+=lead.x;cy+=lead.y;
         }
         const unsigned docked=layout.panels&mask;
         if(reshape || (docked&~c.docked)) c.releaseAge=.18;
@@ -1561,6 +1715,7 @@ bool ViewLimits(float& dx,float& dy) {
 void StopViews(CInstance* self) {
 #ifdef COUCH_FOUR
     suspended={};
+    edgeHints=0;tethers={};
 #endif
     home::ClearGlyphs();
     home::nativeOverlayHidden=false;

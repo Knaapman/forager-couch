@@ -3,6 +3,7 @@
 #include "party_rules.h"
 #include "couch_strip.h"
 #include "couch_belt.h"
+#include "couch_views.h"
 #endif
 #include "couch_vitals.h"
 #include "couch_sample.h"
@@ -70,7 +71,7 @@ std::string Value(int index) {
     case TeamPace:return paces[c.xpPace];
     case Camera:
 #ifdef COUCH_FOUR
-        if(party::Extended()) return "auto   party";
+        if(party::Extended()) return couch::fixedSeats?"fixed seats":"auto   party";
 #endif
         return views[c.view];
 #ifndef COUCH_FOUR
@@ -104,7 +105,7 @@ void Change(int d) {
     case TeamPace:cycle(c.xpPace,3);break;
     case Camera:
 #ifdef COUCH_FOUR
-        if(party::Extended()) break;
+        if(party::Extended()) {couch::fixedSeats=!couch::fixedSeats;break;}
 #endif
         cycle(c.view,4);break;
 #ifndef COUCH_FOUR
@@ -264,7 +265,8 @@ void SettingsPanel(double w,double h,double left=0,double top=0,bool docked=fals
     }
     band(455,2,blue);
 #ifdef COUCH_FOUR
-    if(!ui.help && ui.row==Camera && party::Extended()) center(485,"party view follows each group",colors[4],.82);
+    if(!ui.help && ui.row==Camera && party::Extended())
+        center(485,couch::fixedSeats?"one view each   this session":"party view follows each group",colors[4],.82);
     else if(!ui.help && ui.row==Level) center(485,Config().progression?
          "shared levels and skills":"personal levels   skills stay shared",colors[4],.8);
     else
@@ -336,6 +338,24 @@ std::string Direction(double dx,double dy){
     const char* dir[]={"e","se","s","sw","w","nw","n","ne"};
     const char* nl[]={"o","zo","z","zw","w","nw","n","no"};
     return std::string(" ")+(Config().dutch?nl:dir)[(int(std::round(std::atan2(dy,dx)*4./3.14159265))+8)%8];
+}
+void DuoBag(yyc::CInstance* world,bool bottom,int owner) {
+#ifdef COUCH_FOUR
+    // Manual duo cameras predate the adaptive panel pipeline. Retain the
+    // original dock centre and leave build cursors in world coordinates.
+    if(Config().personal[owner-1].compact && !couch_place::Active(owner)) {
+        const double w=gui::GuiWidth(),h=gui::GuiHeight();
+        const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
+        const double x=owner==1?(bottom && w>1.55*h?.109*w:24*s):w-456*s;
+        const double cy=h*(bottom?(owner==1?.25:.75):.5);
+        const double size=.8*s;
+        const gui::PanelTransform map(x+216*s-(owner==1?240:760)*size,
+                                      cy-330*size,size,size,owner);
+        couch_items::DrawBag(world,false,owner);
+        return;
+    }
+#endif
+    couch_items::DrawBag(world,bottom,owner);
 }
 
 #ifdef COUCH_FOUR
@@ -490,7 +510,7 @@ void DrawCards(yyc::CInstance* world,double w,double h) {
     };
     if(host!=ui.host || sample+180<=now) {
         sample=now;host=ui.host;counts.clear();
-        if(std::any_of(gear.bar.begin(),gear.bar.end(),stacked))
+        if(belt::CustomPins() || std::any_of(gear.bar.begin(),gear.bar.end(),stacked))
             couch_items::Backpack(player,counts);
     }
     for(int seat=1;seat<=4;++seat) if(party::Joined(seat)) {
@@ -528,7 +548,7 @@ void DrawCards(yyc::CInstance* world,double w,double h) {
             band(13,31,13+138*fill,34,accent);
             band(13,34,13+138*fill,37,accent-((accent&0xfcfcfc)>>2));
         }
-        const auto belt=belt::Select(gear,seat,seat==1?0:Data(seat).tool);
+        const auto belt=belt::Select(gear,seat,seat==1?0:Data(seat).tool,&counts);
         for(int i=0;i<belt.count;++i) {
             const double mid=82+29*(i-(belt.count-1)*.5);
             const bool focus=i==belt.current;
@@ -692,7 +712,12 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
                 SettingsPanel(664,544,0,0,true);
             }
             else {
-                const gui::PanelTransform map(panel.x,panel.y,panel.scale,panel.columns,seat);
+                // Shrink around this dock's centre, keeping the camera,
+                // other docks and the full-card visibility check stable.
+                const double size=config.personal[seat-1].compact?.8:1.;
+                const double x=panel.x+(1.-size)*((b.x1+b.x2)*.5-panel.x);
+                const double y=panel.y+(1.-size)*((b.y1+b.y2)*.5-panel.y);
+                const gui::PanelTransform map(x,y,panel.scale*size,panel.columns*size,seat);
                 couch_items::DrawBag(world,false,lane);
                 // The opening animation can render a card outside the
                 // viewport. Keep drawing it, but never renew a shared
@@ -979,7 +1004,7 @@ void Draw(yyc::CInstance* world,int view,int player) {
             vitals::Draw(w,h,view==3,p.hp,p.hpMax,p.energy,p.energyMax,
                          c.hud,Color(c.color1),Color(c.color2),false);
             const bool left=couch_items::BagOpen(1),placing=left && couch_place::Active(1);
-            if(left) couch_items::DrawBag(world,view==3,1);
+            if(left) DuoBag(world,view==3,1);
             Feedback(0,w,h,view==3,left && !placing,placing,s,now);
             Danger(0,left,w,h,view,s,now);
             const double x=view==3?0:w/2, y=view==3?h/2:0;
@@ -1106,8 +1131,8 @@ void Draw(yyc::CInstance* world,int view,int player) {
               status,Color(i?c.color2:c.color1),scale,lane?gui::kAlignRight:gui::kAlignLeft);
     }
     if(!couch_input::Primary().connected) Label(w/2,h*.24,"p1 disconnected",colors[2],s,gui::kAlignCenter);
-    if(left) couch_items::DrawBag(world,view==3,1);
-    if(right) couch_items::DrawBag(world,view==3,2);
+    if(left) DuoBag(world,view==3,1);
+    if(right) DuoBag(world,view==3,2);
 #ifdef COUCH_FOUR
     // Forced camera layouts and missing spare cameras use the legacy
     // docks. Show the same warning even without the adaptive layout.

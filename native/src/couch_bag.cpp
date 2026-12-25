@@ -34,6 +34,11 @@ constexpr int kInventory = 0x5A4;  // 4.1.9 objPlayer.inventory: a ds_grid, [slo
 constexpr double kGrid = 5;
 constexpr int kMaxCount = 1000000000;
 constexpr int kColumns=4, kPage=kColumns*2;
+#ifdef COUCH_FOUR
+constexpr int kHelpPages=6;
+#else
+constexpr int kHelpPages=4;
+#endif
 constexpr uint32_t kCount = 0x006AB090;  // ItemCount / RemoveItem calls as in chests.cpp
 struct TransferHold {
     unsigned direction=0;
@@ -62,6 +67,7 @@ struct Detail {
     bool food=false,split=false;
     MealEffect effect;
     std::string message;
+    std::string readiness;
     std::vector<std::string> lines;
 };
 struct AidRow {
@@ -82,7 +88,7 @@ struct Pack {
     bool open=false;
     int selected=0, axis=0, hold=0;
     Counts totals;
-    int tips=0; // 1..4 controller help pages
+    int tips=0; // 0 closes the controller guide
     int filter=0; // 0 all, 1 mine, 2 partner
     TransferHold repeat;
     Detail detail;
@@ -403,24 +409,35 @@ bool PayForMeal(CInstance* first,int owner,int chosen,double missingHp,double mi
         if(!Food(first,item,&meal)) return false;
         return (meal.hearts>0 && missingHp>0) || (meal.energy>0 && missingEnergy>0);
     };
-    if(chosen>=0) {
+    auto spend=[&](int item){
         // RemoveItem can enter other scripts. A replacement character must
         // never inherit the effect of an earlier player's selected meal.
         const auto roster=party::revision;
         const int recipient=party::Owner(owner);
-        if(!tryOne(chosen) || !Consume(first,{chosen},owner)) return false;
+        if(!Consume(first,{item},owner)) return false;
         if(roster!=party::revision || recipient!=party::Owner(owner)) return false;
 #ifdef COUCH_FOUR
         if(party::Down(recipient)) return false;
 #endif
         return true;
+    };
+    if(chosen>=0) return tryOne(chosen) && spend(chosen);
+#ifdef COUCH_FOUR
+    // Only an explicit favorite makes a Healing Potion eligible for Down.
+    // A drink can never be spent to restore energy alone. The fallback
+    // remains ordinary quick food if no chosen stack can help this seat.
+    for(int id:belt::Favorites(party::Owner(owner))){
+        if(!id) break;
+        if(belt::Quick(id) && tryOne(id) && (id!=88 || (missingHp>0 && meal.hearts>0)))
+            return spend(id);
     }
+#endif
     // At low health, a berry for a fraction of missing energy should
     // not hide a heart-restoring meal in the same player's share.
     if(missingHp>0) {
-        for(int id:{82,83,69}) if(tryOne(id) && meal.hearts>0) return Consume(first,{id},owner);
+        for(int id:{82,83,69}) if(tryOne(id) && meal.hearts>0) return spend(id);
     }
-    for(int id:quickFoods) if(tryOne(id)) return Consume(first,{id},owner);
+    for(int id:quickFoods) if(tryOne(id)) return spend(id);
     return false;
 }
 }
@@ -723,10 +740,12 @@ const char* BeltMeal(CInstance* first,int item){
     return item==88 && !std::strcmp(result,"ate food")?"used healing potion":result;
 }
 bool GivePotion(CInstance* first,int sender,int target) {
-    if(!AidWorld(first,sender,true)) return false;
+    const bool boss=party::Fighting();
+    if(!AidWorld(first,sender,boss) || home::SettingsOpen() ||
+       couch_input::SharedMenu() || NativeUI(first)) return false;
     Counts stock;
     if(!Snapshot(first,stock)) return false;
-    return AidUse(first,sender,target,88,Amount(stock,88),true);
+    return AidUse(first,sender,target,88,Amount(stock,88),boss);
 }
 #endif
 bool ConsumeArrow(CInstance* first) { return Consume(first,{84}); }
@@ -904,6 +923,25 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
         d.summonShown=false;
         const int actor=int(GetBuiltinReal(first,va::YYVar_id));
         const bool valid=actor>0 && FindInstance(actor)==first && !IsDeactivated(first);
+#ifdef COUCH_FOUR
+        // Use the reader's actual vitals and this same frame's pack
+        // snapshot. A potion owned by the party is not a reservation.
+        double hp=0,limit=0;
+        if(owner==1){
+            HostStats host;
+            if(valid && ReadStats(first,host)){hp=host.hp;limit=host.maxHp;}
+        } else {
+            hp=home::Data().hp;
+            limit=home::Data().hpMax;
+        }
+        auto hearts=[](double n){
+            const int tenths=int(std::round(n*10));
+            return std::to_string(tenths/10)+(tenths%10?"."+std::to_string(tenths%10):"");
+        };
+        d.readiness=hp>0 && limit>=hp && limit<=10000?
+            "hp "+hearts(hp)+"/"+hearts(limit):"hp ?";
+        d.readiness+="   healing x"+std::to_string(Amount(pack.totals,88));
+#endif
         // Keep the idle card in sync too. A partner can start a fight while
         // this player is reading the card, without touching this controller.
         d.summonBlock=valid?CanSummon(first,owner,total,second,split):"wait for travel";
@@ -965,6 +1003,15 @@ void DetailStep(CInstance* first,int owner,Pack& pack,const couch_input::Pad& pa
     }
     MealEffect effect;
     const bool food=Food(first,item,&effect);
+#ifdef COUCH_FOUR
+    if(!browsing && pad.connected && press==couch_input::kRT && pad.down==press &&
+       std::abs(pad.x)<.35f && std::abs(pad.y)<.35f && !home::nativeOverlayHidden &&
+       belt::Quick(item) && food && !effect.ConfirmTwice()){
+        d.flash=75;
+        d.message=pack.view.Matches(item,total,shares::Read(owner,item,total))?
+            favorites::Toggle(party::Owner(owner),item):"stock changed";
+    }
+#endif
     if(!browsing && pad.connected && press==couch_input::kLT && pad.down==couch_input::kLT) {
         // Inspecting a mineral must never bypass the two-step Supplies
         // confirmation. A changed share also invalidates an old preview.
@@ -1042,7 +1089,12 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
         detail={};bagAxis=bagHold=0;repeat={};
         return true;
     }
-    const bool child=tools.quests.open || tools.supplies.open || tools.skills.open || tools.gear.open;
+    const bool child=tools.quests.open || tools.supplies.open || tools.skills.open || tools.gear.open ||
+        tools.feats.open
+#ifdef COUCH_FOUR
+        || tools.favorites.open || tools.preferences.open
+#endif
+        ;
     if(tools.open && !child && (pressed & (XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_LEFT_THUMB))) {
         tools={};
         bagAxis=bagHold=0;
@@ -1063,6 +1115,15 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
     }
     // Reconcile against the entire inventory before hiding any rows.
     Clamp(totals);
+#ifdef COUCH_FOUR
+    if(!opening && !tips && !tools.open && detail.item<0 && pad.connected &&
+       pressed==couch_input::kLT && pad.down==pressed && !home::nativeOverlayHidden){
+        tools.open=true;
+        couch_loadout::OpenGear(tools.gear,first);
+        tools.gear.shortcut=true;
+        return true;
+    }
+#endif
     const bool showTools=!opening && detail.item<0 && (tools.open || (pressed & XINPUT_GAMEPAD_LEFT_THUMB));
     if(showTools) {
         tips=false;
@@ -1118,8 +1179,8 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
     }
     const bool toggleTips=!showTools && detail.item<0 && (pressed & XINPUT_GAMEPAD_RIGHT_THUMB)!=0;
     if (toggleTips) { tips=tips?0:1;bagAxis=bagHold=0; }
-    else if(tips && (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER)) tips=tips%4+1;
-    else if(tips && (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER)) tips=(tips+2)%4+1;
+    else if(tips && (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER)) tips=tips%kHelpPages+1;
+    else if(tips && (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER)) tips=(tips+kHelpPages-2)%kHelpPages+1;
     if (!n) { selected=0; repeat={}; detail={}; return true; }
     if (focused>=0) {
         const auto old=totals.find(focused);
@@ -1166,6 +1227,19 @@ static bool UpdateBag(CInstance* first, const couch_input::Pad& pad, unsigned fr
     // even on a clipped row, a single-page pack or between stick repeats.
     constexpr unsigned actions=horizontal|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_A|couch_input::kRT;
     const unsigned action=pressed & actions;
+#ifdef COUCH_FOUR
+    if(pad.connected && !axis && !delta && !pagePress && pressed==couch_input::kRT &&
+       pad.down==pressed && !home::nativeOverlayHidden && std::abs(pad.x)<.35f && std::abs(pad.y)<.35f){
+        const auto& row=*std::next(totals.begin(),selected);
+        if(belt::Quick(row.first)){
+            const bool same=view.Matches(row.first,row.second,shares::Read(owner,row.first,row.second));
+            MealEffect effect;
+            home::Notify(!same?"stock changed":!AidEffect(first,row.first,effect)?"item unavailable":
+                favorites::Toggle(party::Owner(owner),row.first),owner);
+        }
+        return true;
+    }
+#endif
     if (!shares::Split() || !pad.connected || axis || delta || pagePress ||
         (action && ((action & (action-1)) || pressed!=action || (pad.down & ~action)))) {
         repeat={}; return true;
@@ -1234,6 +1308,11 @@ PackMark BookmarkBag(int owner) {
     mark.supplies=ui.supplies.open;
     if(ui.gear.open) mark.gearSlot=ui.gear.selection;
     if(ui.feats.open) mark.feat=ui.feats.selection;
+#ifdef COUCH_FOUR
+    mark.quickGear=ui.gear.shortcut;
+    if(ui.favorites.open) mark.favorite=ui.favorites.row;
+    if(ui.preferences.open) mark.options=ui.preferences.row;
+#endif
     if(ui.skills.open) {
         mark.skill=ui.skills.skill;
         mark.quickSkills=ui.skills.shortcut;
@@ -1269,7 +1348,19 @@ bool ResumeBag(CInstance* first,int owner,const PackMark& mark) {
     for(int i=0;i<int(ui.rows.size());++i) if(ui.rows[i].item==mark.tool) ui.pos=i;
     if(mark.tools && mark.gearSlot>=0) {
         couch_loadout::OpenGear(ui.gear,first,mark.gearSlot);
+        ui.gear.shortcut=mark.quickGear;
         if(mark.feat>=0) couch_feats::Open(ui.feats,first,mark.feat);
+#ifdef COUCH_FOUR
+    } else if(mark.tools && mark.feat>=0){
+        couch_feats::Open(ui.feats,first,mark.feat);
+    } else if(mark.tools && mark.favorite>=0){
+        ui.favorites.open=true;
+        ui.favorites.row=mark.favorite;
+        favorites::Step(ui.favorites,owner,neutral,pack.totals);
+    } else if(mark.tools && mark.options>=0){
+        ui.preferences.open=true;
+        ui.preferences.row=std::clamp(mark.options,0,owner==1?3:4);
+#endif
     } else if(mark.tools && !mark.requests && !mark.supplies && mark.skill>=0 && mark.skill<64) {
         couch_skills::Open(ui.skills,first,mark.skill);
         ui.skills.shortcut=ui.skills.waitLeft=mark.quickSkills;
@@ -1527,7 +1618,14 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
                  home::Color(party::ColorIndex(pair.seat,c.color1,c.color2)),gui::kAlignRight);
         }
 #ifdef COUCH_FOUR
-        else if(d.food && AidItem(d.item)) text(18,277,"x use on teammate",.79,aqua);
+        else if(BossSigil(d.item))
+            text(18,277,d.readiness,(std::min)(.75,20./(std::max)(size_t(1),d.readiness.size())),white);
+        else if(d.food && AidItem(d.item)){
+            text(18,277,"x teammate",.77,aqua);
+            if(belt::Quick(d.item))
+                text(408,277,belt::Position(belt::Favorites(party::Owner(owner)),d.item)>=0?
+                   "rt unpin":"rt pin",.76,gold,gui::kAlignRight);
+        }
 #endif
         else text(18,277,"one shared bag",.79,white);
         if(BossSigil(d.item)) {
@@ -1567,6 +1665,12 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const char* packHelp[]={"l3   tools   start in tools   gear","rt in tools   skills","right in tools   requests","left in tools   supplies",
             bags?"lt   filter stacks":"x use on teammate",bags?"rt   split evenly":"x in tools   eat",
             bags?"x give all   a take all":fullMenu};
+#ifdef COUCH_FOUR
+        packHelp[0]="l3 tools   lt gear   x feats";
+        packHelp[1]="tools   rt skills   lt options";
+        packHelp[5]="rt pin   down uses favorites";
+        packHelp[6]="r3 in tools   edit favorites";
+#endif
         const char* buildHelp[]={"right   open build","lb rb   change category","a   aim   a to place","x in build   land map",
             "r3   pin for the team","a   review current price","hold a 1s   buy land"};
         const char* craftHelp[]={"lt+a   quick crafting","up down   recipe","lb rb   page","left right   quantity",
@@ -1576,15 +1680,28 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
             if(extra) quick2[6]="view + start   leave";
         }
         const char** rows=tips==4?craftHelp:tips==3?buildHelp:tips==2?packHelp:owner==1?quick1:quick2;
+#ifdef COUCH_FOUR
+        const char* tradeHelp[]={"lt+a   vault or market","lb rb   pack or station","up down   item","lt rt   pack pages",
+            "left right   quantity","x   find or max","hold a   confirm"};
+        const char* teamHelp[]={"lt+r3   ping your spot","l3 at station   jobs","x in jobs   ping machine","r3 in book   pin recipe",
+            "l3 in book   materials","x in list   team or mine","a in list   show storage"};
+        if(tips==5) rows=tradeHelp;
+        if(tips==6) rows=teamHelp;
+#endif
         bar(49,2,gui::Rgb(46,66,92));
         for(int i=0;i<7;++i) {
             if(i%2==0) bar(60+36*i,34,gui::Rgb(28,48,70));
             text(18,77+i*36,rows[i],.76,white);
         }
-        text(18,335,"lb   "+std::to_string(tips)+" / 4   rb",.81,aqua);
+        text(18,335,"lb   "+std::to_string(tips)+" / "+std::to_string(kHelpPages)+"   rb",.81,aqua);
+        if(tips==5 || tips==6) {
+            text(18,364,tips==5?"rs   change filter":"requests   r3 team goal",.73,aqua);
+            text(18,391,tips==5?"sale coins drop near p1":"requests   x ping npc",.74,gold);
+            return;
+        }
         text(18,364,tips>=3?"rs   all / ready / missing":
              tips==2 && bags?"hold left give   right take":
-             tips==2 && !shares::track?"boss   heal nearby ally":
+             tips==2 && !shares::track?"heal a nearby ally":
              tips==1 && !extended?"in play hold both l3 to swap":"personal menus stay live",.73,aqua);
         text(18,391,tips==1?(extended?"start   join on a free pad":"repeat to swap back"):
              tips==2 && !shares::track?"lt then hold down   potion":
@@ -1617,6 +1734,13 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         const int shown=!filter?total:(owner==2)==(filter==1)?pair.guest:pair.host;
         const auto digits=std::to_string(shown);
         DrawIcon(world,id,x+(l+39)*s,y+(t+35)*s,50*s);
+#ifdef COUCH_FOUR
+        const int favorite=belt::Position(belt::Favorites(party::Owner(owner)),id);
+        if(favorite>=0){
+            box(l+11,t+11,l+30,t+31,ink);
+            text(l+21,t+21,std::to_string(favorite+1),.64,gold,gui::kAlignCenter);
+        }
+#endif
         // Keep the bottom of the count and its drop shadow above the
         // gold rim, including in the widest four-player columns.
         text(l+70,t+62,digits,(std::min)(.79,3.8/digits.size()),white,gui::kAlignRight);
@@ -1656,10 +1780,20 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
         text(408,328,std::to_string(current)+" / "+std::to_string(total),.75,white,gui::kAlignRight);
     }
 #ifdef COUCH_FOUR
-    if(n && AidItem(view.item)) text(18,359,"x use on teammate",.75,aqua);
+    if(n && AidItem(view.item)){
+        text(18,359,"x teammate",.75,aqua);
+        if(belt::Quick(view.item)){
+            const bool pinned=belt::Position(belt::Favorites(party::Owner(owner)),view.item)>=0;
+            text(408,359,pinned?"rt unpin":"rt favorite",.72,gold,gui::kAlignRight);
+        }
+    }
     else
 #endif
     text(18,359,bags?"dpad l/r  x give  a take  rt split":"one shared bag",.64,aqua);
+#ifdef COUCH_FOUR
+    text(18,388,extra?"l3 tools   lt gear":"l3 tools   lt gear   hold y menu",.63,gold);
+#else
     text(18,388,extra?"l3 tools   p1/p2 full menu":extended?"l3 tools  hold y pauses all":"l3 tools  hold y pauses both",.68,gold);
+#endif
 }
 }  // namespace coop::couch_items

@@ -6,7 +6,7 @@ On Windows, install the Visual Studio C++ x86 build tools and Windows SDK. Run t
 .\tools\gametest\couch_bag_test\run.cmd
 ```
 
-The script compiles the production backpack, furnace and menu code into two standalone tests, runs 161 groups and returns zero on success. The compiler writes to the local ignored `build` directory. A failed check reports its source line and exits with a nonzero status.
+The script compiles the production backpack, furnace and menu code into two standalone tests, runs 169 groups and returns zero on success. The compiler writes to the local ignored `build` directory. A failed check reports its source line and exits with a nonzero status.
 
 The test simulates a 40-column grid with item IDs and counts in separate rows. It checks transfers in both directions, pickups, changing inventory while the menu is open, food and arrow consumption, shared mode and recovery from stale counts.
 

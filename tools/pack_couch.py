@@ -6,7 +6,7 @@ import sys
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-version = 'couch-2.0.0-alpha.9-dev'
+version = 'couch-2.0.0-alpha.10-dev'
 names = set("""
 COUCH.md START.md TESTS.md Deploy.ps1 Install.cmd Uninstall.cmd Rollback.cmd LICENSE
 tools/gametest/deploy_test/run.ps1 tools/gametest/deploy_test/README.md tools/gametest/deploy_test/package_test.py
@@ -15,7 +15,7 @@ native/build.ps1 native/build/version.dll native/build/version.dll.sha256 native
 native/third_party/minhook/LICENSE.txt tools/pack_couch.py
 tools/gametest/offline.ps1
 tools/gametest/couch_craft_test/tabs.inc tools/gametest/couch_input_test/four.inc
-tools/gametest/couch_meals_test/party.inc tools/gametest/couch_place_test/four.inc
+tools/gametest/couch_meals_test/party.inc tools/gametest/couch_meals_test/parity.inc tools/gametest/couch_place_test/four.inc
 tools/gametest/couch_save_test/party.inc tools/gametest/couch_view_test/party.inc
 tools/gametest/couch_view_test/routes.inc
 tools/gametest/couch_hidden_test/actors.cpp tools/gametest/couch_hidden_test/input.cpp
@@ -139,4 +139,4 @@ def pack(output):
     print('ZIP SHA256',sha256(output.read_bytes()))
 
 if __name__ == '__main__':
-    pack(Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-2.0.0-alpha.9-dev.zip')
+    pack(Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-2.0.0-alpha.10-dev.zip')

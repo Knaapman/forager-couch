@@ -173,10 +173,22 @@ for(int seat:{1,2,3,4}) {
     CHECK(ci::PackFor(lane).totals.at(54)==12);
     CHECK(ci::PackFor(lane).view.second==0);
     CHECK(ci::PackFor(lane).view.host==12);
+    CHECK(ci::BookmarkBag(lane).quickGear && ci::BookmarkBag(lane).gearSlot==0);
+    step(seat,XINPUT_GAMEPAD_X);
+    const auto gear=ci::BookmarkBag(lane);
+    CHECK(gear.quickGear && gear.feat==0);
+    ci::CloseBag(lane);
+    CHECK(ci::ResumeBag(host,lane,gear) && ci::BookmarkBag(lane).feat==0);
+    step(seat,XINPUT_GAMEPAD_B);
+    CHECK(ci::BookmarkBag(lane).quickGear && ci::BookmarkBag(lane).feat<0);
+    step(seat,XINPUT_GAMEPAD_B);
+    CHECK(ci::BagOpen(lane) && !ci::BookmarkBag(lane).tools);
 }
+home::Config().pins={};
 CHECK(grid[0].amount==12);
 for(int seat:{2,3,4}) CHECK(saved(seat)==seat);
 std::puts("PASS four private panels read one native stock and ignore legacy transfer and filter shortcuts");
+std::puts("PASS LT in each backpack opens Gear, X opens Feats and B returns through Gear to the backpack");
 
 toolbar={114,121,126,-4};selected=0;
 for(int seat:{1,2,3,4}) step(seat,XINPUT_GAMEPAD_LEFT_THUMB);
@@ -367,6 +379,110 @@ std::puts("PASS a cancelled or expired vote requires a new A hold before another
     };
     const auto originalPins=toolbar;
     const auto originalSlot=selected;
+    {
+        prepareAid(88,3);
+        grid[1]={237,1};
+        home::Data(4).hp=1.5;
+        step(4,up);step(4,XINPUT_GAMEPAD_DPAD_RIGHT);step(4,XINPUT_GAMEPAD_START);
+        party::Scope scope(4);
+        CHECK(ci::PackFor(2).detail.readiness=="hp 1.5/3   healing x3");
+        home::Data(4).hp=3;grid[0].amount=0;
+        step(4);
+        CHECK(ci::PackFor(2).detail.readiness=="hp 3/3   healing x0" && !debits);
+        puts("PASS boss sigil shows current reader HP and live healing potion count without changing stock");
+    }
+    {
+        prepareAid(54,4);
+        grid[1]={55,4};grid[2]={88,2};grid[3]={90,1};
+        toolbar={114,121,126,-4};selected=1;
+        const auto gear=coop::couch_tools::Read(host,true);
+        constexpr unsigned right=XINPUT_GAMEPAD_DPAD_RIGHT,rt=couch_input::kRT;
+        for(int seat=1;seat<=4;++seat) {
+            step(seat,up);
+            for(int i=1;i<seat;++i) step(seat,right);
+            if(seat==2) step(seat,XINPUT_GAMEPAD_START);
+            step(seat,rt);
+            if(seat==2) step(seat,back);
+        }
+        CHECK(!debits && selected==1 && toolbar[3]==-4);
+        CHECK(coop::belt::Favorites(1)[0]==54 && coop::belt::Favorites(2)[0]==55);
+        CHECK(coop::belt::Favorites(3)[0]==88 && coop::belt::Favorites(4)[0]==0);
+        CHECK(coop::belt::CustomPins());
+        const std::map<int,int> empty,stock{{55,4},{88,2}};
+        for(int seat:{2,3}){
+            const int item=seat==2?55:88;
+            CHECK(coop::belt::Next(gear,seat,114,-1,[](int){return true;})==item);
+            CHECK(coop::belt::Next(gear,seat,114,-1,[](int){return false;})==126);
+            CHECK(coop::belt::Select(gear,seat,114,&empty).total==3);
+            CHECK(coop::belt::Select(gear,seat,114,&stock).total==4);
+            CHECK(coop::belt::Select(gear,seat,114,&stock).item[3]==item);
+        }
+        CHECK(coop::belt::Select(gear,1,114,&stock).total==3);
+        CHECK(coop::belt::Select(gear,4,114,&stock).total==3);
+        step(1,right);step(1,rt); // second favorite
+        step(1,XINPUT_GAMEPAD_LEFT_THUMB);step(1,XINPUT_GAMEPAD_RIGHT_THUMB);
+        CHECK(ci::BookmarkBag(1).favorite==0);
+        step(1,XINPUT_GAMEPAD_RIGHT_SHOULDER);
+        CHECK(coop::belt::Favorites(1)[0]==55 && coop::belt::Favorites(1)[1]==54);
+        auto mark=ci::BookmarkBag(1);
+        CHECK(mark.favorite==1);
+        ci::CloseBag(1);
+        CHECK(ci::ResumeBag(host,1,mark) && ci::BookmarkBag(1).favorite==1);
+        step(1,back);CHECK(ci::BookmarkBag(1).tools && ci::BookmarkBag(1).favorite<0);
+        step(1,back);CHECK(ci::BagOpen(1) && !ci::BookmarkBag(1).tools);
+        closePacks();
+        CHECK(std::string(ci::HostMeal(host))=="ate food" && grid[1].amount==3);
+        {
+            party::Scope scope(2);
+            coop::belt::Choose(2,55);
+            CHECK(std::string(ci::BeltMeal(host,55))=="ate food" && grid[1].amount==2);
+        }
+        {
+            party::Scope scope(3);
+            CHECK(std::string(ci::Meal(host))=="ate food" && grid[2].amount==1);
+            home::Data(3).energy=10;
+            CHECK(std::string(ci::Meal(host))=="ate food" && grid[2].amount==1 && grid[0].amount==3);
+        }
+        CHECK(hostHp==3 && home::Data(2).hp==3 && home::Data(3).hp==3 && home::Data(4).hp==1);
+        CHECK(debits==4 && selected==1 && toolbar[3]==-4 && grid[3].amount==1);
+        grid[1].amount=0; // sold-out pins can be removed from Tools
+        step(2,up);step(2,XINPUT_GAMEPAD_LEFT_THUMB);step(2,XINPUT_GAMEPAD_RIGHT_THUMB);
+        step(2,rt);
+        CHECK(!coop::belt::Favorites(2)[0] && coop::belt::Active(2)<0);
+        CHECK(coop::belt::Favorites(1)[0]==55 && coop::belt::Favorites(3)[0]==88);
+        closePacks();
+        for(int s=1;s<=4;++s){
+            party::Scope scope(s);
+            const int lane=party::Lane(s);
+            step(s,up);step(s,XINPUT_GAMEPAD_LEFT_THUMB);step(s,couch_input::kLT);
+            CHECK(ci::BookmarkBag(lane).options==0);
+            step(s,down);step(s,right);
+            auto options=ci::BookmarkBag(lane);
+            CHECK(options.options==1 && home::Config().personal[s-1].vibration==0);
+            for(int other=s+1;other<=4;++other) CHECK(home::Config().personal[other-1].vibration==2);
+            ci::CloseBag(lane);
+            CHECK(ci::ResumeBag(host,lane,options) && ci::BookmarkBag(lane).options==1);
+            if(s>1) {
+                const int before=home::Data(s).cosmetic;
+                step(s,up);step(s,up);step(s,right);
+                CHECK(ci::BookmarkBag(lane).options==4 && home::Data(s).cosmetic==(before+1)%4);
+                const auto cosmeticBookmark=ci::BookmarkBag(lane);
+                ci::CloseBag(lane);
+                CHECK(ci::ResumeBag(host,lane,cosmeticBookmark) && ci::BookmarkBag(lane).options==4);
+                step(s,XINPUT_GAMEPAD_DPAD_LEFT);
+                CHECK(home::Data(s).cosmetic==before);
+            }
+            step(s,back);
+            CHECK(ci::BookmarkBag(lane).tools && ci::BookmarkBag(lane).options<0);
+            step(s,back);CHECK(ci::BagOpen(lane) && !ci::BookmarkBag(lane).tools);
+        }
+        closePacks();
+        home::Config().personal={};
+        home::Config().pins={};
+        puts("PASS independent favorites, real grid and detail buttons, priority, out-of-stock pins and a protected host toolbar");
+        puts("PASS LT in Tools isolates controller options for every seat and resumes the bookmarked option");
+        puts("PASS P2 through P4 can change and restore their own world decoration without moving another menu");
+    }
     toolbar={114,54,88,121};selected=3;
     for(int seat:{2,3,4}) for(int meal:{54,88}){
         prepareAid(meal,1);
@@ -521,7 +637,9 @@ std::puts("PASS a cancelled or expired vote requires a new A hold before another
     CHECK(home::Data(2).hp==1 && home::Data(2).energy==20 && !mealXp);
     puts("PASS a replacement seat inside the native debit cannot inherit healing or earn XP");
     prepareAid(88,1);party::Leave(3);party::Leave(4);
-    CHECK(!ci::GivePotion(host,1,2));
+    CHECK(ci::GivePotion(host,1,2) && home::Data(2).hp==3 && hostHp==1 && debits==1);
+    CHECK(!ci::GivePotion(host,2,1) && hostHp==1 && debits==1);
+    prepareAid(88,1);party::Leave(3);party::Leave(4);
     party::combat.engaged=true;
     CHECK(!ci::GivePotion(host,2,2));
     CHECK(ci::GivePotion(host,2,1));
@@ -531,7 +649,7 @@ std::puts("PASS a cancelled or expired vote requires a new A hold before another
     CHECK(!ci::GivePotion(host,4,2) && !debits);
     home::Data(2).hp=1;
     CHECK(ci::GivePotion(host,4,2) && debits==1 && home::Data(2).hp==3 && home::Data(4).hp==1);
-    puts("PASS boss shortcut spends potion 88 on the injured other seat only, in a pair and in a party");
+    puts("PASS nearby aid inside and outside boss fights spends potion 88 only on the injured ally");
     aidActors=false;
     closePacks();
 }

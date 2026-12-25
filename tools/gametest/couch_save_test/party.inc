@@ -25,6 +25,47 @@ CHECK(notices==1 && !home::LoadConfig().measure && readBytes(measure)=="v1 2\n")
 CHECK(fs::remove(measure));
 std::cout<<"PASS party measurement defaults on, opt-out persists separately and invalid preferences stay untouched\n";
 
+{
+    const auto optionsPath=profiles/"party-options.txt";
+    CHECK(!home::StorePersonal(0,{}) && !home::StorePersonal(5,{}) && !home::StorePersonal(3,{3}));
+    CHECK(!fs::exists(optionsPath));
+    for(int s=1;s<=4;++s) CHECK(home::StorePersonal(s,{s%3,s==1,s==3,s!=4}));
+    const auto prefs=home::Config().personal;
+    CHECK(home::LoadConfig().personal==prefs && !prefs[3].production && prefs[0].compact && prefs[2].goals);
+    const auto valid=readBytes(optionsPath);
+    for(const std::string bad:{"v1 1 1 1","v1 0 0 -1 0","v2 0 0 0 0","v1 3 0 1 1"}) {
+        put(optionsPath,bad);
+        CHECK(!home::StorePersonal(1,{}) && readBytes(optionsPath)==bad && home::Config().personal==prefs);
+        CHECK(home::LoadConfig().personal==home::Preferences{});
+    }
+    put(optionsPath,valid);
+    CHECK(home::StorePersonal(4,{}) && home::LoadConfig().personal[3]==home::Personal{});
+    std::cout<<"PASS per-seat options load independently and reject missing fields, invalid seats, versions and values\n";
+}
+
+{
+    const auto belts=profiles/"party-belts.txt";
+    CHECK(!fs::exists(belts));
+    CHECK(!home::StorePins(0,{54}) && !home::StorePins(5,{54}));
+    CHECK(!home::StorePins(1,{54,54}) && !home::StorePins(2,{55,0,88}));
+    CHECK(!home::StorePins(3,{89}) && !home::StorePins(4,{63}) && !fs::exists(belts));
+    CHECK(home::StorePins(3,{55,54,88,69,82}) && home::StorePins(2,{54,60}));
+    CHECK(home::StorePins(1,{83}) && home::StorePins(4,{88}));
+    const auto chosen=home::Config().pins;
+    CHECK(home::LoadConfig().pins==chosen && chosen[2][4]==82 && chosen[0][0]==83);
+    const auto valid=readBytes(belts);
+    for(const std::string& bad:{valid+"extra",valid.substr(0,22),std::string("v2 88 0 0 0 0\n"),
+                              std::string("v1 89 0 0 0 0\n")+valid.substr(14)}) {
+        put(belts,bad);
+        CHECK(home::LoadConfig().pins==coop::belt::Sheet{});
+        CHECK(!home::StorePins(1,{}) && readBytes(belts)==bad && home::Config().pins==chosen);
+    }
+    put(belts,valid);
+    CHECK(home::StorePins(3,{}) && home::LoadConfig().pins[2]==coop::belt::Pins{});
+    CHECK(home::Config().pins[3]==chosen[3] && home::Config().pins[0]==chosen[0]);
+    std::cout<<"PASS four independent food preferences persist, reject invalid items and preserve unreadable settings\n";
+}
+
 const auto p2=partner(1),p3=partner(2),p4=partner(3);
 home::BeginFrame(nullptr);
 const auto oldPath=home::path, partyPath=home::partyPath;

@@ -2,6 +2,24 @@
 
 Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md).
 
+## Alpha 10 trading, production and personal menus
+
+We used **three virtual Xbox controllers at 3840 × 2160** in Steam Forager with a separate copy of a level 65 Classic save. These checks cover three runs during development. The last run used the published DLL. The family tested three physical controllers on an earlier preview.
+
+| In-game check | Result |
+| --- | --- |
+| Vault | P1 withdrew a Stone and returned it. P3 did the same while P1 browsed Build. The backpack and Vault totals changed in opposite directions by one each time. |
+| Forge | P3 found Coin, selected Key, reopened the menu on Key, compared backpack and stored quantities, then queued ten Keys. The production board showed the job and its owner. Four runs were still queued after saving and reloading. |
+| Market | P2 placed a Market and bought one Stone Floor and three Berries. The wallet dropped by five and six coins respectively. The Market, an Iron Wall purchase and the Vault stock persisted through reloads. |
+| Same item | P2 tried to sell a Stone while P3 tried to store it. The backpack went from 546 to 545. Only the sale committed and P3 saw a stock change warning. |
+| Personal controls | P3 favorited a Berry and used Down. The stack fell from three to two. The favorite survived leaving and rejoining. We tried a guest decoration, compact panels, separate menus, fixed seats and a marker in all three views. |
+
+**Retested on the release DLL.** An early sale estimate missed the 25% price bonus. After the fix, selling two Stones paid the displayed 8.25 coins and ten paid 35.75. An early release of A bought nothing. On the next full hold, P2 bought an Iron Wall for 28 coins while P3 withdrew one Stone on the same frame. Stock fell from ten to nine, the pack gained one wall and the wallet fell from 2,727.25 to 2,699.25. P3 put the Stone back and located it in the active Vault. P1 browsed Build while P3 read Feats. We saved, exited and verified that all original save and profile files matched their backups.
+
+**Simulated checks.** All 23 offline runs passed with 935 group results across builds. All 46 numbered regression cases passed. All four seats saw synthetic early and late catalogs in native order on all 13 crafting station types, with hidden rows masked and each seat retaining its own selection. The menu fixtures also checked 64 skills, 41 gear slots, 103 feats, 319 synthetic inventory entries and 49 request tiles. Camera scenarios covered 2,976 routes and 1,139,145 simulated frames. These are automated inputs and fixtures, not a complete playthrough.
+
+**Still to test.** Four physical controllers, long campaigns, uncommon items, interior edge cues and the full set of production stations at several progression levels need more hands-on testing. Indoor camera movement and some conversations remain shared. Timed potions that depend on the native player still require P1.
+
 ## Alpha 9 and the level 65 playtest
 
 We loaded a separate copy of a level 65 world in Steam Forager with four virtual Xbox controllers at 3840 × 2160. The private menus showed 64 learned skills, a completed Feat and the existing shared inventory. We placed a Forge with P4, saw Coin immediately, spent one Gold Ingot and saw the resulting coins appear while teammates kept browsing.

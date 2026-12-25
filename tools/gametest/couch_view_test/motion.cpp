@@ -101,26 +101,28 @@ static void Clocks() {
         const double seconds=n*f.seconds, target=tandem?.35:.65;
         CHECK(seconds+1.e-9>=target && seconds<target+f.seconds+1.e-9);
     }
-    for(int hz:{30,60,120,144}) {
+    for(int hz:{30,60,120,144}) for(bool combat:{false,true}) {
         Frame f{3};
+        f.combat=combat;
         f.seconds=1./hz;
         Tracker t;
         Step(t,f);
-        f.actor[1].x=150;
-        for(int n=0;n<hz/16;++n) CHECK(Step(t,f).Count()==1);
+        f.actor[1].x=148;
+        for(int n=0;n<hz/(combat?16:7);++n) CHECK(Step(t,f).Count()==1);
         f.actor[1].x=140;
         CHECK(Step(t,f).Count()==1);
-        f.actor[1].x=150;
+        f.actor[1].x=148;
         int n=0;
         while(t.current.Count()==1 && ++n<=hz) Step(t,f);
-        CHECK(n*f.seconds+1.e-9>=.10 && n*f.seconds<.10+f.seconds+1.e-9);
+        const double grace=combat?.10:.18;
+        CHECK(n*f.seconds+1.e-9>=grace && n*f.seconds<grace+f.seconds+1.e-9);
         f.actor[1].x=0;
         for(int i=0;i<hz;++i) Step(t,f);
         CHECK(t.current.Count()==1);
         f.actor[1].x=165;
         CHECK(Step(t,f).Count()==2);
     }
-    puts("PASS 350 ms tandem and 650 ms normal merge, 100 ms detour grace with immediate hard splits");
+    puts("PASS 350/650 ms merges, 180 ms shallow detour grace, 100 ms combat response and immediate hard splits");
 }
 
 static void Families() {

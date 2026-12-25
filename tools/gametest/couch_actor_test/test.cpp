@@ -489,7 +489,7 @@ const char* BeltMeal(yyc::CInstance* first,int item){
     return "ate food";
 }
 bool GivePotion(yyc::CInstance* first,int sender,int target){
-    CHECK(first==&sim::one && party::Fighting() && sim::activeBoss && sim::combatLock);
+    CHECK(first==&sim::one && party::Fighting()==bool(sim::activeBoss) && sim::combatLock==party::Fighting());
     CHECK(sender!=target && party::Joined(sender) && party::Joined(target));
     CHECK(!couch::Reviving() && !home::nativeOverlayHidden && !sim::menu && !sim::settings);
     CHECK(party::game.online==party::Mask());

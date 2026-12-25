@@ -3,6 +3,7 @@
 #include "couch_hold.h"
 #include "couch_home.h"
 #include "couch_tools.h"
+#include "party_seats.h"
 #include "gui.h"
 #include <array>
 #include <filesystem>
@@ -279,7 +280,7 @@ void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar
         auto start=tree.states.begin()+root;
         branch+="  "+std::to_string(std::count(start,start+16,2))+" / 16";
         text(204,106,branch,(std::min)(.69,11./branch.size()),accent);
-        text(204,136,state==2?"both learned":"available",.72,accent);
+        text(204,136,state==2?(party::Extended()?"team learned":"both learned"):"available",.72,accent);
     } else {
         text(204,136,tree.valid?"no revealed skill":"unavailable",.72,muted);
     }
@@ -305,14 +306,14 @@ void Draw(const Page& page,int owner,double x,double y,double s,int tint,Bar bar
         text(18,362,nativeMenu?"hold y for full tree":"ask p1 or p2 to open the full tree",.77,tint);
         if(nativeMenu) text(18,389,"use gear > skills",.7,white);
     } else if(page.charge) {
-        text(18,364,"learn for both",.78,tint);
+        text(18,364,party::Extended()?"learn for all":"learn for both",.78,tint);
         text(408,364,"1 point",.74,white,gui::kAlignRight);
         bar(385,8,muted);
         gui::Fill({x+10*s,y+385*s,x+(10+408.*page.charge/kHold)*s,y+393*s},tint);
     } else {
         const char* hint=page.notice?"skills changed   release a":
             page.release && state==1 && tree.points?"release a first":state==1?
-            (tree.points?"hold a   learn for both":"need 1 shared point"):"move with stick or d-pad";
+            (tree.points?(party::Extended()?"hold a   learn for all":"hold a   learn for both"):"need 1 shared point"):"move with stick or d-pad";
         text(18,363,hint,.72,tint);
         if(nativeMenu) text(18,389,"hold y   gear > skills",.64,white);
     }

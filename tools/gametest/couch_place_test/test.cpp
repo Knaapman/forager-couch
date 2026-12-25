@@ -290,6 +290,9 @@ yyc::CInstance* Instance(net::PeerId id) {
 namespace home {
 Settings& Config(){static Settings s;return s;}
 #ifdef COUCH_FOUR
+bool StorePersonal(int,const Personal&){CHECK(false);return false;}
+bool StorePins(int,const belt::Pins&){CHECK(false);return false;}
+bool SettingsOpen(){return false;}
 Partner& Data(int who){static Partner p[3];CHECK(who>=2 && who<=4);return p[who-2];}
 Partner& Data(){return Data(party::Seat());}
 void Dirty(int who){CHECK(who>=2 && who<=4);++sim::dirty;}

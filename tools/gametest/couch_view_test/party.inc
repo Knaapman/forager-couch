@@ -206,6 +206,103 @@ int main(int argc,char** argv) {
         put(one,0,0);put(two,18,0);put(three,1,0);put(four,2,0);
         puts("PASS 960-frame four-player route, staged splits and reunions, isolated backpack and bounded camera steps");
     }
+    {
+        home::Config().view=3;fixedSeats=true;
+        for(int tick=0;tick<150;++tick) {
+            for(int i=0;i<4;++i) {
+                const double dir=i%2?-1.:1.;
+                put(*actors[i],dir*(tick-75)*3.,dir*(tick-75)*2.);
+                browsing[i]=tick>=40 && tick<110;
+            }
+            frame();
+            CHECK(panes()==4 && layout.mergeAge==0 && home::Config().view==3);
+            for(int i=0;i<4;++i) {
+                const auto p=roster[i+1].pane;
+                CHECK(p.x==.5*(i%2) && p.y==.5*(i/2));
+            }
+        }
+        for(int seat:{2,3,4}) {
+            party::Leave(seat);frame();
+            CHECK(panes()==3);
+            for(int i=0;i<4;++i) if(party::Joined(i+1)) {
+                const auto p=roster[i+1].pane;
+                CHECK(p.y==.5*(i/2) && (p.w==1 || p.x==.5*(i%2)));
+            }
+            party::Bind(seat,seat-1);frame();
+            CHECK(panes()==4);
+        }
+        StopViews(&one);
+        cameras[4].surface=31;
+        frame();CHECK(panes()<=3 && !cameras[4].visible);
+        cameras[4].surface=-1;frame(62);CHECK(panes()==4);
+        for(auto* actor:actors) put(*actor,0,0);
+        frame(70);
+        CHECK(panes()==4);
+        fixedSeats=false;frame(70);
+        CHECK(panes()==1 && home::Config().view==3);
+        puts("PASS fixed seats hold through crossings, four panels, all trio departures and camera loss without changing duo settings");
+        party::ChangeSignalRoom(room);
+        CHECK(party::Mark(3,room,three.x,three.y));
+        signalFills=0;frame();CHECK(signalFills==6);
+        fixedSeats=true;
+        put(four,400,0);frame(25);
+        signalFills=0;frame();CHECK(signalFills==24);
+        browsing[2]=true;signalFills=0;frame();CHECK(signalFills==18);
+        browsing[2]=false;home::Config().hud=0;
+        signalFills=0;frame();CHECK(signalFills==0);
+        home::Config().hud=1;party::ChangeSignalRoom(-1);
+        frame();CHECK(signalFills==0);
+        fixedSeats=false;
+        StopViews(&one);
+        put(one,0,0);put(two,18,0);put(three,1,0);put(four,2,0);
+        puts("PASS P3 signal above a crowded group and on a distant edge, quiet while reading, HUD disabled or outside room");
+    }
+    {
+        const auto origin=cameras[0];
+        cameras[0].x=cameras[0].y=0;cameras[0].w=320;cameras[0].h=180;
+        const auto now=TetherClock::now();
+        const auto sample=[&](int seat,int ms=0) {
+            const auto& p=*actors[seat-1];
+            SampleTether(seat,room,one.id,one.x,one.y,p.x,p.y,14,36,306,162,now+std::chrono::milliseconds(ms));
+        };
+        const auto arrowsDrawn=[&] {
+            const int before=frames;
+            WorldGui(&one,&one);
+            CHECK(!edgeHints && cameras[0].visible && !layout.active && (frames-before)%10==0);
+            return (frames-before)/10;
+        };
+        for(room=14;room<=24;++room) for(int seat=2;seat<=4;++seat) {
+            for(const auto point:{spatial::Position{19,90},{301,90},{160,41},{160,157}}) {
+                for(auto* p:actors) {p->x=160;p->y=90;}
+                sample(seat);CHECK(arrowsDrawn()==0);
+                actors[seat-1]->x=point.x;actors[seat-1]->y=point.y;
+                sample(seat,50);CHECK(arrowsDrawn()==1);
+                CHECK(arrowsDrawn()==0);
+                sample(seat,700);CHECK(arrowsDrawn()==0);
+            }
+        }
+        room=14;
+        const auto blocked=[&] {
+            three.x=160;three.y=90;sample(3);
+            three.x=18;sample(3,10);
+            CHECK(edgeHints && arrowsDrawn()==0);
+        };
+        menu=true;blocked();menu=false;
+        shared=true;blocked();shared=false;
+        browsing[1]=true;blocked();browsing[1]=false;
+        covering=289;blocked();covering=-1;
+        home::Config().hud=0;blocked();home::Config().hud=1;
+        party::combat.engaged=true;blocked();party::combat.engaged=false;
+        party::Knock(2);blocked();party::game={};
+        party::As(3,[]{home::RememberGlyph(18,70);});blocked();
+        cameras[0].surface=11;blocked();cameras[0].surface=-1;
+        three.x=160;sample(3);three.x=18;sample(3,10);
+        party::Leave(3);party::Bind(3,2);CHECK(arrowsDrawn()==0);
+        room=yyc::kRoomGame;
+        cameras[0]=origin;StopViews(&one);
+        put(one,0,0);put(two,18,0);put(three,1,0);put(four,2,0);
+        puts("PASS 132 indoor edge warnings fade at rest and yield to native overlays, bags, prompts, rescues, combat and reconnects");
+    }
     home::Config().view=1;
     frame();
     CHECK(panes()==1 && SplitRequested() && roster[4].pane.view==1);
@@ -524,6 +621,22 @@ int main(int argc,char** argv) {
     bossHere=party::combat.engaged=false;frame();
     CHECK(std::find(labels.begin(),labels.end(),"!")==labels.end());
     puts("PASS mining jitter stays still, nearby boss draws focus, distant boss cue never changes scale");
+    {
+        layout.bossCount=2;
+        layout.bosses[0]={-65,0};layout.bossIds[0]=91;
+        layout.bosses[1]={64,0};layout.bossIds[1]=92;
+        CHECK(NearestBoss(0,0,0)==1 && NearestBoss(0,0,91)==0);
+        std::swap(layout.bossIds[0],layout.bossIds[1]);
+        std::swap(layout.bosses[0],layout.bosses[1]);
+        CHECK(NearestBoss(0,0,91)==1 && NearestBoss(25,0,91)==0);
+        layout.bossCount=0;
+        const auto closeLead=BossLead(100,-16,100,60);
+        const auto fading=BossLead(130,-16,100,60);
+        const auto farLead=BossLead(151,-16,100,60);
+        CHECK(closeLead.x>fading.x && closeLead.y<fading.y && fading.x>0 && fading.y<0 && farLead.x==0 && farLead.y==0);
+        CHECK(NearestBoss(0,0,91)==-1);
+        puts("PASS boss tracking keeps an equally close target by ID and eases off both axes outside useful view");
+    }
     for(int hz:{30,60,120}) {
         simulatedSeconds=1./hz;
         StopViews(&one);

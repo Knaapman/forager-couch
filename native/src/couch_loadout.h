@@ -9,6 +9,10 @@
 #include "couch_home.h"
 #include "couch_items.h"
 #include "gui.h"
+#ifdef COUCH_FOUR
+#include "couch_favorites.h"
+#include "couch_preferences.h"
+#endif
 
 namespace coop::couch_loadout {
 struct Entry {
@@ -36,7 +40,7 @@ struct GearPage {
     std::vector<int> slots;
     int selection=0,refresh=0,axis=0,hold=0;
     int treasures=-1,lands=-1;
-    bool open=false;
+    bool open=false,shortcut=false;
 };
 inline void RefreshGear(GearPage& page,yyc::CInstance* first) {
     using namespace yyc;
@@ -94,6 +98,10 @@ struct Panel {
     std::vector<Entry> rows;
     GearPage gear;
     couch_feats::Page feats;
+#ifdef COUCH_FOUR
+    favorites::Page favorites;
+    preferences::Page preferences;
+#endif
     couch_requests::Page quests;
     couch_supplies::Page supplies;
     couch_skills::Page skills;
@@ -118,7 +126,11 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
     }
     if(ui.gear.open) {
         if(press==XINPUT_GAMEPAD_X) couch_feats::Open(ui.feats,first);
-        else GearStep(ui.gear,first,pad);
+        else {
+            const bool shortcut=ui.gear.shortcut;
+            GearStep(ui.gear,first,pad);
+            if(shortcut && !ui.gear.open) ui={};
+        }
         return;
     }
     if(ui.skills.open) {
@@ -127,6 +139,22 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
         } else couch_skills::Step(ui.skills,first,owner,pad);
         return;
     }
+#ifdef COUCH_FOUR
+    if(ui.favorites.open || (!ui.preferences.open && !ui.quests.open && !ui.supplies.open && press==XINPUT_GAMEPAD_RIGHT_THUMB)){
+        const bool start=!ui.favorites.open;
+        ui.favorites.open=true;
+        favorites::Step(ui.favorites,owner,start?couch_input::Pad{}:pad,counts);
+        ui.axis=ui.hold=0;
+        return;
+    }
+    if(ui.preferences.open || (!ui.quests.open && !ui.supplies.open && press==couch_input::kLT)){
+        const bool start=!ui.preferences.open;
+        ui.preferences.open=true;
+        preferences::Step(ui.preferences,owner,start?couch_input::Pad{}:pad);
+        ui.axis=ui.hold=0;
+        return;
+    }
+#endif
     if(!ui.quests.open && !ui.supplies.open && press==XINPUT_GAMEPAD_START) {
         OpenGear(ui.gear,first);
         return;
@@ -158,7 +186,9 @@ inline void Update(Panel& ui,yyc::CInstance* first,int owner,const couch_input::
             q={};ui.refresh=0;ui.axis=ui.hold=0;
             return;
         }
-        couch_requests::Step(q,first,owner,press);
+        const bool action=(press&(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_RIGHT_THUMB))!=0;
+        const bool safe=pad.connected && pad.down==press && !home::nativeOverlayHidden;
+        couch_requests::Step(q,first,owner,action && !safe?0:press);
         if(!q.entries.empty()) {
             auto it=counts.find(q.entries[q.pos].item);
             q.have=it==counts.end()?0:it->second;
@@ -241,7 +271,7 @@ void DrawGear(const GearPage& page,yyc::CInstance* world,int owner,double x,doub
     constexpr int white=gui::kWhite,gold=gui::Rgb(255,230,151),muted=gui::Rgb(46,66,92);
     const int count=int(page.slots.size());
     text(18,27,owner==1?"p1 team gear":"p2 team gear",.92,tint);
-    text(408,27,"b tools",.76,white,gui::kAlignRight);
+    text(408,27,page.shortcut?"b backpack":"b tools",.76,white,gui::kAlignRight);
     bar(48,2,muted);
     if(!count) {
         text(18,124,"gear unavailable",.80,white);
@@ -288,6 +318,16 @@ void DrawGear(const GearPage& page,yyc::CInstance* world,int owner,double x,doub
 template<class Bar,class Text>
 void Draw(Panel& ui,yyc::CInstance* world,int owner,double x,double y,double s,
           int tint,Bar bar,Text text) {
+#ifdef COUCH_FOUR
+    if(ui.favorites.open){
+        favorites::Draw(ui.favorites,world,owner,x,y,s,tint,bar,text);
+        return;
+    }
+    if(ui.preferences.open){
+        preferences::Draw(ui.preferences,world,owner,x,y,s,tint,bar,text);
+        return;
+    }
+#endif
     if(ui.feats.open) {
         couch_feats::Draw(ui.feats,owner,x,y,s,tint,bar,text);
         return;
@@ -338,7 +378,13 @@ void Draw(Panel& ui,yyc::CInstance* world,int owner,double x,double y,double s,
     } else if(ui.rows.size()>6) {
         text(408,311,"lb rb  "+std::to_string(ui.pos/6+1)+" / "+std::to_string((ui.rows.size()+5)/6),.74,tint,gui::kAlignRight);
     }
+#ifdef COUCH_FOUR
+    text(18,339,ui.flash?ui.message:"a equip   r3 favorites",.72,tint);
+    text(18,364,"rt skills  lt options  start gear",.62,white);
+    text(18,389,"left supplies   right requests",.66,gold);
+#else
     text(18,347,ui.flash?ui.message:"a equip   rt skills   start gear",.70,tint);
     text(18,386,"left supplies   right requests",.67,gold);
+#endif
 }
 } // namespace coop::couch_loadout

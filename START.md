@@ -1,8 +1,8 @@
-# Forager Couch · 2.0.0-alpha.9-dev
+# Forager Couch · 2.0.0-alpha.10-dev
 
 **Windows · Steam Forager 4.1.9 · Build 6160665 · Two to four XInput controllers**
 
-**Alpha 9 is a playtest preview.** See the [test results](TESTS.md) for verified scenarios.
+**Alpha 10 is a playtest preview.** See the [test results](TESTS.md) for verified scenarios.
 
 ## Start a party
 
@@ -26,6 +26,7 @@ The party keeps the same numbers when someone leaves. Hold **View** and tap **St
 | D-pad Left | Team skills |
 | D-pad Right | Open Build in the overworld. Press X there for land |
 | LT + A | Quick crafting at a supported station |
+| LT + R3 | Mark your current spot on the overworld for five seconds. Requires the extra HUD |
 | LT + B | Regroup with P1 as a guest |
 | View on P2 | Co-op settings and controller checks |
 | Start on P2 with co-op disabled | Open settings. Press Right on **Co-op** to enable it, then B to go back. Press Start again to join. |
@@ -34,17 +35,23 @@ The party keeps the same numbers when someone leaves. Hold **View** and tap **St
 
 **Find your player number.** Each corner card shows one player's hearts, stamina and belt. Cards follow the split views when space allows. Match the color to your character and the number to your panel. A small arrow above a nearby character helps you tell who's who. When friends leave your view, the arrows beside you point toward them in their own colors. Team XP and gold appear along the top. On bright displays try Cream and Sky if two colors look alike. P2 can change them under **View**.
 
-**Choose a tool or a quick item.** P1 uses Forager's regular toolbar order. Guests can cycle through their best available tools plus certain foods and Healing Potions already on P1's toolbar. Timed potions and rare meals stay off guest belts.
+**Choose a tool or a quick item.** P1 uses Forager's regular toolbar order. Guests can cycle through their best available tools plus supported foods and Healing Potions. With no favorites set they use the quick items from P1's toolbar. Timed potions and rare meals stay off guest belts.
 
 Release the bumper, then tap **X** once to use the selected item on yourself. Release X before using another serving. If a teammate takes the last one, check your selection again. If a stack reads **99+**, open the backpack for the exact count.
 
 **In the backpack**, navigate with the stick or D-pad. Use LB/RB for pages, Start for details including the base coin value, L3 for tools, R3 for help and B to go back. Some rare foods require the Supplies panel. Timed potions that depend on the native character still require P1.
 
-**In Tools**, press **Start** for the team's Gear. Browse with the stick or D-pad, and switch between tools and weapons, accessories, seals and artifacts with **LB / RB**. Discovered gear shows its description. Unknown gear shows a question mark. The team Skills panel follows Forager's revealed tiles as the party learns.
+**Favorites.** Press **RT** on a supported quick food or Healing Potion in the backpack to pin or unpin it. Each seat can keep five favorites. **Down** tries them in order before normal quick food. A potion is skipped when only energy is low. Guest belts can use pinned items even if P1 has left them off the toolbar. Open **L3 → R3** from your backpack to change priority with **LB / RB** or remove an out-of-stock item with **RT**.
+
+**Personal settings.** From your backpack choose **L3 → LT**. Choose large or compact panels, full/light/off vibration, goal reminders and automatic station alerts. A team-wide vibration setting can still disable all controllers. Guests can also choose a crown, halo or sparks in this world. The other preferences follow your player number across worlds.
+
+**Team requests.** In Tools press **Right** to see known requests on loaded islands. **A** toggles your island marker, **X** pings the NPC and **R3** shares one live goal with everyone. Press **R3** on that request again to clear it. A changed request or an unloaded NPC clears the reminder. Talk to the NPC in person to deliver items.
+
+**Gear shortcut.** Press **LT** in the backpack. **In Tools**, press **Start** for the team's Gear. Browse with the stick or D-pad, and switch between tools and weapons, accessories, seals and artifacts with **LB / RB**. Discovered gear shows its description. Unknown gear shows a question mark. The team Skills panel follows Forager's revealed tiles as the party learns.
 
 **In Gear**, press **X** for Feats. Browse the requirements and shared progress. Completed feats reveal their name and reward. Press **B** to return to Gear.
 
-**Need the full menu?** Outside combat, P1 or P2 can open their backpack, release the buttons and hold **Y alone** until the five-second countdown finishes. Release early to cancel. From a read-only recipe book or a building preview, return to your backpack first. The full menu can pause everyone. P1 handles shared dialogue initiated by P3 or P4. Market purchases and vault transfers use the native interface.
+**Need the full menu?** Outside combat, P1 or P2 can open their backpack, release the buttons and hold **Y alone** until the five-second countdown finishes. Release early to cancel. From a read-only recipe book or a building preview, return to your backpack first. The full menu can pause everyone. P1 handles shared dialogue initiated by P3 or P4.
 
 ## Help a teammate
 
@@ -54,7 +61,7 @@ Highlight a **Healing Potion** or regular food in the shared backpack and press 
 - If someone spends the stack, changes controllers or leaves, check the selection again. Confirmation never switches to a different player.
 - Rare foods, edible minerals, automatic fairies and timed potions stay out of the picker. Use the usual rescue action for a fallen teammate.
 
-**During a boss fight**, stand close to one injured teammate with a clear path between you. Hold **LT first**, then hold **D-pad Down** for **0.75 seconds** while keeping LT pressed. Check the player number in the prompt. Release early to cancel. A successful hold uses one Healing Potion. The shortcut cancels if two players are equally close or the target changes. Move closer and release both controls before trying again. Plain **Down** still feeds your own character.
+**In the world, including boss fights**, stand close to one injured teammate with a clear path between you. Hold **LT first**, then hold **D-pad Down** for **0.75 seconds** while keeping LT pressed. Check the player number in the prompt. Release early to cancel. A successful hold uses one Healing Potion. The shortcut cancels if two players are equally close or the target changes. Move closer and release both controls before trying again. Plain **Down** still feeds your own character.
 
 ## Craft and build
 
@@ -62,11 +69,16 @@ Highlight a **Healing Potion** or regular food in the shared backpack and press 
 
 | Panel | Shortcuts |
 | --- | --- |
-| Station | Up/down to browse, left/right for quantity, A to craft, Start for the book |
+| Station | Up/down to browse, left/right for quantity, A to craft, Start for the book, L3 for production |
 | Recipe book | LB/RB to browse, R3 to pin, L3 to inspect a shopping list |
+| Shopping list | X switches between your list and the team list. A switches between required quantities and backpack/storage totals |
 | Build | LB/RB for category, A to place, X for land, R3 to track |
-| Market | Flick right stick for All, Can buy or Short. X estimates the affordable quantity |
-| Vault | Flick right stick for All, In pack or Absent. X locates stored items in active vaults |
+| Market | LB/RB switches Buy and Sell. X switches between one and the maximum |
+| Vault | Flick the right stick for All, In pack or Absent. On the Vault side, X finds that item in active Vaults. On the backpack side, X switches between one and the maximum deposit |
+
+**Vaults and Markets.** Use **LT + A** nearby, then **LB / RB** to switch between the station and the shared pack. Use **Up / Down** for items and **Left / Right** for quantity. On the backpack side, **LT / RT** moves a page at a time. To withdraw a whole Vault stack, press Left at one. Hold **A alone** for one second and release before repeating. The party sees a warning for Market spending. The game pays sales in coin drops near P1, so you may have to collect them. If a teammate changes the offer, check the new stock and confirm again.
+
+**Production.** Press **L3** in a station panel for active jobs, remaining runs and current progress. **Up / Down** selects a machine, **X** pings it. The screen counts loaded crafting stations, up to 256, and identifies the player who started a tracked batch. An alert means the station is free. A cancellation can also free a station. In a running job, **X** toggles its reminder. Reopening a station restores your last visible recipe with a fresh price and quantity of one.
 
 **Placing a building** uses the left stick or D-pad. Stop moving the cursor and press **A** to place, or **B** to cancel. In a separate view, the camera follows a distant cursor. An edge arrow points back to your character.
 
@@ -80,6 +92,8 @@ Highlight a **Healing Potion** or regular food in the shared backpack and press 
 
 ## Split and reunite
 
+**Fixed seats.** In a group with P3 or P4, P2 can open **View → Camera** and choose **Fixed seats**. Each player keeps a separate view while the cameras are available. This lasts until you switch back or restart Forager. Your two-player preference stays unchanged.
+
 **Automatic view** keeps nearby players together. Head north to split off at the top. Brief detours near the edge usually keep the shared view. A split starts with a crop of your current view and eases into place over about **0.3 seconds**. If three players stay together and one heads off, the trio gets **60%** of the screen when space allows.
 
 **Personal panels leave the world running.** When everyone in your view has a panel open, the panels can expand into the extra space. The other views stay playable. Enemies and hunger stay active while you read.
@@ -90,7 +104,7 @@ If Forager runs out of spare cameras, a distant guest can be offscreen. Walk bac
 
 ## Bosses and rescue
 
-With P3 or P4 present, open a sigil's details and **hold A**. Gather around P1. The others **tap A** to approve. **B** cancels. A roster change or a lost confirmation cancels the request. The party must be together when the game spends the sigil. Dungeon key followers and automatic doors still use Forager's own logic.
+With P3 or P4 present, open a sigil's details, check your health and shared potion count, then **hold A**. Gather around P1. The others **tap A** to approve. **B** cancels. A roster change or a lost confirmation cancels the request. The party must be together when the game spends the sigil. Dungeon key followers and automatic doors still use Forager's own logic.
 
 During a recognized boss fight, personal menus close. You can dismiss existing dialogs and rewards. Use **Down** to eat. In automatic overworld view, the camera shifts toward a nearby boss. An orange **!** can point toward one offscreen.
 

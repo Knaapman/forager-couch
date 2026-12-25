@@ -34,6 +34,7 @@ try {
     . (Join-Path $here '..\..\..\Deploy.ps1')
     # Pin the previous development digest before substituting the fixtures.
     $known = Get-CouchHashes
+    Assert-Fixture ($known.PartyAlpha9 -eq '472661B1B1E2CA01D385E5BB8C7973A27F7774FB47A357B12EFF4A77EF530866') 'wrong 2.0.0-alpha.9-dev upgrade digest'
     Assert-Fixture ($known.PartyAlpha8 -eq '91AF003F64FE2BC98F26B1F192BE6465342EEE6632E0F49398539B19A3D572F9') 'wrong 2.0.0-alpha.8-dev upgrade digest'
     Assert-Fixture ($known.PartyAlpha7 -eq 'AA71CA6D268ABA5B7BA953873E5E44470EC0CE0DE2E32BD1AD12B48A4D7F06DB') 'wrong 2.0.0-alpha.7-dev upgrade digest'
     Assert-Fixture ($known.PartyAlpha6 -eq 'F2229EA622192F1045F148E7F0FA4CAD2C473EC566DA3476CAAD160447A022A5') 'wrong 2.0.0-alpha.6-dev upgrade digest'
@@ -86,6 +87,7 @@ try {
     $script:fixtureHashes = @{ Previous = Get-CouchDigest $installed; Exe = Get-CouchDigest $exe; Data = Get-CouchDigest $data }
     $legacy = $script:fixtureHashes.Previous
     $devBuilds = [ordered]@{
+        partyAlpha9 = '2.0.0-alpha.9-dev'
         partyAlpha8 = '2.0.0-alpha.8-dev'
         partyAlpha7 = '2.0.0-alpha.7-dev'
         partyAlpha6 = '2.0.0-alpha.6-dev'
