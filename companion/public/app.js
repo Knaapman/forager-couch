@@ -43,9 +43,10 @@ function clearBooks(){
 function rememberRows(s,key){
  const book=books[key]
  for(const row of s[key])if(!row.remembered){
-  // Keep the display data and cost, never reuse station authority.
+  // Keep the recipe and cost, never reuse a station's stock or authority.
   const saved={...row,remembered:true}
   delete saved.stations
+  delete saved.stock
   book.set(row.id,saved)
  }
  const openIds=new Set(s[key].map(r=>r.id))
@@ -269,8 +270,8 @@ function chips(arr){
 function restore(i){
  return i.restore?`${i.restore.hp?`<span>${art('heart',17)} +${i.restore.hp}</span>`:''}${i.restore.energy?`<span>${art('bolt',16)} +${i.restore.energy}</span>`:''}`:''
 }
-// Live requests are single-serving. Revisions tick even when nothing changes,
-// so freeze the affected stack or recipe inputs, then send the latest revision.
+// Freeze the item stack or recipe price and station. Track available materials
+// separately so automated production can increase stock during review.
 function liveIntent(type,id){
  if(!state?.live||state.actions!==true||!token||offline||state.blocked||state.waiting||!me()||me().downed||me().hp<=0)return
  if(!/^item-(0|[1-9]\d{0,4})$/.test(id)||Number(id.slice(5))>65535)return
@@ -280,9 +281,10 @@ function liveIntent(type,id){
  const label=craft?'Craft':['','Eat','Drink','Use'][row.useKind]
  const expected=craft?row.stations?.[state.seat]:row.count
  if(!label||!Number.isSafeInteger(expected)||expected<=0||expected>0x7fffffff||craft&&!available(row))return
- const ingredients=craft?Object.keys(row.needs).sort().map(key=>[key,row.needs[key],item(key)?.count]):[]
- const signature=JSON.stringify([type,id,state.seat,me().generation,label,row.name,expected,ingredients])
- return {type,id,label,expected,signature,row}
+ const price=craft?Object.keys(row.needs).sort().map(key=>[key,row.needs[key]]):[]
+ const stock=craft?Object.fromEntries(price.map(([key])=>[key,materialCount(row,key)])):null
+ const signature=JSON.stringify([type,id,state.seat,me().generation,label,row.name,expected,craft?row.station:null,price])
+ return {type,id,label,expected,signature,row,stock}
 }
 function askLive(type,id){
  const intent=liveIntent(type,id)
@@ -294,7 +296,22 @@ function askLive(type,id){
 }
 function liveStillValid(){
  const a=modal?.intent
- return a&&liveIntent(a.type,a.id)?.signature===a.signature
+ const current=a&&liveIntent(a.type,a.id)
+ if(!current||current.signature!==a.signature)return false
+ if(a.type!=='craft')return true
+ if(panel&&activeSlot()?.key!==a.id)return false
+ // Reject the whole change if any input dropped since the last visible count.
+ // Update only the numbers, preserving the focused button and the original price.
+ const ids=Object.keys(a.stock)
+ if(ids.some(id=>current.stock[id]<a.stock[id]))return false
+ if(ids.some(id=>current.stock[id]>a.stock[id])){
+  for(const node of dialog.querySelectorAll('[data-have]')){
+   const id=node.dataset.have
+   if(current.stock[id]>a.stock[id])node.textContent=fmt(current.stock[id])
+  }
+  a.stock=current.stock
+ }
+ return true
 }
 function cancelStale(){
  dismiss()
@@ -431,8 +448,10 @@ function recipeState(r){
  return available(r)?'Ready':'Missing'
 }
 function deficit(r){
- return Object.entries(r.needs).filter(([id,n])=>(item(id)?.count||0)<n)
-  .map(([id,n])=>fmt(n-(item(id)?.count||0))+' '+(item(id)?.name||r.ingredientNames?.[id]||'')).join(', ')
+ return Object.entries(r.needs).map(([id,n])=>{
+  const missing=n-materialCount(r,id)
+  return missing>0?fmt(missing)+' '+(item(id)?.name||r.ingredientNames?.[id]||'Unknown material'):''
+ }).filter(Boolean).join(', ')
 }
 // Search is an index into the unmodified game catalogue. Resolve the stable
 // key again after every snapshot before moving the rendered cursor.
@@ -626,12 +645,20 @@ function backpack(){
 }
 
 
-const available=(r,n=1)=>Object.entries(r.needs).every(([id,count])=>(item(id)?.count||0)>=count*n)
-function costs(r,n=1,full=false){
+// A station reports the total it can spend, including the bag. Zero is authoritative.
+// Buildings, item use and the demo still read the backpack alone.
+const recipeStock=r=>state.live&&!r.remembered&&r.stock&&state.recipes.includes(r)?r.stock:undefined
+const materialCount=(r,id,stock=recipeStock(r))=>stock?.[id]??item(id)?.count??0
+const available=(r,n=1)=>!r.remembered&&Object.entries(r.needs).every(([id,count])=>materialCount(r,id)>=count*n)
+const costHeading=stock=>stock?'Bag + storage / needed':'In bag / needed'
+function costs(r,n=1,full=false,stock=recipeStock(r)){
  return `<div class="${full?'stack':'costs'}">${Object.entries(r.needs).map(([id,count])=>{
-  const i=item(id),name=i?.name||r.ingredientNames?.[id]||'Unknown material',have=i?.count||0,want=count*n
-  const label=`<span class="${have<want?'red':'mint'}">${fmt(have)} / ${fmt(want)}${full&&have<want?` · <b>Missing ${fmt(want-have)}</b>`:''}</span>`
-  return full?`<div class="row">${art(i?.icon||i?.id||'backpack',26)}<span class="spread">${esc(name)}</span>${label}</div>`:`<span class="cost" title="${esc(name)}">${art(i?.icon||i?.id||'backpack',22)}${label}</span>`
+  const i=item(id),name=i?.name||r.ingredientNames?.[id]||'Unknown material',have=materialCount(r,id,stock),want=count*n
+  const label=r.remembered||r.unknown?.has(id)?`<span>Need ${fmt(want)}</span>`:
+   `<span class="${have<want?'red':'mint'}"><span data-have="${esc(id)}">${fmt(have)}</span> / ${fmt(want)}${full&&have<want?` · <b>Missing ${fmt(want-have)}</b>`:''}</span>`
+  if(full)return `<div class="row">${art(i?.icon||i?.id||'backpack',26)}<span class="spread">${esc(name)}</span>${label}</div>`
+  // Storage-only ingredients may have a name but no item icon in the bag.
+  return `<span class="cost" title="${esc(name)}">${i?art(i.icon||i.id,22):esc(name)}${label}</span>`
  }).join('')}</div>`
 }
 function jobs(){
@@ -641,8 +668,9 @@ function jobs(){
 function catalogue(){
  const craft=view==='craft',all=craft?state.recipes:state.buildings
  if(state.live&&!all.length)return title(craft?'Craft':'Build')+(craft?workshop():'')+blank(craft?'Visit a station':'Open Build on TV',craft?'Use LT + A at a station. Revealed recipes will stay here after you close the TV panel.':'Use D-pad Right, then browse structures. Their last shown costs stay here for this session.','',craft?'forge':'table')
- const matches=all.filter(r=>filter==='All'||(filter==='Ready'&&(state.live?recipeState(r)==='Ready':available(r)))||(filter==='Missing'&&!available(r))||(filter==='Pinned'&&r.pinned)||(filter==='Ingredient'&&selected in r.needs))
- const filters=['All','Ready','Missing',...(craft||state.live?['Pinned']:[]),...(filter==='Ingredient'?['Ingredient']:[])]
+ const matches=all.filter(r=>filter==='All'||(filter==='Pinned'&&r.pinned)||(filter==='Ingredient'&&selected in r.needs)||
+  filter===(state.live?recipeState(r):available(r)?'Ready':'Missing'))
+ const filters=['All','Ready','Missing',...(craft||state.live?['Pinned']:[]),...(state.live?['Last seen']:[]),...(filter==='Ingredient'?['Ingredient']:[])]
  return title(craft?'Craft':'Build',craft?square('go:goals','pin','Shopping list'):state.live?'':button('go:lands',art('island',25)+'Land'))
  +chips(filters)+(filter==='Ingredient'?`<div class="kicker">Uses ${esc(item(selected)?.name)}</div>`:'')+jobs()
  +`<div class="stack">${matches.map(r=>button(`${view}:${r.id}`,`${thumb(r)}<span class="spread"><b>${esc(r.name)} ${r.pinned?`<span class="gold">${icon('pin',true)}</span>`:''}</b><small>${craft?esc(r.station)+(r.seconds?' · '+r.seconds+'s':''):esc(r.description)}${r.remembered?' · Last seen':''}</small>${costs(r)}</span>${icon('right')}`,'entry')).join('')||blank('No matches','Choose a different filter.','','forge')}</div>`
@@ -684,10 +712,21 @@ function settings(){
 }
 function goals(){
  const pinned=state.live?[...livePins.values()]:[...state.recipes,...state.requests].filter(r=>r.pinned)
- const needs={}
- for(const r of pinned)for(const [id,n] of Object.entries(r.needs))needs[id]=(needs[id]||0)+n
+ const needs={},stock={},unknown=new Set()
+ for(const r of pinned){
+  const counts=recipeStock(r)
+  for(const [id,n] of Object.entries(r.needs)){
+   needs[id]=(needs[id]||0)+n
+   // The same shared pool can supply multiple goals. Only the costs add up.
+   if(counts?.[id]!=null)stock[id]=counts[id]
+   if(r.remembered&&state.recipes.includes(r))unknown.add(id)
+  }
+ }
+ for(const id of Object.keys(stock))unknown.delete(id)
+ const totals=Object.keys(stock).length?stock:undefined
+ const heading=unknown.size===Object.keys(needs).length?'Last seen costs':costHeading(totals)
  return title('Shopping list')+
- (pinned.length?`<div class="card"><div class="kicker">In bag / needed</div>${state.live&&pinned.some(r=>r.remembered)?'<p>Includes last seen costs. Reopen the TV panel to refresh.</p>':''}${costs({needs,ingredientNames:Object.assign({},...pinned.map(r=>r.ingredientNames))},1,true)}</div><div class="kicker">Pinned goals</div>
+ (pinned.length?`<div class="card"><div class="kicker">${heading}</div>${state.live&&pinned.some(r=>r.remembered)?'<p>Includes last seen costs. Reopen the TV panel to refresh.</p>':''}${costs({needs,unknown,ingredientNames:Object.assign({},...pinned.map(r=>r.ingredientNames))},1,true,totals)}</div><div class="kicker">Pinned goals</div>
  <div class="stack">${pinned.map(r=>button('pin:'+r.id,line(r,r.name,'Tap to unpin',icon('pin',true)),'entry gold')).join('')}</div>`:blank('Nothing pinned',(state.live?'Pin recipes or structures to track their materials here.':'Pin a recipe or a request to track its materials.'),'','key'))
 }
 const extras=[
@@ -814,7 +853,7 @@ function sheet(){
  if(type==='liveAction'||type==='clearPins'||type==='unpair'||type==='history'){
   const a=modal.intent
   const name=a?a.row.name:type==='clearPins'?'Clear pins?':type==='history'?'Clear history?':'Unpair phone?'
-  const description=a?(a.type==='use'?`Player ${state.seat} · ${fmt(a.expected)} in the shared backpack`:`Player ${state.seat} · ${esc(a.row.station)} · Uses shared materials`):
+  const description=a?(a.type==='use'?`Player ${state.seat} · ${fmt(a.expected)} in the shared backpack`:`Player ${state.seat} · ${esc(a.row.station)} · ${recipeStock(a.row)?'Uses bag and storage':'Uses shared materials'}`):
    type==='clearPins'?'This removes all shopping list pins on this phone.':type==='history'?'This clears local stars, pins and last seen costs.':'Pair again on the PC to return to this player.'
   const action=a?`Confirm ${a.label.toLowerCase()} × 1`:type==='clearPins'?'Clear pins':type==='history'?'Clear history':'Unpair'
   dialog.dataset.type=type
@@ -835,10 +874,10 @@ function sheet(){
   const running=craft&&state.jobs.some(j=>j.station===r.station)
   const pin=craft||state.live?button('pin:'+id,icon('pin',r.pinned)+(r.pinned?' Pinned':' Pin'),r.pinned?'gold':''):''
   body=`<div class="row"><p>${craft?esc(r.station)+(r.seconds?' · '+time(r.seconds*qty):''):esc(r.description)}</p>${pin}</div>`+(craft&&!state.live?quantity():'')+
-   `<div class="card"><div class="kicker">In bag / needed</div>${costs(r,qty,true)}</div>`
+   `<div class="card"><div class="kicker">${r.remembered?'Last seen cost':costHeading(recipeStock(r))}</div>${costs(r,qty,true)}</div>`
   no=!!running||!available(r,qty)
-  if(state.live&&r.remembered)body+='<p class="gold">Last seen cost. Reopen on TV to refresh.</p>'
-  if(state.live)body+='<p>'+(!craft?'Place on TV':state.actions!==true?'View only':!r.stations?.[state.seat]?'Open station with LT + A':available(r)?'Ready':'Missing')+'</p>'
+  if(state.live&&r.remembered)body+='<p class="gold">Reopen on TV to refresh availability.</p>'
+  else if(state.live)body+='<p>'+(!craft?'Place on TV':state.actions!==true?'View only':!r.stations?.[state.seat]?'Open station with LT + A':available(r)?'Ready':'Missing')+'</p>'
   else confirm=running?'Station busy':no?'Missing materials':craft?`Craft × ${qty}`:'Place on TV'
  }else if(type==='learn'){
   r=find(state.skills,id)

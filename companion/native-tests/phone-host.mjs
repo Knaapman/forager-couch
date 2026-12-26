@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {existsSync} from 'node:fs'
-import {readFile, writeFile} from 'node:fs/promises'
+import {readFile, rename, writeFile} from 'node:fs/promises'
 import {createServer} from 'node:net'
 import {resolve,join} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -69,6 +69,13 @@ async function native() {
       } else if(tag==='canceled') {
         assert.equal((await request('/host/panel')).invitation,null)
         await request('/api/pair',{code:a},null,401)
+        // The next invite grants Use and craft. Export the joined players
+        // before the TV requests it, as the real game does during pairing.
+        const state={revision:1,producerPid:child.pid,panels:1,actions:1,worldSession:'a'.repeat(32),
+          players:[1,2,4].map(seat=>({seat,generation:seat,hp:3,maxHp:5,energy:42,maxEnergy:100,effects:[]})),
+          items:[],recipes:[],blocked:'settings'}
+        await writeFile(join(dir,'state.tmp'),JSON.stringify(state))
+        await rename(join(dir,'state.tmp'),join(dir,'state.json'))
         console.log('PASS P2 focus, default view only and code cancellation')
       } else if(tag==='pair') {
         const panel=await request('/host/panel')
@@ -82,13 +89,9 @@ async function native() {
         assert.equal(pair.seat,4)
         token=pair.token
         await request('/api/pair',{code:a},null,401)
-        const state={revision:1,producerPid:child.pid,panels:1,actions:1,worldSession:'a'.repeat(32),
-          players:[{seat:4,generation:1,hp:3,maxHp:5,energy:42,maxEnergy:100,effects:[]}],
-          items:[],recipes:[],blocked:null}
-        await writeFile(join(dir,'state.json'),JSON.stringify(state))
         await waitFor(async()=>{
           const current=await request('/api/state',null,token)
-          return current.actions && current.seat===4 && current.players[0]?.energy===42 && !current.producerPid
+          return current.actions && current.seat===4 && current.players.find(p=>p.seat===4)?.energy===42 && !current.producerPid
         },'live snapshot did not bind to test game PID')
         console.log('PASS native process, private pipes, P4 QR and PIN, one-time pairing and live parent PID')
       } else if(tag==='access') {

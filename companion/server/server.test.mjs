@@ -32,7 +32,7 @@ async function setup(t, game = createDemo()) {
     assert.equal(result.seat,seat);
     return result.token;
   }
-  return {request, get, pair, advance:ms => {time += ms}};
+  return {request, get, pair, parentCommand:host.parentCommand, advance:ms => {time += ms}};
 }
 
 test('QR modules match the reference version 4-L symbol, mask 0', () => {
@@ -465,9 +465,9 @@ test('embedded host answers the game pipe, detects only its parent, exits on EOF
   const {createInterface}=await import('node:readline');
   const {fileURLToPath}=await import('node:url');
   const {once}=await import('node:events');
-  const directory=await mkdtemp(join(tmpdir(),'couch-parent-test-'));
-  t.after(() => rm(directory,{force:true,recursive:true}));
   for (const browserStop of [false,true]) {
+    const directory=await mkdtemp(join(tmpdir(),'couch-parent-test-'));
+    t.after(() => rm(directory,{force:true,recursive:true}));
     const listener=createServer();
     listener.listen(0,'127.0.0.1');
     await once(listener,'listening');
@@ -500,6 +500,22 @@ test('embedded host answers the game pipe, detects only its parent, exits on EOF
       assert.equal(reply.status,200);
       assert.equal(await next(),'STATUS 0100 0 000000 0 -');
       assert.equal(await next(),'PERMS 0000');
+      // A waiting device may pair to view menus, but granting actions
+      // requires a current roster from the game that owns the pipe.
+      child.stdin.write('ACCESS 2 1\n');
+      assert.equal(await next(),'STATUS 0100 0 000000 0 -');
+      assert.equal(await next(),'PERMS 0000');
+      const state={
+        producerPid:process.pid,worldSession:'f'.repeat(32),panels:1,actions:1,revision:1,
+        players:[1,2,3].map(seat=>({seat,generation:seat,hp:3,maxHp:5,energy:40,maxEnergy:90,effects:[]})),
+        items:[],recipes:[],blocked:'settings'
+      };
+      await writeFile(join(directory,'ForagerCouch','Companion','state.json'),JSON.stringify(state));
+      for (let i=0;i<60;i++) {
+        const panel=await fetch(url+'/host/panel').then(r=>r.json());
+        if (panel.source.health==='ready') break;
+        await new Promise(resolve=>setTimeout(resolve,15));
+      }
       child.stdin.write('ACCESS 2 1\nCANCEL 2\nACCESS 2 0\nREVOKE 2\nPAIR 3 1\nCANCEL 3\nINSTALL\n');
       assert.equal(await next(),'STATUS 0100 0 000000 0 -');
       assert.equal(await next(),'PERMS 0100');
@@ -585,6 +601,96 @@ test('Alpha 11 sessions survive transient loss but reject wrong-process, stale a
   assert.equal((await request('/api/pair',{code:old.invitation.code})).status,401);
   const next=await pair(1);
   assert.equal((await get('/api/state',undefined,next)).worldSession,'e'.repeat(32));
+});
+
+async function rosterFixture(t) {
+  const directory=await mkdtemp(join(tmpdir(),'couch-roster-test-'));
+  t.after(()=>rm(directory,{force:true,recursive:true}));
+  let time=Date.now(), revision=0;
+  const game=await createLive({directory,autoPoll:false,actions:true,parentPid:451,now:()=>time});
+  t.after(()=>game.close());
+  const host=await setup(t,game);
+  const player=(seat,generation)=>({seat,generation,hp:3,maxHp:5,energy:40,maxEnergy:90,effects:[]});
+  async function publish(generation,world='a') {
+    const players=[player(1,1),player(2,2)];
+    if (generation!==undefined) players.push(player(3,generation));
+    const data={producerPid:451,panels:1,actions:1,revision:++revision,worldSession:world.repeat(32),
+      players,items:[{id:'item-54',name:'Carrot',count:3,useKind:1}],recipes:[],blocked:null};
+    const path=join(directory,'state.json');
+    await writeFile(path,JSON.stringify(data));
+    await utimes(path,new Date(time),new Date(time));
+    await game.refresh();
+    assert.equal(game.diagnostics().health,'ready');
+  }
+  async function stale() {
+    time+=2100;
+    host.advance(2100);
+    await game.refresh();
+    assert.equal(game.diagnostics().health,'stale');
+  }
+  return {...host,publish,stale,directory};
+}
+
+test('redeeming during a roster gap preserves the invited player and world',async t=>{
+  const {publish,stale,get,request,directory}=await rosterFixture(t);
+  for (const gap of ['missing player','stale snapshot','changed world','same player']) {
+    await publish(3);
+    const {invitation}=await get('/host/invite',{seat:3,allow:true});
+    if (gap==='missing player') await publish(undefined);
+    else await stale();
+    const qr=new URLSearchParams(new URL(invitation.url).hash.slice(1)).get('pair');
+    const {token}=await get('/api/pair',gap==='missing player'?{code:invitation.code}:{token:qr});
+    const waiting=await get('/api/state',undefined,token);
+    assert.equal(waiting.waiting,true);
+    assert.equal(waiting.actions,false);
+    if (gap==='same player') {
+      await publish(3);
+      const state=await get('/api/state',undefined,token);
+      assert.equal(state.waiting,false);
+      assert.equal(state.actions,true);
+      await get('/api/unpair',{},token);
+      continue;
+    }
+    if (gap==='changed world') await publish(3,'b');
+    else await publish(5);
+    assert.equal((await request('/api/state',undefined,token)).status,401,gap);
+    const use={id:'item-54',type:'use',quantity:1,expected:3,revision:1,requestId:'a'.repeat(32)};
+    assert.equal((await request('/api/action',use,token)).status,401,gap);
+    await assert.rejects(stat(join(directory,'action-3.req')),{code:'ENOENT'});
+  }
+});
+
+test('action invitations wait for the first export and never grant a future occupant access',async t=>{
+  const {publish,stale,get,request,parentCommand}=await rosterFixture(t);
+  const startup=parentCommand('PAIR 3 1');
+  await publish(3);
+  await startup;
+  const {invitation}=await get('/host/panel');
+  assert.equal(invitation.allow,true);
+  const {token}=await get('/api/pair',{code:invitation.code});
+  assert.equal((await get('/api/state',undefined,token)).actions,true);
+  await get('/api/unpair',{},token);
+  await publish(undefined);
+  // Neither explicit grants nor a host started with --actions can attach
+  // spending access to a player who has not joined yet.
+  for (const body of [{seat:3},{seat:3,allow:true}])
+    assert.equal((await request('/host/invite',body)).status,409);
+  assert.equal((await get('/host/panel')).invitation,null);
+  const standby=(await get('/host/invite',{seat:3,allow:false})).invitation;
+  const session=await get('/api/pair',{code:standby.code});
+  const pairId=(await get('/host/panel')).seats[2].pairId;
+  const grant={seat:3,pairId,allow:true};
+  assert.equal((await request('/host/access',grant)).status,409);
+  await publish(5);
+  const read=()=>get('/api/state',undefined,session.token);
+  assert.equal((await read()).actions,false);
+  await stale();
+  assert.equal((await request('/host/access',grant)).status,409);
+  assert.equal((await request('/host/invite',{seat:2,allow:true})).status,409);
+  await publish(5);
+  assert.equal((await read()).actions,false);
+  await get('/host/access',grant);
+  assert.equal((await read()).actions,true);
 });
 
 test('PC action access is isolated by session, cancellable, and reset on re-pair',async t=>{

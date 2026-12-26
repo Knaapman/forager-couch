@@ -14,6 +14,7 @@ async page=>{
  await mock.setContent('<style>body{background:#2d2843;color:white;font:21px monospace}b{position:absolute;background:#5b576f;display:grid;place-items:center;box-sizing:border-box;border:3px solid #6a6383}aside{position:absolute;left:534px;top:62px;width:346px;height:322px;background:#433d59}</style>Panel test • simulated objects'+Array.from({length:15},(_,i)=>'<b style="left:'+(24+100*(i%5))+'px;top:'+(62+100*Math.floor(i/5))+'px;width:92px;height:92px">'+(i+1)+'</b>').join('')+'<aside>Details</aside>')
  const png=await mock.screenshot();await mock.close()
  let blocked=null,disabled=false,actions=true,count=18,station=0,rev=12,last=null,requests=[],writes=[],errors=[],jobs=[]
+ let stored=8242,recipesOpen=true
  page.on('pageerror',e=>errors.push(String(e)))
  await page.route('**/api/state',async route=>{
   const response=await route.fetch()
@@ -23,6 +24,11 @@ async page=>{
   data.players[0].effects=[{name:'Magic Potion',icon:'potion'},{name:'Shield',icon:'shield',seconds:45}]
   data.items=Array.from({length:27},(_,i)=>({id:'item-'+(54+i),useKind:i===0?1:i===1?2:0,icon:i===0?'berry':'wood',name:i===0?'Berries':i===1?'Potion':'Sample '+i,count:i===2?0:count,category:i<2?'Food':'Materials',description:'Replenishes energy.'}))
   data.recipes=Array.from({length:19},(_,i)=>({id:'item-'+(123+i),icon:'brick',name:i===17?'Brick':'Recipe '+i,station:i>=17?'Furnace':'Workshop',stations:[0,i>=17?station:0,900,0,0],needs:{'item-55':i===18?23:2,'item-54':1}}))
+  // The bag has no item-25 row. Two recipes share one vault balance.
+  const brick=data.recipes[17]
+  Object.assign(brick,{needs:{'item-25':2},stock:{'item-25':stored},ingredientNames:{'item-25':'Clay'}})
+  data.recipes.push({...brick,id:'item-142',name:'Tile',needs:{...brick.needs,'item-55':1},stock:{...brick.stock,'item-55':0}})
+  if(!recipesOpen)data.recipes=[]
   data.buildings=[{id:'structure-3',name:'Furnace',description:'Use heat',needs:{'item-55':3,'item-54':2}}]
   for(let key of ['gear','feats','requests','vault','lands','market'])data[key]=[{name:'Visible '+key,description:'Sample text',icon:'brick'}]
   data.skills=[]
@@ -75,10 +81,33 @@ async page=>{
  if(!requests.at(-1).includes('menu=1&page=1&item=17'))throw Error('did not focus own station '+requests.at(-1))
  await act('pin:item-140')
  await act('findRows');await act('findFilter:At my station');await shot('recipes')
+ await act('findFilter:Ready')
+ if(!await page.locator('[data-act="findRow:item-140"]').count())throw Error('Vault-only recipe missing from Ready')
+ await act('findFilter:Missing')
+ if(await page.locator('[data-act="findRow:item-140"]').count()||
+    !await page.locator('[data-act="findRow:item-142"]').getByText('1 Potion',{exact:true}).count())throw Error('Missing filter ignored inclusive stock or explicit zero')
+ // A recipe with no stock field still uses bag counts from an older host.
  await act('findRow:item-141');await visible();await act('craft:item-141')
  if(!await page.getByText('Missing 5',{exact:true}).count())throw Error('missing deficit')
- await shot('shortage');await act('dismiss');await act('panelItem:17')
+ await shot('shortage');await act('dismiss');await act('panelItem:19');await act('pin:item-142')
+ await act('panelItem:17');await act('craft:item-140')
+ const sheet=page.locator('dialog[open]')
+ if(!await sheet.getByText('Clay',{exact:true}).count()||!await sheet.getByText('8,242 / 2',{exact:true}).count())throw Error('Vault stock missing from recipe details')
+ await act('dismiss');await click('Craft × 1')
+ if(!await sheet.getByText('8,242 / 2',{exact:true}).count())throw Error('Vault stock missing from confirmation')
+ const confirmCraft=sheet.getByRole('button',{name:'Confirm craft × 1',exact:true})
+ await confirmCraft.focus()
+ const originalButton=await confirmCraft.elementHandle()
+ stored+=2
+ await sheet.getByText('8,244 / 2',{exact:true}).waitFor({timeout:2500})
+ await page.waitForTimeout(1300)
+ if(writes.length!==1||!await originalButton.evaluate(el=>el.isConnected&&document.activeElement===el))throw Error('Passive production changed the focused craft review or committed it')
+ // Still above the initial balance, but lower than the amount just displayed.
+ stored--
+ await page.locator('dialog').waitFor({state:'hidden',timeout:2500})
+ if(writes.length!==1)throw Error('Stock changed but a stale craft was sent')
  await click('Craft × 1');await click('Confirm craft × 1');await visible()
+ if(writes[1]?.type!=='craft'||writes[1].id!=='item-140'||writes[1].expected!==451)throw Error('Vault-only craft did not reach the right station')
  jobs=[{seat:1,stationId:451,name:'Brick',station:'Furnace',quantity:1,percent:45,free:false}];station=0
  await page.locator('[data-act="favorite:item-77"]').waitFor({timeout:2500});await visible()
  await shot('work')
@@ -86,7 +115,12 @@ async page=>{
  await page.setViewportSize({width:500,height:270});await act('go:craft');await visible();await shot('small-craft')
  await page.setViewportSize({width:800,height:380})
  if(await page.getByText('Craft × 1').count())throw Error('foreign station craft')
- await act('go:goals');await visible();await act('editPins');await shot('pins');await act('dismiss')
+ await act('go:goals');await visible();await act('editPins');await shot('pins')
+ if(!await sheet.getByText('8,243 / 4',{exact:true}).count())throw Error('Shared storage should only be counted once across pins')
+ recipesOpen=false
+ await sheet.getByText('Need 4',{exact:true}).waitFor({timeout:2500})
+ if(await sheet.getByText(/8,243|Missing/).count())throw Error('Remembered recipe kept stale availability')
+ await act('dismiss')
  for(let n=0;n<9;n++){
   await act('go:more');await visible();await act('panelItem:'+n);await visible()
  }
@@ -103,6 +137,11 @@ async page=>{
  blocked=null;await visible()
  disabled=true
  await page.locator('#slots').waitFor({timeout:5300})
+ actions=true;recipesOpen=true;station=451
+ await page.locator('[data-act="craft:item-140"]').waitFor({timeout:2500})
+ await act('filter:Ready');await act('craft:item-140')
+ if(!await sheet.getByText('8,243 / 2',{exact:true}).count()||!await sheet.getByText('Craft × 1',{exact:true}).count())throw Error('Compact view dropped vault-only craft')
+ await act('dismiss')
  if(issues.length)throw Error('Layout overflow or small tap target '+JSON.stringify(issues))
  if(writes.length!==2||errors.length)throw Error(JSON.stringify({writes,errors}))
  return {issues,requests:requests.length,writes:writes.map(x=>x.type),errors}

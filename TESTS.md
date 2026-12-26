@@ -2,7 +2,15 @@
 
 Steam Forager 4.1.9, Windows build 6160665. The current **Forager-Couch.zip** is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md). Earlier results apply to the builds named in each section.
 
-## Integrated menu verification
+## Alpha 14 verification
+
+Steam Forager ran with four virtual Xbox controllers and one Android 16 emulator in landscape. P2 opened Phones with Select + Start, paired with **Use and craft**, then opened the Forge with LT + A. The phone showed stored Gold Ingots even with none in the backpack. Confirming one Coin queued one job for P2. The game logged one ingot spent (8,253 to 8,252) and the party balance went from 2,699.25 to 2,732.25 after collection.
+
+Disconnecting P2 kept P1, P3 and P4 in their seats. The phone waited, then required a new code when P2 rejoined. After pairing again, P2 used one Meat Skewer from the phone. The stack fell from 186 to 185 and P2 stamina went from 212 to 216. The other three players stayed at 216. Select + B let the guests leave, and stopping sharing closed the phone host. The 14 existing world files matched their pre-test checksums after exit. This run checked live effects. It did not test persistence across a save and reload.
+
+All 23 offline runs passed (946 group results), including 40 installer checks and 25 recognised upgrades. Copies of the installed Alpha 13 files passed upgrade, repeated rollback, reinstall and uninstall. The Steam installation also passed upgrade and rollback. The 21 host and demo tests passed. The native fixtures exercised all 14 menu layouts and verified a Vault-only Coin and a mixed bag and Vault Key. The browser replay checked updated storage counts, a stable confirmation button during automated production and dismissal when a count fell. Tests with physical controllers and a mounted phone over home Wi-Fi are still pending.
+
+## Alpha 13 integrated menu verification
 
 The packaged Alpha 13 build passed all 23 offline runs on Windows, covering 944 group results across builds. The input replay checked both button orders, early release, the three-second threshold and a direct return to play. The timing tests also interrupted the gesture with a focus change, controller change, disconnect, overlay or pause. Two-, three- and four-player simulations kept guests joined during the pairing shortcut and exercised Select + B separately. A legacy settings file retained the other player preferences.
 

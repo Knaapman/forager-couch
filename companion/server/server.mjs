@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { matrix, qrSvg } from './pair-qr.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -97,6 +98,7 @@ export async function start({ game, port = 4173, lan = false, address, now = Dat
   if (lan && !privateIps.includes(ip)) throw new Error('Choose a private LAN IPv4 adapter with --lan --address <IP>.');
   const sessions = new Map(), failures = new Map();
   let invitation, phoneUrl, timer, lastStatus, closed=false;
+  let rosterSeen = false, inviteRevision = 0;
   const servers = [];
   function invitationUrl() { return phoneUrl + '/#pair=' + invitation.token; }
   const bits = url => matrix(url).map(row => row.map(Number).join('')).join('');
@@ -134,6 +136,7 @@ export async function start({ game, port = 4173, lan = false, address, now = Dat
   }
   function sweep() {
     const t = now();
+    if (!rosterSeen && game.diagnostics?.().health === 'ready') rosterSeen = true;
     if (invitation && (invitation.until <= t || differentPlayer(invitation,invitation.seat))) invitation = null;
     for (const [seat, session] of sessions) {
       if (differentPlayer(session,seat)) {
@@ -171,13 +174,15 @@ export async function start({ game, port = 4173, lan = false, address, now = Dat
       fail(401, 'Invalid or expired pairing code. Check the PC.');
     }
     failures.delete(client);
-    const { seat, allow } = invitation;
+    // A code may be redeemed during a brief export gap. Keep the identity
+    // already reviewed on the TV or PC even when no snapshot is available.
+    const { seat, allow, generation, world } = invitation;
     invitation = null;
     const token = secret();
     if (!game.live && game.snapshot(seat).mode === 'tv')
       game.act(seat, {type:'mode',mode:'phone',revision:game.snapshot(seat).revision});
-    sessions.set(seat, {token, last:now(), paired:now(), online:true, generation:game.generation?.(seat),
-      world:game.world?.(), pairId:secret(), actions:allow, permission:0});
+    sessions.set(seat, {token, last:now(), paired:now(), online:true, generation, world,
+      pairId:secret(), actions:allow, permission:0});
     notify();
     return { seat, token };
   }
@@ -189,11 +194,26 @@ export async function start({ game, port = 4173, lan = false, address, now = Dat
     if (path === '/host/invite') {
       if (session) fail(409, 'Disconnect this phone first.');
       if (allow !== undefined && typeof allow !== 'boolean') fail(400,'Invalid permission.');
+      const actions = !!game.live && (allow ?? !!game.actionMode);
+      const revision = ++inviteRevision;
+      if (actions && !rosterSeen && game.diagnostics) {
+        // The helper can start before the first export. Wait inside the TV
+        // command timeout, but never wait for a later occupant of an empty seat.
+        const deadline = performance.now() + 1800;
+        while (!rosterSeen && !closed && revision === inviteRevision && performance.now() < deadline) {
+          await sleep(50);
+          sweep();
+        }
+        if (closed || revision !== inviteRevision || sessions.has(seat))
+          fail(409, 'Pairing changed. Check the player again.');
+      }
+      const generation = game.generation?.(seat);
+      if (actions && generation === undefined) fail(409, 'Join on the TV before allowing actions.');
       invitation = { seat, token:secret(), code:String(randomInt(100000,1000000)), until:now()+120_000,
-        allow:!!game.live && (allow ?? !!game.actionMode), inviteId:secret(),
-        generation:game.generation?.(seat), world:game.world?.() };
+        allow:actions, inviteId:secret(), generation, world:game.world?.() };
     } else if (path === '/host/access') {
       if (!session || !game.live || !pairId || typeof allow !== 'boolean') fail(400,'Choose a paired phone.');
+      if (allow && game.generation?.(seat) === undefined) fail(409, 'Join on the TV before allowing actions.');
       if (session.actions !== allow) {
         session.actions = allow;
         session.permission++;
@@ -201,6 +221,7 @@ export async function start({ game, port = 4173, lan = false, address, now = Dat
       }
     } else {
       if (inviteId !== undefined && invitation?.inviteId !== inviteId) fail(409,'This invitation changed.');
+      ++inviteRevision;
       if (invitation?.seat === seat) invitation = null;
       if (path === '/host/revoke') await release(seat);
     }

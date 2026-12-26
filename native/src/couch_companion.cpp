@@ -131,7 +131,7 @@ bool Capture(yyc::CInstance* first,bool covered,Frame& out) {
         out.items.push_back({item,count,couch_items::Label(first,item),couch_items::ValueLabel(first,item),useKind});
     }
     if(!covered && !party::Fighting()) {
-        out.recipes=couch_craft::VisibleRecipes();
+        out.recipes=couch_craft::VisibleRecipes(first);
         out.jobs=couch_craft::PhoneJobs(first);
         out.buildings=couch_build::VisibleBuildings();
         out.journal=ReadJournal(first);
@@ -292,7 +292,14 @@ std::string Json(const Frame& f) {
         if(!building) {
             stream<<",\"stations\":[0";
             for(int s=1;s<=4;s++) stream<<','<<r.stations[s];
-            stream<<']';
+            stream<<"],\"stock\":{";
+            bool sep=false;
+            for(const auto& [id,qty]:r.stock) {
+                if(sep) stream<<',';
+                stream<<"\"item-"<<id<<"\":"<<qty;
+                sep=true;
+            }
+            stream<<'}';
         }
         if(building)
             stream<<",\"description\":"<<Quote(r.station)<<",\"icon\":\""<<BuildingIcon(r.item)<<"\",\"needs\":{";

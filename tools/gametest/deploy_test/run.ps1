@@ -34,6 +34,8 @@ try {
     . (Join-Path $here '..\..\..\Deploy.ps1')
     # Pin the previous development digest before substituting the fixtures.
     $known = Get-CouchHashes
+    Assert-Fixture ($known.PartyAlpha13 -eq 'DD6B5E2F4023197EF19869973CDCAE5B8DB015E61C1D49F3B7E78642FB2989A6') 'wrong alpha 13 upgrade digest'
+    Assert-Fixture ($known.Phones13 -eq '77C47C2D6D67F388AAEEB45FD24259531D048409054BE890B8ADA75B15E9AA4A') 'wrong alpha 13 phone digest'
     Assert-Fixture ($known.PartyAlpha12 -eq 'BF546C0F5B08A83209A9365A8CFC69780CA2ABED35124A89A559266C03AE444A') 'wrong alpha 12 upgrade digest'
     Assert-Fixture ($known.PartyAlpha11 -eq '975D27C12CB5957D26B51799D323A5D38E55B9FD84A1CF786384D70E333C4BC2') 'wrong alpha 11 upgrade digest'
     Assert-Fixture ($known.PartyAlpha10 -eq '74AC72B0B88AB164063E1D8E0D7089E3BB5E27C1BC202AD18D2B8783BF565917') 'wrong alpha 10 upgrade digest'
@@ -101,6 +103,7 @@ try {
     [IO.File]::WriteAllLines((Join-Path $phoneRoot 'phones.sha256'),[string[]]$phoneList)
     $phones=Join-Path $game 'ForagerCouch.Phones'
     $devBuilds = [ordered]@{
+        partyAlpha13 = '2.0.0-alpha.13-dev'
         partyAlpha12 = '2.0.0-alpha.12-dev'
         partyAlpha11 = '2.0.0-alpha.11-dev'
         partyAlpha10 = '2.0.0-alpha.10-dev'
@@ -188,7 +191,21 @@ try {
         Write-Fixture $dll $production
         Write-Fixture "$dll.sha256" $normal
         Assert-Refused Rollback 'No backup found'
-        if($version -eq 'partyAlpha12'){
+        $stable = $version -eq 'partyAlpha13'
+        if($stable) {
+            # Alpha 13 and the new host occupy the same live directory.
+            $oldCopy=Join-Path $mod 'ForagerCouch.Phones.rollback'
+            $oldPackage=Join-Path $phones 'package.json'
+            [void][IO.Directory]::CreateDirectory($phones)
+            Write-Fixture $oldPackage 'old stable host'
+            $script:fixtureHashes.Phones13=Get-PhoneInventoryDigest (Read-PhoneInventory $game $phones $null)
+            Write-Fixture $oldPackage 'modified'
+            Assert-Refused Install 'phone'
+            Assert-Fixture ((Get-CouchDigest $installed) -eq $digest) 'changed previous host allowed DLL upgrade'
+            Assert-Fixture (([IO.File]::ReadAllText($oldPackage)) -eq 'modified') 'changed previous host overwritten'
+            Assert-Fixture (!(Test-Path -LiteralPath $oldCopy)) 'changed previous host moved to rollback'
+            Write-Fixture $oldPackage 'old stable host'
+        } elseif($version -eq 'partyAlpha12'){
             $oldFolder=Join-Path $game 'ForagerCouch.Phones.12'
             $oldCopy=Join-Path $mod 'ForagerCouch.Phones.12.rollback'
             [void][IO.Directory]::CreateDirectory($oldFolder)
@@ -201,7 +218,10 @@ try {
         }
         Invoke-Fixture
         Assert-Installed $normal
-        if($version -eq 'partyAlpha12'){
+        if($stable) {
+            Assert-Fixture ((Get-PhoneInventoryDigest (Read-PhoneInventory $mod $oldCopy $null)) -eq $script:fixtureHashes.Phones13) 'wrong stable phone backup'
+            Assert-PhoneContents $game $phones (Get-PhoneFiles $mod)
+        } elseif($version -eq 'partyAlpha12'){
             Assert-Fixture ((Test-Path -LiteralPath $oldCopy) -and !(Test-Path -LiteralPath $oldFolder)) 'old phone folder still in game'
         }
         Assert-Fixture ((Get-CouchDigest $copy) -eq $digest) 'wrong development backup'
@@ -212,7 +232,15 @@ try {
         Assert-Refused Rollback 'verified .* backup'
         Assert-Installed $normal
         Write-Fixture $copy $text
-        if($version -eq 'partyAlpha12') {
+        if($stable) {
+            $archivedPackage=Join-Path $oldCopy 'package.json'
+            Write-Fixture $archivedPackage 'modified'
+            Assert-Refused Rollback 'phone'
+            Assert-Installed $normal
+            Assert-PhoneContents $game $phones (Get-PhoneFiles $mod)
+            Assert-Fixture (([IO.File]::ReadAllText($archivedPackage)) -eq 'modified') 'changed phone backup overwritten'
+            Write-Fixture $archivedPackage 'old stable host'
+        } elseif($version -eq 'partyAlpha12') {
             Write-Fixture (Join-Path $oldCopy 'package.json') 'modified'
             Assert-Refused Rollback 'Unrecognised phone contents'
             Assert-Installed $normal
@@ -224,13 +252,33 @@ try {
             Assert-Fixture ((Test-Path -LiteralPath $oldFolder) -and !(Test-Path -LiteralPath $oldCopy)) 'old host missing after rollback'
             Write-Output 'PASS single active phone folder, legacy backup, altered folder preservation and verified rollback'
         }
-        Assert-Fixture (!(Test-Path -LiteralPath $phones)) 'rollback did not restore the old layout'
+        if($stable) {
+            Assert-Fixture (!(Test-Path -LiteralPath $oldCopy)) 'rollback did not consume the stable phone backup'
+            Assert-Fixture ((Get-PhoneInventoryDigest (Read-PhoneInventory $game $phones $null)) -eq $script:fixtureHashes.Phones13) 'stable host was not restored'
+        } else {
+            Assert-Fixture (!(Test-Path -LiteralPath $phones)) 'rollback did not restore the old layout'
+        }
         Invoke-Fixture Rollback
         Assert-Installed $digest
+        if($stable) {
+            Assert-Fixture (!(Test-Path -LiteralPath $oldCopy)) 'repeated rollback recreated the phone backup'
+            Assert-Fixture ((Get-PhoneInventoryDigest (Read-PhoneInventory $game $phones $null)) -eq $script:fixtureHashes.Phones13) 'repeated rollback changed the stable host'
+        }
         Invoke-Fixture
         Assert-Installed $normal
+        if($stable) {
+            Assert-PhoneContents $game $phones (Get-PhoneFiles $mod)
+            Assert-Fixture ((Get-PhoneInventoryDigest (Read-PhoneInventory $mod $oldCopy $null)) -eq $script:fixtureHashes.Phones13) 'reinstall failed to archive the previous stable host'
+        }
         Invoke-Fixture Uninstall
         Assert-Installed ''
+        if($stable) {
+            Assert-Fixture (!(Test-Path -LiteralPath $phones)) 'uninstall left the current host installed'
+            Assert-Fixture ((Get-PhoneInventoryDigest (Read-PhoneInventory $mod $oldCopy $null)) -eq $script:fixtureHashes.Phones13) 'uninstall changed the stable host backup'
+            Remove-Item -LiteralPath $archivedPackage
+            [IO.Directory]::Delete($oldCopy,$false)
+            Write-Output 'PASS stable phone folder upgrade, tamper checks, repeated rollback and reinstall'
+        }
         Assert-Fixture ((Get-CouchDigest $copy) -eq $digest) 'development backup missing after removal'
         Remove-Item -LiteralPath $copy
         Write-Output "PASS $($devBuilds[$version]) upgrade, verified rollback, repeated operations and preserved backup"

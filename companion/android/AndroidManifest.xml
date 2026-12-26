@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.couch.companion" android:versionCode="7" android:versionName="2.0.0-alpha.13">
+    package="local.couch.companion" android:versionCode="8" android:versionName="2.0.0-alpha.14">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <application android:allowBackup="false" android:label="Couch Companion"

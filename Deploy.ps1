@@ -7,6 +7,8 @@ function Get-CouchHashes {
         Runtime = '028B5B7034737B404997F65A9F594100D8CD39E0F138E0AAA56F2C991D16909D'
         Phones11 = '697BEB3B3B77515C0BEE228104B2420B1F219DBC5A7E6FE26AABCE7B4E106B84'
         Phones12 = '2DB75B2FE2CD3E649E1CD7CA717ABE7ADFDD74B1127E54445AC04DA538958F25'
+        Phones13 = '77C47C2D6D67F388AAEEB45FD24259531D048409054BE890B8ADA75B15E9AA4A'
+        PartyAlpha13 = 'DD6B5E2F4023197EF19869973CDCAE5B8DB015E61C1D49F3B7E78642FB2989A6'
         PartyAlpha12 = 'BF546C0F5B08A83209A9365A8CFC69780CA2ABED35124A89A559266C03AE444A'
         PartyAlpha11 = '975D27C12CB5957D26B51799D323A5D38E55B9FD84A1CF786384D70E333C4BC2'
         PartyAlpha10 = '74AC72B0B88AB164063E1D8E0D7089E3BB5E27C1BC202AD18D2B8783BF565917'
@@ -235,7 +237,7 @@ function Assert-PhoneContents([string]$Game,[string]$Dir,[hashtable]$Files) {
         if($Files[$name] -ne $found[$name]){throw "Unknown or changed phone file $name"}
     }
 }
-# Match tools/phone_files.py's sorted, LF-terminated inventory. The two
+# Match tools/phone_files.py's sorted, LF-terminated inventory. The
 # earlier installs have no receipt inside the game directory.
 function Get-PhoneInventoryDigest([hashtable]$Files) {
     [string[]]$paths=@($Files.Keys | ForEach-Object {$_.Replace('\','/')})
@@ -308,17 +310,20 @@ function Move-CouchPhoneFolder([string]$Game,[string]$From,[string]$To,[hashtabl
         }
     }
 }
-function Publish-PhoneFiles([string]$Root,[string]$Game,[bool]$Install,[scriptblock]$Commit) {
+function Publish-PhoneFiles([string]$Root,[string]$Game,[bool]$Install,[scriptblock]$Commit,
+                            [hashtable]$Inventory,[string]$InputDirectory,[switch]$Archive,[switch]$Strict) {
     $folder = Join-Path $Game 'ForagerCouch.Phones'
+    if($Archive) { $folder += '.rollback' }
+    if(!$InputDirectory) { $InputDirectory = Join-Path $Root 'companion' }
     $stage = Join-Path $Game ('.couch-phones-'+[guid]::NewGuid().ToString('N'))
     $present = Test-Path -LiteralPath $folder
     $files = @{}
     if($Install -or $present) {
         try {
-            $files = Get-PhoneFiles $Root
+            $files = if($Inventory){$Inventory}else{Get-PhoneFiles $Root}
             if($present){Assert-PhoneContents $Game $folder $files}
         } catch {
-            if($Install){throw}
+            if($Install -or $Strict -or $Inventory){throw}
             Write-Warning "Leaving modified phone files intact. $_"
             & $Commit
             return
@@ -334,7 +339,7 @@ function Publish-PhoneFiles([string]$Root,[string]$Game,[bool]$Install,[scriptbl
             foreach($rel in $files.Keys) {
                 $target = Join-Path $stage $rel
                 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-                [IO.File]::Copy((Join-Path (Join-Path $Root 'companion') $rel),$target,$false)
+                [IO.File]::Copy((Join-Path $InputDirectory $rel),$target,$false)
             }
             Assert-PhoneContents $Game $stage $files
             Move-CouchPhoneFolder $Game $stage $folder $files
@@ -374,6 +379,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     # releases can share a version string, so identify them only by digest.
     $builds = @(
         @{ Digest=$hashes.Previous; Label='1.2.0'; File='Forager-Couch-1.2.0.rollback' }
+        @{ Digest=$hashes.PartyAlpha13; Label='2.0.0-alpha.13-dev'; File='Forager-Couch-2.0.0-alpha.13-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha12; Label='2.0.0-alpha.12-dev'; File='Forager-Couch-2.0.0-alpha.12-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha11; Label='2.0.0-alpha.11-dev'; File='Forager-Couch-2.0.0-alpha.11-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha10; Label='2.0.0-alpha.10-dev'; File='Forager-Couch-2.0.0-alpha.10-dev.rollback' }
@@ -500,11 +506,37 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
         if($Action -eq 'Rollback' -and $desired -in $hashes.PartyAlpha11,$hashes.PartyAlpha12) {
             Move-PreviousPhones $Root $game $true
         }
-        Publish-PhoneFiles $Root $game ($Action -eq 'Install') {
+        $finish = {
             Assert-CouchClosed
             Publish-CouchFile $file $old $payload $desired {
                 Publish-CouchFile $receipt $receiptBefore $record $receiptAfter
             }
+        }
+        # Alpha 13 was the first host in the stable directory. Use verified
+        # copies and local renames so the extraction can be on another drive.
+        # Each outer operation is undone if any inner step fails.
+        $activeHost = Join-Path $game 'ForagerCouch.Phones'
+        $savedHost = Join-Path $Root 'ForagerCouch.Phones.rollback'
+        if($Action -eq 'Install' -and $old -eq $hashes.PartyAlpha13) {
+            $priorFiles = Read-PhoneInventory $game $activeHost $null
+            if((Get-PhoneInventoryDigest $priorFiles) -ne $hashes.Phones13){throw 'Unrecognised phone contents.'}
+            Assert-CouchClosed
+            $installHost = { Publish-PhoneFiles $Root $found.Path $true $finish }
+            $swapHost = { Publish-PhoneFiles $Root $found.Path $false $installHost -Inventory $priorFiles }
+            Publish-PhoneFiles $Root $Root $true $swapHost -Archive -Inventory $priorFiles -InputDirectory $activeHost
+        } elseif($Action -eq 'Rollback' -and $desired -eq $hashes.PartyAlpha13) {
+            if($old -eq $desired) {
+                & $finish
+            } else {
+                $priorFiles = Read-PhoneInventory $Root $savedHost $null
+                if((Get-PhoneInventoryDigest $priorFiles) -ne $hashes.Phones13){throw 'Unrecognised phone backup.'}
+                Assert-CouchClosed
+                $consumeHost = { Publish-PhoneFiles $Root $Root $false $finish -Archive -Inventory $priorFiles }
+                $restoreHost = { Publish-PhoneFiles $Root $game $true $consumeHost -Inventory $priorFiles -InputDirectory $savedHost }
+                Publish-PhoneFiles $Root $game $false $restoreHost -Strict
+            }
+        } else {
+            Publish-PhoneFiles $Root $game ($Action -eq 'Install') $finish
         }
     } finally {
         Clear-CouchTemporary $payload $desired

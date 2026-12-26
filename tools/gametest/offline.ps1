@@ -33,7 +33,7 @@ try {
     $total+=$recoveryChecks
     $deploy=@(& (Join-Path $PSScriptRoot 'deploy_test\run.ps1'))
     $installedChecks=@($deploy | Where-Object {$_ -match '^PASS'}).Count
-    if($installedChecks -lt 38) { throw 'Offline installer fixture returned too few passing checks' }
+    if($installedChecks -lt 40) { throw 'Offline installer fixture returned too few passing checks' }
     Write-Output "deployment passed $installedChecks groups"
     $total+=$installedChecks
     Write-Output "All $($suites.Count+2) offline runs passed ($total group results across builds). This command checks simulated cases only."

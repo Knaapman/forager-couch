@@ -2,6 +2,74 @@
 #include "couch_craft_test/test.cpp"
 #undef main
 
+static void VaultCrafts() {
+    using namespace sim;
+    using namespace coop;
+    using namespace coop::couch_craft;
+    for(int who=1;who<=4;++who) {
+        party::Clear();party::game={};party::game.online=15;
+        for(int s=1;s<=4;++s) party::Bind(s,s-1);
+        Ready();Reset();
+        structureType=station.kind=other.kind=110;
+        exposeCatalog=true;rowSize=13;
+        // Coin is deliberately off the current four-row TV page. The Key
+        // shares its gold, but neither item has a backpack gold stack.
+        stationOffers=stationOutputs={110,84,112,17,111};
+        prices={{110,{24,4,25,2}},{84,{0,1,1,1}},{112,{30,2,20,1}},
+                {17,{0,1}},{111,{25,1}}};
+        bag={{1,533},{0,2}};
+        vault={{25,8242},{24,100},{0,4}};
+        const auto initial=bag;
+        for(int s=1;s<=4;++s) {
+            party::Scope scope(s);
+            CHECK(Inspect(&p1,s==1?&station:&other,party::Lane(s)));
+        }
+        stockQueries.clear();
+        const auto displayed=VisibleRecipes(&p1);
+        CHECK(displayed.size()==5 && displayed[4].item==111);
+        CHECK(displayed[4].stock.at(25)==8242 && displayed[0].stock.at(25)==8242);
+        CHECK(displayed[0].stock.at(24)==100 && displayed[1].stock.at(0)==6);
+        CHECK(displayed[2].stock.at(30)==0 && displayed[2].stock.at(20)==0);
+        CHECK(stockQueries.size()==6);
+        for(const auto& item:stockQueries) CHECK(item.second==1);
+        const auto& coin=displayed[4];
+        auto& target=who==1?station:other;
+        CHECK(coin.stations[who]==target.id && bag==initial);
+        auto submit=[&] {return PhoneCraft(&p1,who,coin.item,target.id,coin.needs);};
+
+        unreadableStock=25;
+        CHECK(!VisibleRecipes(&p1)[4].stock.count(25) && !submit().empty());
+        unreadableStock=-1;
+        vault.erase(25);
+        CHECK(VisibleRecipes(&p1)[4].stock.at(25)==0 && !submit().empty());
+        vault[25]=8242;
+        prices[111]={25,2};
+        CHECK(!submit().empty());
+        prices[111]={25,1};
+        limit=0;CHECK(!submit().empty());limit=10;
+        CHECK(!target.runs && !debits && !gains && bag==initial && vault.at(25)==8242);
+        CHECK(submit().empty() && target.item==111 && target.runs==1);
+        CHECK(debits==1 && gains==0 && vault.at(25)==8241 && bag==initial && spent.empty());
+        CHECK(!submit().empty() && debits==1);
+        // The other players still have an open catalogue. Their next frame
+        // must read fresh counts, without changing the prior snapshot.
+        CHECK(VisibleRecipes(&p1)[4].stock.at(25)==8241 && coin.stock.at(25)==8242);
+        Finish(target);
+        {
+            party::Scope scope(who);
+            CHECK(Inspect(&p1,&target,party::Lane(who)));
+        }
+        bag[25]=1;
+        const auto rows=VisibleRecipes(&p1);
+        CHECK(rows[0].stock.at(25)==8242 && rows[0].stock.at(24)==100);
+        CHECK(PhoneCraft(&p1,who,110,target.id,rows[0].needs).empty());
+        CHECK(target.item==110 && target.runs==1 && debits==3 && !gains);
+        CHECK(bag==initial && vault.at(25)==8240 && vault.at(24)==96);
+        CHECK(!spent.count(24) && (who==1?spent.empty():spent.at(25)==1));
+    }
+    std::puts("PASS P1-P4 Forge uses Vault totals off-page, rejects stale funds/costs and pays Vault-only Coin or mixed Key once");
+}
+
 int main() {
     using namespace sim;
     using namespace coop;
@@ -19,7 +87,7 @@ int main() {
             party::Scope scope(s);
             CHECK(Inspect(&p1,s==1?&station:&other,party::Lane(s)));
         }
-        auto rows=VisibleRecipes();
+        auto rows=VisibleRecipes(&p1);
         CHECK(rows.size()==3 && rows.front().item==17);
         for(int s=1;s<=4;++s) CHECK(rows.front().stations[s]==(s==1?100:101));
         auto& target=who==1?station:other;
@@ -62,4 +130,5 @@ int main() {
         }
     }
     std::puts("PASS P1-P4 single craft, merged station IDs, stale price, locked row, movement, native overlay, catalogue change and replay");
+    VaultCrafts();
 }

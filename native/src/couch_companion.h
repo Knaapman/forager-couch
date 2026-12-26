@@ -1,5 +1,6 @@
 #pragma once
 #include "yyc.h"
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,6 +14,7 @@ struct Recipe {
     int stations[5]{}; // actual seat number, index zero unused
     int sprite=-1;
     double width=0,height=0;
+    std::map<int,int> stock; // Usable by this recipe, including accessible vaults. Not backpack totals.
 };
 struct Work {
     int seat, stationId, quantity, percent;
@@ -42,7 +44,7 @@ void Pause() noexcept;
 void Suspend() noexcept;
 }
 namespace coop::couch_craft {
-std::vector<companion::Recipe> VisibleRecipes();
+std::vector<companion::Recipe> VisibleRecipes(yyc::CInstance* first);
 std::vector<companion::Work> PhoneJobs(yyc::CInstance* first);
 std::string PhoneCraft(yyc::CInstance* first,int seat,int item,int station,const std::vector<std::pair<int,int>>& needs);
 }

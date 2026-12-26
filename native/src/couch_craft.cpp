@@ -788,11 +788,20 @@ void Learn(CInstance* first,CInstance* second) {
     }
 }
 
+// ItemCount includes accessible Vaults. Cache within a single read pass only,
+// never across game ticks or between a displayed offer and its payment.
+int IngredientCount(CInstance* first,int item,Counts* snapshot=nullptr) {
+    if(!snapshot) return Read(first,kItemCount,item);
+    auto [it,inserted]=snapshot->emplace(item,-1);
+    if(inserted) it->second=Read(first,kItemCount,item);
+    return it->second;
+}
+
 int Available(CInstance* first,const Recipe& recipe,std::vector<int>* stock=nullptr) {
     int n=Read(first,kMaxCraft,recipe.item);
     if(stock) stock->clear();
     for (const auto& entry:recipe.cost) {
-        const int have=Read(first,kItemCount,entry.first);
+        const int have=IngredientCount(first,entry.first);
         if(stock) stock->push_back(have);
         n=entry.second>0?(std::min)(n,have/entry.second):0;
     }
@@ -939,12 +948,7 @@ bool ReadPlan(CInstance* first,Plan& p,Counts* snapshot=nullptr) {
     const bool needNames=p.names.empty();
     for(auto [id,per]:r.cost) {
         if(needNames) p.names.push_back(couch_items::Label(first,id));
-        if(!snapshot) r.stock.push_back(Read(first,kItemCount,id));
-        else {
-            auto [row,added]=snapshot->emplace(id,-1);
-            if(added) row->second=Read(first,kItemCount,id);
-            r.stock.push_back(row->second);
-        }
+        r.stock.push_back(IngredientCount(first,id,snapshot));
     }
     return true;
 }
@@ -2265,14 +2269,15 @@ std::vector<companion::Work> PhoneJobs(CInstance* first) {
     return jobs;
 }
 
-// Copy only rows displayed in an open, verified native catalogue. The
-// companion never opens stations or invokes game scripts to learn recipes.
-std::vector<companion::Recipe> VisibleRecipes() {
+// Copy only rows from an open native catalogue. Read stock on the game
+// thread after copying: a phone can browse beyond the current four TV rows.
+std::vector<companion::Recipe> VisibleRecipes(CInstance* first) {
     std::vector<companion::Recipe> result;
+    if(!first || !LivePlayer(first,Integer(GetBuiltinReal(first,va::YYVar_id)))) return result;
     for(int seat=1;seat<=4;++seat) {
         if(!party::Joined(seat)) continue;
         const auto& ui=StationFor(seat);
-        if(ui.target.id==kNoOne || !ui.nativeCatalog) continue;
+        if(ui.target.id==kNoOne || !ui.nativeCatalog || !Same(FindInstance(ui.target.id),ui.target)) continue;
         const auto* station=stations::Lookup(ui.target.object);
         if(!station) continue;
         const bool browsing=PhoneBrowsing(ui,seat);
@@ -2286,6 +2291,11 @@ std::vector<companion::Recipe> VisibleRecipes() {
             }
             if(browsing && row.recognized && row.cost==it->needs) it->stations[seat]=ui.target.id;
         }
+    }
+    Counts counts;
+    for(auto& recipe:result) for(const auto& ingredient:recipe.needs) {
+        const int amount=IngredientCount(first,ingredient.first,&counts);
+        if(amount>=0) recipe.stock.emplace(ingredient.first,amount);
     }
     return result;
 }

@@ -42,7 +42,8 @@ void MenuPage(Page& page,const Query& q,int seat,const Frame& data) {
             for(auto [id,n]:r.needs) costs[id]+=n;
             bool ready=true;
             for(auto [id,n]:costs) {
-                const int have=stock(id);
+                const auto total=r.stock.find(id);
+                const int have=craft && total!=r.stock.end()?total->second:stock(id);
                 const auto label=data.names.find(id);
                 row.parts.push_back({id,have,n,label==data.names.end()?"material":label->second});
                 if(have<n) ready=false;
@@ -100,17 +101,21 @@ void MenuPage(Page& page,const Query& q,int seat,const Frame& data) {
         }
         break;
     case Goals: {
-        page.title="shopping list";page.caption="in bag / needed";page.empty="pin recipes or buildings";
+        page.title="shopping list";page.caption="available / needed";page.empty="pin recipes or buildings";
         page.total=first;
         for(auto [id,need]:q.goals) {
             int have=0;
             std::string name;
             for(const auto& it:data.items) if(it.item==id) {have=it.count;name=it.name;break;}
+            for(const auto& recipe:data.recipes) {
+                const auto total=recipe.stock.find(id);
+                if(total!=recipe.stock.end()) {have=total->second;break;}
+            }
             const auto info=data.names.find(id);
             if(info!=data.names.end()) name=info->second;
             // Only IDs recognized by the game in this session may draw a sprite.
             Row row{name.empty()?-1:id,name.empty()?"material "+number(id):name,number(have)+"/"+number(need),
-                 have>=need?"ready":"need "+number(need-have),"in bag "+number(have)+"\nneeded "+number(need),
+                 have>=need?"ready":"need "+number(need-have),"available "+number(have)+"\nneeded "+number(need),
                  "includes last seen costs"};
             row.progress=percent(have,need);
             add(std::move(row));

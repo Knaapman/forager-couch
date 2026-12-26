@@ -42,7 +42,7 @@ try{
  assert.equal((await state(a)).vault.length,0)
  assert.equal((await state(b)).vault.length,1)
  for(let menu=0;menu<14;menu++){
-  const path='/api/panel?menu='+menu+'&page=0&item=-1'+(menu===7?'&goals=54:3':'')
+  const path='/api/panel?menu='+menu+'&page=0&item=-1'+(menu===7?'&goals=4:31,54:3':'')
   await until(async()=>{
    const r=await fetch(host.url+path,{headers:{Authorization:'Bearer '+b}})
    if(r.status===204)return false
@@ -73,6 +73,7 @@ try{
  assert.equal(current.items.find(i=>i.id==='item-54').count,23)
  assert.equal(current.items.find(i=>i.id==='item-4').count,3)
  assert.equal(current.recipes[0].stations[1],0)
+ assert.deepEqual(current.recipes[0].stock,{'item-4':82,'item-1':930})
  console.log('PASS concurrent P4 meal and P1 craft, wrong seat and replay rejection')
 }finally{
  await host?.close()

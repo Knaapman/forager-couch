@@ -28,6 +28,10 @@ using namespace yyc;
 double hit[2]={-4,-4},stationGap=27;
 CInstance p1{1,22,0},p2{2,22,100},station{100,110,0},other{101,110,100};
 std::map<int,int> bag;
+// Deliberately absent from Backpack(). ItemCount and RemoveItem can use
+// storage even if there is no corresponding stack in the shared backpack.
+std::map<int,int> vault;
+int unreadableStock=-1;
 std::map<int,int> stockQueries;
 std::map<int,int> spent;
 std::vector<double> cost;
@@ -237,11 +241,14 @@ RValue* __cdecl Item(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
 }
 RValue* __cdecl Stock(CInstance*,CInstance*,RValue* out,int argc,RValue** args) {
     CHECK(!sim::replaced && !sim::p1.asleep);
-    CHECK(argc==1);const auto it=sim::bag.find(int(args[0]->real));
-    ++sim::stockQueries[int(args[0]->real)];
+    CHECK(argc==1);const int id=int(args[0]->real);
+    ++sim::stockQueries[id];
+    if(id==sim::unreadableStock) return out;
     if(sim::debits && sim::fault==116){sim::fault=0;return out;}
     if(sim::debits && sim::fault==117)return out;
-    *out=Real(it==sim::bag.end()?0:it->second);return out;
+    const auto carried=sim::bag.find(id),stored=sim::vault.find(id);
+    *out=Real((carried==sim::bag.end()?0:carried->second)+(stored==sim::vault.end()?0:stored->second));
+    return out;
 }
 RValue* __cdecl Max(CInstance*,CInstance*,RValue* out,int argc,RValue**) {
     CHECK(argc==1);*out=Real(sim::limit);return out;
@@ -251,10 +258,16 @@ RValue* __cdecl Remove(CInstance*,CInstance*,RValue* out,int argc,RValue** args)
     CHECK(argc==2); ++sim::debits;
     const int id=int(args[0]->real);
     if(id!=sim::failItem) {
-        int& qty=sim::bag.at(id);
-        qty-=int(args[1]->real);
-        CHECK(qty>=0);
-        if(!qty) sim::bag.erase(id);
+        int left=int(args[1]->real);
+        for(auto* stock:{&sim::bag,&sim::vault}) {
+            auto it=stock->find(id);
+            if(it==stock->end()) continue;
+            const int used=(std::min)(it->second,left);
+            it->second-=used;left-=used;
+            if(!it->second) stock->erase(it);
+            if(!left) break;
+        }
+        CHECK(!left);
     }
     if(sim::removedOfferOnPayment) sim::stationOffers.clear();
     if(sim::fault==13 && sim::debits==1) sim::replaced=true;
@@ -386,6 +399,7 @@ void Ready() {
     coop::home::Data().items.clear();
     p1={1,22,0};p2={2,22,100};station={100,110,0};other={101,110,100};
     bag={{0,24},{1,20},{3,8},{4,10}}; cost={0,3,1,1,3,1,4,2};
+    vault.clear();unreadableStock=-1;
     missingSlot=menu=locked=failedWrite=brokenBag=replaced=false;
     fresh=0;
     stationOutputs.clear();stationOffers.clear();

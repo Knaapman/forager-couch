@@ -44,7 +44,7 @@ public final class Companion extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(NAVY);
         WebSettings settings = web.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " CouchCompanion/2.0.0-alpha.13");
+        settings.setUserAgentString(settings.getUserAgentString() + " CouchCompanion/2.0.0-alpha.14");
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setJavaScriptEnabled(true);

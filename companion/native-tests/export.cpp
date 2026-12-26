@@ -92,8 +92,9 @@ std::string PhoneCraft(yyc::CInstance*,int seat,int item,int station,const std::
     if(seat!=1 || station!=3001 || item!=23 || needs!=expected || bricks) return "Test order refused.";
     ++bricks;return {};
 }
-std::vector<companion::Recipe> VisibleRecipes() {
+std::vector<companion::Recipe> VisibleRecipes(yyc::CInstance*) {
     companion::Recipe r{23,"Brick","furnace",{{4,1},{1,2}}};
+    r.stock={{4,82},{1,930}};
     if(!bricks) r.stations[1]=3001;
     return {r};
 }
@@ -138,7 +139,12 @@ int simulate(const fs::path& folder){
                 const auto& page=data->pages[4];
                 assert(!page.title.empty() && !page.rows.empty());
                 const auto menu=data->seats[4].menu;
-                if(menu==phone::Goals) assert(page.rows[0].badge=="24/3" && page.rows[0].progress==100);
+                if(menu==phone::Goals) {
+                    assert(page.rows.at(1).badge=="24/3" && page.rows.at(1).progress==100);
+                    assert(page.rows[0].badge=="82/31" && page.rows[0].progress==100);
+                }
+                if(menu==phone::Craft) assert(page.rows[0].parts.at(0).have==930 && page.rows[0].parts.at(1).have==82);
+                if(menu==phone::Build) assert(page.rows[0].parts.at(0).have==12);
                 if(menu==phone::Team) assert(page.rows[0].progress==60 && page.rows[0].stamina==75);
                 if(menu==phone::Bag || menu==phone::Gear)
                     assert(page.rows[0].description.find("quoted")!=std::string::npos);

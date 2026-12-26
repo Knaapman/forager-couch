@@ -1,4 +1,4 @@
-# Forager Couch Companion for Android • 2.0.0-alpha.13
+# Forager Couch Companion for Android • 2.0.0-alpha.14
 
 Install `companion/dist/CouchCompanion.apk` from the built ZIP on Android 8 or later with an up-to-date Android System WebView. You can also download the APK from the TV screen as described below. Choose **Try the offline demo** to explore a sample party without a PC.
 

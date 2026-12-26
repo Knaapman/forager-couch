@@ -2,13 +2,13 @@
 
 One Steam instance, one TV/monitor, up to four local XInput controllers. Windows Steam 4.1.9 build 6160665 only. This is a playtest preview. See the [controller guide](START.md) and [test status](TESTS.md).
 
-Alpha 10 ran at 4K with three virtual controllers in Steam Forager. Earlier previews ran with four virtual controllers. All four players completed land purchases. The family playtest used up to three physical controllers. A session with four physical controllers is still pending.
+Alpha 14 ran in Steam Forager with four virtual controllers and a landscape Android emulator. A guest used food, crafted with stored gold and rejoined after a controller disconnect. The family playtest used up to three physical controllers. A session with four physical controllers is still pending.
 
 ## Install or remove
 
 Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract **Forager-Couch.zip** to a new writable folder and double-click **Install.cmd**. This installs couch co-op and phone menus together. Every menu is usable with a controller. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For other releases, run that version’s uninstaller first.
 
-During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. When upgrading from Alpha 11 or 12 on the same drive, it moves matching older phone folders there for rollback. It leaves changed folders in place. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. Both leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. When upgrading from Alpha 11 or 12 on the same drive, it moves matching older phone folders there for rollback. It leaves changed folders in place. Starting with Alpha 13 the host uses a single folder. An upgrade from Alpha 13 verifies and archives that folder alongside the DLL. Changed files stop the upgrade. Keep the extracted folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. Both leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
 
 The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the DLL and the verified `ForagerCouch.Phones` directory beside Forager.exe and writes a receipt in the package folder. Uninstall and rollback remove the matching phone folder and leave unfamiliar files intact. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
 
@@ -67,7 +67,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.13-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.14-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 
