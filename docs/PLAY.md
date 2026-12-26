@@ -133,3 +133,7 @@ Here P2 opened the chest in the Crystal Cave after defeating the Ice Wizard. The
 [![The Frozen Seal on the shared reward screen](screenshots/seal.jpg)](screenshots/seal.jpg)
 
 **Taking a break?** With menus closed, hold **Select (View/Back)** and press **B** to leave. To open Phones, P2 holds **Select + Start** for three seconds. Press **Start** to rejoin. Save and exit through Forager as usual.
+
+## Earlier releases
+
+[Earlier two-player release](https://github.com/Knaapman/forager-couch/releases/tag/v1.2.0) · [Earlier 1.3.5 development notes](AUDIT-1.3.5.md) · [Alpha 10, before phone menus](https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.10)
