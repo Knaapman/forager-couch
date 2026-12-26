@@ -2,6 +2,51 @@
 #include "couch_craft_test/test.cpp"
 #undef main
 
+static void LastGold() {
+    using namespace sim;
+    using namespace coop;
+    using namespace coop::couch_craft;
+    // Two distinct forges force the second consumer to check materials.
+    // Repeat at the same forge to check that the winning job stays intact.
+    for(int phone:{1,4}) for(bool phoneFirst:{false,true})
+    for(bool stored:{false,true}) for(bool same:{false,true}) {
+        party::Clear();party::game={};party::game.online=15;
+        for(int s=1;s<=4;++s) party::Bind(s,s-1);
+        Ready();Reset();
+        structureType=station.kind=other.kind=110;
+        exposeCatalog=true;rowSize=13;
+        stationOffers=stationOutputs={111};
+        cost={25,1};
+        bag.clear();
+        (stored?vault:bag)[25]=1;
+        if(same) p2.x=0;
+        const int pad=5-phone;
+        // Reset() clears only the selected guest's panel, so drop any older
+        // fixture's P3/P4 catalogue before merging the two new offers.
+        for(int s=2;s<=4;++s) party::As(s,[] {Close(2);});
+        for(int seat:{phone,pad}) {
+            party::Scope scope(seat);
+            CHECK(Inspect(&p1,seat==1 || same?&station:&other,party::Lane(seat)));
+        }
+        const auto offers=VisibleRecipes(&p1);
+        CHECK(offers.size()==1 && offers.front().stock.at(25)==1);
+        const auto& coin=offers.front();
+        CHECK(coin.item==111 && coin.stations[1]==100 && coin.stations[4]==(same?100:101));
+        auto submit=[&] {
+            CHECK(PhoneCraft(&p1,phone,coin.item,coin.stations[phone],coin.needs).empty()==phoneFirst);
+        };
+        if(phoneFirst) submit();
+        party::As(pad,[&] {Press(party::Lane(pad),XINPUT_GAMEPAD_A);});
+        if(!phoneFirst) submit();
+        CHECK(!bag.count(25) && !vault.count(25) && debits==1 && gains==0);
+        const int winner=phoneFirst?phone:pad;
+        CHECK(station.runs+other.runs==1 && (winner==1 || same?station:other).item==111);
+        const auto jobs=PhoneJobs(&p1);
+        CHECK(jobs.size()==1 && jobs.front().seat==winner && jobs.front().quantity==1);
+    }
+    std::puts("PASS last pack or Vault gold funds one phone or controller job in either order at one or two forges");
+}
+
 static void VaultCrafts() {
     using namespace sim;
     using namespace coop;
@@ -130,5 +175,6 @@ int main() {
         }
     }
     std::puts("PASS P1-P4 single craft, merged station IDs, stale price, locked row, movement, native overlay, catalogue change and replay");
+    LastGold();
     VaultCrafts();
 }

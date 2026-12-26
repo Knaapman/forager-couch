@@ -189,14 +189,14 @@ function lost(e){
 async function poll(){
  if(document.hidden||polling||busy||(!local&&!token))return
  const id=epoch
- polling=true
+ const read=polling=Symbol()
  try{
   const next=local?local.snapshot(seat):await request('state')
-  if(id!==epoch)return
+  if(id!==epoch||polling!==read||document.hidden)return
   const wasOffline=offline
   offline=false;state=prepareLive(next);followStation();updateWork();render(wasOffline)
- }catch(e){if(id===epoch){if(local||!e.status&&e instanceof ReferenceError)throw e;lost(e)}}
- finally{polling=false}
+ }catch(e){if(id===epoch&&polling===read){if(local||!e.status&&e instanceof ReferenceError)throw e;lost(e)}}
+ finally{if(polling===read)polling=false}
 }
 async function send(type,id,extra={}){
  if(!state||busy||offline)return
@@ -929,10 +929,22 @@ for(const event of ['pointerup','pointercancel','lostpointercapture','keyup','bl
 document.addEventListener('contextmenu',e=>{if(e.target.closest('.hold'))e.preventDefault()})
 dialog.addEventListener('cancel',dismiss)
 dialog.addEventListener('click',e=>{if(e.target===dialog&&e.clientY<dialog.getBoundingClientRect().top)dismiss()})
+// Retire an in-flight read before reconnecting. A delayed pre-loss response
+// must never restore the old confirmation or replace the new player's menu.
+// Action requests have their own epoch and are never retried here.
+function suspendLive(){
+ if(!token||local)return
+ polling=false
+ lost({})
+}
+window.addEventListener('offline',suspendLive)
+window.addEventListener('online',()=>{if(token&&!local)poll()})
 document.addEventListener('visibilitychange',()=>{
  stopHold()
- if(document.hidden){pausePanel();if(modal?.intent)dismiss()}
- else poll()
+ if(document.hidden){
+  if(token&&!local)suspendLive()
+  else{pausePanel();if(modal?.intent)dismiss()}
+ }else poll()
 })
 document.addEventListener('click',e=>{
  const btn=e.target.closest('[data-act]')

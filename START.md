@@ -123,6 +123,31 @@ During a recognized boss fight, personal menus close. You can dismiss existing d
 
 **Rescue** starts with **12 seconds** per fallen player by default. A distant fallen guest can hold **LT + B for 1.5 seconds** to return to a standing P1. This uses rescue time. A teammate still needs to stand beside them, release **A**, then **hold A for 1.5 seconds**. Two helpers can revive different players at once. If everyone falls or a timer expires, Forager handles defeat. Combat presets can change the time limit.
 
+## What each player can do
+
+| Activity | P1 | P2 | P3 and P4 |
+| --- | --- | --- | --- |
+| Move, fight, gather, rescue, check supplies, build and quick craft | Yes | Yes | Yes |
+| Choose a tool | Forager toolbar | Guest belt | Guest belt |
+| Phone menus and approved actions | Own seat | Own seat | Own seat |
+| Open co-op settings or manage phones | — | Yes | — |
+| Open the full game menu from the pack | Yes | Yes | — |
+| Shared dialogue | Leads for P3 and P4 | Can interact | Can initiate, P1 responds |
+
+Guest belts cover the pickaxe, sword, bow, shovel, lightning, ice and fire rods, supported foods and Healing Potions. The world, crafting ingredients and progress on shared goals belong to the party.
+
+## Ten-minute family playtest
+
+Use a backed-up world. Keep one player on controller alone and mount a phone in landscape for another. Use four pads if available.
+
+1. Have everyone join. Give one guest a different tool. Check that each person can find their hearts and stamina on the TV.
+2. While someone explores, browse the phone and open a different backpack on a controller. Try using the last serving from both. Only one player should benefit. Check a station recipe against the remaining stock.
+3. Walk apart until the camera splits. Unplug P2, then have P3 mark an island. Check the name and the view. Reconnect P2 and check who each controller moves.
+4. Turn off Wi-Fi during a phone confirmation. Reconnect and check the counts before choosing again. Nothing should be sent automatically. Keep playing on the controller.
+5. Regroup and follow the save steps below. Restart Forager, load the same world and rejoin. Check tools, supplies and the crafted result together.
+
+If something looks wrong, note the player number, button or phone action, and what everyone saw. Ask each player which moment was hardest to follow.
+
 ## Balance and local measurements
 
 - By default eligible manual XP is multiplied by **5/9** while joined. This means 80% extra work per level for the party, regardless of how many players join. Recognized mining rod XP stays at full value. Solo XP is unchanged.

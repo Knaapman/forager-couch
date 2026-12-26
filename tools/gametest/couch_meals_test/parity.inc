@@ -394,6 +394,23 @@ void Run(){
     puts("PASS P1-P4 41 gear slots and 103 feats each hidden and revealed, native icons, requirements, progress and rewards");
     puts("PASS P1-P4 319 synthetic item rows including zero and fractional prices, quantities, duplicate stacks and wrapping");
     Requests();
+    for(int reader:{3,4}) {
+        party::Scope scope(reader);
+        fake::menuSeat=reader;
+        Tap(up);
+        CHECK(ci::BagOpen(2) && !TravelBlockedByPanel(2));
+        for(int other:{2,7-reader}){
+            party::Scope visit(other);
+            CHECK(TravelBlockedByPanel(1) && TravelBlockedByPanel(2));
+            CHECK(party::Seat()==other);
+        }
+        party::Leave(2);
+        CHECK(TravelBlockedByPanel(1) && party::Seat()==reader);
+        Close();
+        CHECK(!TravelBlockedByPanel(1));
+        party::Bind(2,1);
+    }
+    puts("PASS all joined guest panels block shared doors until closed, even without P2");
     CHECK(fake::debits==spent && fake::purchases==purchased);
     fake::menuSurvey=false;
 }

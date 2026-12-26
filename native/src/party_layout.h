@@ -67,6 +67,7 @@ struct Solver {
     int capacity;
     Plan best{};
     const Plan* anchors=nullptr;
+    bool rosterChange=false;
     Cost cost{};
     bool found=false,lockOrientation=false,actorBounds=false,protectReaderReunions=true;
     // The same partial group in one of 17 rectangles occurs repeatedly.
@@ -148,10 +149,12 @@ struct Solver {
             // A child cut from its old pane retains full overlap. A party
             // losing a member should keep everyone else on their edges.
             bool intact=false;
+            int previousGroups=0;
             if(anchors) for(int j=0;j<anchors->Count();++j) {
                 const auto before=anchors->members[j];
                 const int common=group[m&before].count;
                 if(!common) continue;
+                ++previousGroups;
                 intact|=m==before;
                 const Rect old=anchors->Tile(j);
                 const double overlapX=(std::min)(a.x+a.w,old.x+old.w)-(std::max)(a.x,old.x);
@@ -189,7 +192,7 @@ struct Solver {
             }
             // An unchanged group near the outer edge must not prevent a
             // separate, tightly clustered pair from reuniting.
-            if(!intact) c.merging=(std::max)({c.merging,dx,dy});
+            if(!intact && (!rosterChange || previousGroups>1)) c.merging=(std::max)({c.merging,dx,dy});
         }
         // Preserve the original dividing line through a temporary third
         // pane. A T formed from a four-way grid has no preferred axis.
@@ -323,7 +326,11 @@ struct Tracker {
             current=s.best;preferredCut=s.Cut(current);return keep();
         };
         if(changed) {
-            s.Solve(1.);
+            // A controller change must update membership immediately, but
+            // shouldn't briefly collapse separated groups near a split.
+            // New seats alone can still share any pane that fits.
+            s.rosterChange=true;
+            s.Solve(.76);
             if(!s.found) {
                 s.protectReaderReunions=false;
                 s.Solve(1.);

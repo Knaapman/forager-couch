@@ -7,7 +7,7 @@ import runpy
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-version = 'couch-2.0.0-alpha.14-dev'
+version = 'couch-2.0.0-alpha.15-dev'
 names = set("""
 COUCH.md START.md TESTS.md Deploy.ps1 Install.cmd Uninstall.cmd Rollback.cmd LICENSE
 tools/gametest/deploy_test/run.ps1 tools/gametest/deploy_test/README.md tools/gametest/deploy_test/package_test.py

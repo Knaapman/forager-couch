@@ -74,7 +74,7 @@ fs::path partyPath;
 #endif
 bool expanded=false, expanding=false;
 unsigned inDungeonSeats=0;
-bool dirty=false, blocked=false, inDungeon=false;
+bool dirty=false, blocked=false, inDungeon=false, stampPending=false;
 int slot=-1;
 DWORD account=0, firstUser=0;
 bool unverifiedJoin=false;
@@ -741,6 +741,9 @@ void Flush(bool final=false){
     identityWarned=false;
     const auto current=WorldStamp(final);
     if(!current) { Waiting(); return; }
+    // A native solo save can advance the world even after every guest left.
+    // If its matching metadata cannot commit, include it in exit recovery.
+    stampPending=!dirty && stamp!=current;
     if(!dirty && stamp==current) {
         if(pendingWarned) ProfileNotice("P2 profile saved");
         pendingWarned=false;
@@ -757,6 +760,7 @@ void Flush(bool final=false){
     } else bytes=Serialize(current);
     if(Commit(bytes,!dirty)) {
         stamp=current;
+        stampPending=false;
         if(pendingWarned) ProfileNotice("P2 profile saved");
         pendingWarned=false;
         if(dirty && !Config().progression) for(auto& data:guests) {
@@ -923,7 +927,7 @@ void EndSession(){
     if(slot<0) return;
     if(path.empty() && dirty) Bind();
     Flush(true);
-    if(dirty){
+    if(dirty || stampPending){
         const bool kept=Rescue();
         Log("couch: final profile write failed for slot %d, manual recovery copy %s",slot,kept?"saved":"unavailable");
         if(account && Account()==account){
@@ -939,7 +943,7 @@ void EndSession(){
     backupAt=0;backupWarned=identityWarned=writeWarned=previousWarned=false;
     inDungeon=false;
     firstUser=0;unverifiedJoin=false;
-    slot=-1;account=0;dirty=blocked=false;next=0;path.clear();committed.clear();guests={};
+    slot=-1;account=0;dirty=blocked=stampPending=false;next=0;path.clear();committed.clear();guests={};
 #ifdef COUCH_FOUR
     partyPath.clear();
 #endif

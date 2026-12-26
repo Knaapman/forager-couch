@@ -872,6 +872,20 @@ Trip trip;
 int FirstGuest() {
     return party::Joined(2)?2:party::Joined(3)?3:party::Joined(4)?4:2;
 }
+bool OtherTravelPanel(int owner) {
+#ifdef COUCH_FOUR
+    const int initiator=party::Owner(owner);
+    if(initiator!=1 && BagOpen(1)) return true;
+    for(int seat=2;seat<=4;++seat) {
+        if(seat==initiator || !party::Joined(seat)) continue;
+        party::Scope scope(seat);
+        if(BagOpen(2)) return true;
+    }
+    return false;
+#else
+    return BagOpen(3-owner);
+#endif
+}
 bool ServingTrip() {
     return trip.owner && trip.service==party::Seat() && trip.roster==party::revision;
 }
@@ -907,7 +921,7 @@ bool Route(CInstance* first,CInstance* actor,CInstance* target,int owner,Offer& 
         return true;
     }
     out.kind=Interaction::Door;
-    if(transitionDelay || BagOpen(3-owner)) return false;
+    if(transitionDelay || OtherTravelPanel(owner)) return false;
     const auto* name=DoorName(out.room,out.object);
     if(!name || out.id<=0 || FindInstance(out.id)!=target ||
        out.room!=int(GetBuiltinReal(actor,va::YYVar_room))) return false;
@@ -945,7 +959,7 @@ void StartTrip(CInstance* first,CInstance* actor,CInstance* target,int owner,int
         trip.held=trip.clock.Step(0);
     }
     else if(HeldStation(request.object)) home::Notify("action unavailable",owner);
-    else if(BagOpen(3-owner)) home::Notify("close panels to travel",owner);
+    else if(OtherTravelPanel(owner)) home::Notify("close panels to travel",owner);
     else home::Notify("approach the doorway",owner);
 }
 

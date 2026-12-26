@@ -333,7 +333,18 @@ namespace coop::home {
 Settings& Config(){static Settings s;return s;}
 Partner& Data(){static Partner p;return p;}
 bool SettingsOpen(){return sim::settings;}
+#ifdef COUCH_FOUR
+std::string markerAuthor;
+unsigned markerReaders=0;
+void Notify(const std::string& msg,int who){
+    if(msg.find("marked an island")!=std::string::npos){
+        markerAuthor=msg;
+        markerReaders|=1u<<(OwnerSeat(who)-1);
+    }
+}
+#else
 void Notify(const std::string&,int){}
+#endif
 void SaveSettings(){}
 int Color(int n){return n;}
 void Draw(yyc::CInstance*,int m,int){

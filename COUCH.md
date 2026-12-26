@@ -2,7 +2,7 @@
 
 One Steam instance, one TV/monitor, up to four local XInput controllers. Windows Steam 4.1.9 build 6160665 only. This is a playtest preview. See the [controller guide](START.md) and [test status](TESTS.md).
 
-Alpha 14 ran in Steam Forager with four virtual controllers and a landscape Android emulator. A guest used food, crafted with stored gold and rejoined after a controller disconnect. The family playtest used up to three physical controllers. A session with four physical controllers is still pending.
+Alpha 15 adds save recovery and improves camera and phone behavior after a disconnect. See [what each player can do](START.md#what-each-player-can-do) and the [family playtest](START.md#ten-minute-family-playtest). The family playtest used up to three physical controllers. A session with four physical controllers is still pending.
 
 ## Install or remove
 
@@ -67,7 +67,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.14-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.15-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 

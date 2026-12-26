@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <strong>Alpha 14 · Windows playtest source</strong><br>
-  <a href="COUCH.md#rebuild">Build Alpha 14</a> · <a href="#quick-start">Quick start</a> · <a href="START.md">Controller guide</a> · <a href="#help-playtest">Help playtest</a> · <a href="TESTS.md">Test results</a>
+  <strong>Alpha 15 · Windows playtest source</strong><br>
+  <a href="COUCH.md#rebuild">Build Alpha 15</a> · <a href="#quick-start">Quick start</a> · <a href="START.md">Controller guide</a> · <a href="#help-playtest">Help playtest</a> · <a href="TESTS.md">Test results</a>
 </p>
 
 [![Four players explore in separate views. Small colored arrows point to teammates.](docs/screenshots/party-arrows.png)](docs/screenshots/party-arrows.png)
@@ -16,7 +16,7 @@ Play together on one camera and split into as many as four views when you spread
 
 **Phone menus are built into Forager Couch.** Browse the shared backpack, search item descriptions, pin recipes and follow a crafting station on your phone. The rest of the party can keep using the TV menus. Everyone's health, stamina and status stay visible on the TV. Dialogue and story stay there too. [Phone controls](companion/README.md)
 
-**Playtest status.** Alpha 14 ran in Steam Forager with four virtual Xbox controllers and an Android emulator. A paired guest used food and crafted at a Forge with gold from storage. Physical controllers and a mounted Android phone still need a playtest together. The [earlier Alpha 10 Windows download](https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.10) predates phone support. [What we tested and what remains](TESTS.md)
+**Playtest status.** Alpha 15 adds save recovery, smoother camera changes when a controller drops and safer phone reconnects. Physical controllers and a mounted Android phone still need a playtest together. The [earlier Alpha 10 Windows download](https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.10) predates phone support. [What we tested and what remains](TESTS.md)
 
 ## Quick start
 

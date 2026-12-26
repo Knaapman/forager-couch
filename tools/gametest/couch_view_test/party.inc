@@ -98,6 +98,16 @@ int main(int argc,char** argv) {
 #include "routes.inc"
     }
     party::Bind(2,1);party::Bind(3,2);party::Bind(4,3);
+    for(int author:{1,2,3,4}) {
+        party::Scope scope(author);
+        const int lane=author==1?1:2;
+        home::markerReaders=0;
+        CHECK(couch_land::ToggleMarker(lane,12));
+        CHECK(home::markerAuthor=="player "+std::to_string(author)+" marked an island");
+        CHECK(home::markerReaders==(15u^(1u<<(author-1))));
+        CHECK(!couch_land::ToggleMarker(lane,12));
+    }
+    puts("PASS island markers identify their real author to every other seat");
     const auto record=[&]() {
         std::printf("[[");
         for(int i=0;i<4;++i)
@@ -595,6 +605,26 @@ int main(int argc,char** argv) {
     {
         // A grouped dock may change sides even if the rectangle is the
         // same. Include membership in the reader's continuity check.
+        // At 128 units the old views fit together but are outside the
+        // normal reunion threshold. A dropout must not collapse them.
+        for(int hz:{30,60,120}) {
+            spatial::Frame f{};
+            f.seconds=1./hz;
+            f.active=7;
+            f.actor[2]={128,0};
+            spatial::Tracker t;
+            t.Resume(spatial::Plan{1,{3,12}},15);
+            auto step=[&](){spatial::Solver s(f,4);return t.Update(s);};
+            const auto sparse=step();
+            CHECK(sparse.Count()==2 && sparse.members[0]==3 && sparse.members[1]==4);
+            f.actor[3]={128,0};
+            f.active=15;
+            CHECK(step().Count()==2);
+            f.actor[2]=f.actor[3]={60,0};
+            for(int i=0;i<hz;++i) step();
+            CHECK(t.current.Count()==1 && t.current.members[0]==15);
+        }
+        puts("PASS drop and rejoin near a split preserve panes until a real reunion at 30/60/120 Hz");
         const spatial::Plan paired{2,{9,6}};
         const spatial::Plan crossed{2,{13,2}};
         auto readers=layout.frame;

@@ -227,3 +227,32 @@ home::BeginFrame(nullptr);
 checkSeat(3,third);
 home::EndSession();
 std::cout<<"PASS external party edits are preserved, failed final writes rescued together without automatic import\n";
+
+// No guest is dirty, but the game changed the slot while a profile writer
+// held the lock. A lost world association must be recoverable too.
+home::BeginFrame(nullptr);
+put(native,worldBytes("new solo save"));
+{
+    home::ProfileLock competing;
+    CHECK(competing.handle!=INVALID_HANDLE_VALUE);
+    home::Flush();
+    CHECK(home::stampPending && !home::dirty);
+    home::EndSession();
+}
+CHECK(!home::stampPending && readBytes(partyPath)==validParty);
+int matchingRescues=0;
+for(const auto& item:fs::directory_iterator(recovery)){
+    if(item.path().filename().string().find("party-recovery-")!=0) continue;
+    home::Guests copy{};
+    uint64_t bound=1;
+    CHECK(home::ParseRecord(readBytes(item.path()),copy,true,&bound) && !bound);
+    if(copy[0].items==p2.items && copy[1].items==third.items && copy[2].items==p4.items)
+        ++matchingRescues;
+}
+CHECK(matchingRescues==1);
+put(native,worldBytes("party solo save"));
+home::BeginFrame(nullptr);
+checkSeat(3,third);
+CHECK(home::path==partyPath && !home::blocked);
+home::EndSession();
+std::cout<<"PASS failed solo world stamp update preserves all three guest records for recovery\n";

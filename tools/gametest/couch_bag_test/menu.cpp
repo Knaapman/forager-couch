@@ -24,6 +24,9 @@ void HudOffer(int owner) {
     offer.end=GetTickCount64()+2400;
     offer.text="fixture confirmation";
 }
+#ifdef COUCH_FOUR
+bool TravelBlockedByPanel(int lane){return coop::couch_items::OtherTravelPanel(lane);}
+#endif
 bool HudOfferSeen(){
     using namespace coop::couch_items;
     return trip.owner?trip.offer.shown:pendingUse.shown;

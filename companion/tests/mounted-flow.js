@@ -71,6 +71,24 @@ async page=>{
  await act('findRows');await act('findFilter:Favorites');await shot('starred')
  await act('findRow:item-54');await visible()
  await act('readPanel');await shot('read');await act('dismiss')
+ await click('Eat × 1')
+ let release
+ const held=new Promise(resolve=>{release=resolve})
+ let started
+ const beforeLoss=new Promise(resolve=>{started=resolve})
+ await page.route('**/api/state',async route=>{
+  started()
+  await held
+  await route.fulfill({status:401,json:{message:'Retired read'}})
+ },{times:1})
+ await beforeLoss
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
+ if(await page.locator('dialog[open]').count()||writes.length)throw Error('Stale action survived connection loss')
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+ await visible()
+ release()
+ await page.waitForTimeout(200)
+ if(await page.locator('#pair,dialog[open]').count()||writes.length)throw Error('Stale read invalidated reconnection')
  await click('Eat × 1');await click('Cancel');await click('Eat × 1');await click('Confirm eat × 1');await visible()
  await act('findRows');await page.locator('#findTerm').fill('Sample 23');await act('findRow:item-77')
  await visible()

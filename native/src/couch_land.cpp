@@ -341,6 +341,17 @@ bool ToggleMarker(int owner,int tile) {
     if(Marker(owner)==tile) pin={};
     else {
         pin={tile,GetTickCount64()+30000};
+#ifdef COUCH_FOUR
+        if(party::Extended()) {
+            const int author=party::Owner(owner);
+            // Notify resolves lane 2 through the current guest. Send the
+            // real seat number in the text, even when P2 has disconnected.
+            const auto message="player "+std::to_string(author)+" marked an island";
+            party::Scope primary(2);
+            for(int seat=1;seat<=4;++seat)
+                if(seat!=author && party::Joined(seat)) home::Notify(message,seat);
+        } else
+#endif
         home::Notify(owner==1?"p1 marked an island":"p2 marked an island",3-owner);
     }
     Log("couch: P%d island marker %d",party::Owner(owner),pin.tile);

@@ -1,4 +1,4 @@
-# Forager Couch • Alpha 14 phone host
+# Forager Couch • Alpha 15 phone host
 
 1. In a co-op world, use **Player 2’s controller**. Hold **Select (View) + Start** for **3 seconds**.
 2. Press **A** to start sharing. Press **Y** for the optional Android app download. You can also pair directly in a phone browser.
@@ -11,7 +11,7 @@ The optional PC screen is **Forager Couch · Pair phones**. Find the card matchi
 
 ## Standalone host for development
 
-Use Node.js 22 from the companion directory. Alpha 14 only exports to a session started from Phones. Standalone live commands below are for synthetic exporters or compatible earlier development builds. The bundled launcher handles startup for regular play. All server imports are local files or standard Node modules. The host does not start Forager, install a mod, change the firewall or create a background service. An optional `--open` switch opens the local pairing page on Windows.
+Use Node.js 22 from the companion directory. Alpha 15 only exports to a session started from Phones. Standalone live commands below are for synthetic exporters or compatible earlier development builds. The bundled launcher handles startup for regular play. All server imports are local files or standard Node modules. The host does not start Forager, install a mod, change the firewall or create a background service. An optional `--open` switch opens the local pairing page on Windows.
 
 | Command | Result |
 | --- | --- |
@@ -27,7 +27,7 @@ The PC-only mode offers **Open on this PC** for testing. Choose a different port
 
 ## Embedded launcher
 
-The launcher uses `--lan --live --parent PID` with optional `--actions`. The host accepts an Alpha 14 snapshot only when its producerPid matches this game process, panels equals 1 and worldSession is a 32-character lowercase hexadecimal string. The PID stays on the PC. A spending invitation requires a joined player. The host checks both the player generation and the world even if a phone redeems its code between two game updates. The launcher can open the pairing page at `http://127.0.0.1:PORT/host` using the port in the ready URL. The host stops on stdin EOF, parent process exit or **Stop sharing** on the PC. Stopping phone sharing leaves the game running.
+The launcher uses `--lan --live --parent PID` with optional `--actions`. The host accepts an Alpha 15 snapshot only when its producerPid matches this game process, panels equals 1 and worldSession is a 32-character lowercase hexadecimal string. The PID stays on the PC. A spending invitation requires a joined player. The host checks both the player generation and the world even if a phone redeems its code between two game updates. The launcher can open the pairing page at `http://127.0.0.1:PORT/host` using the port in the ready URL. The host stops on stdin EOF, parent process exit or **Stop sharing** on the PC. Stopping phone sharing leaves the game running.
 
 The game sends one line at a time through the private parent pipe. N is a player number from 1 to 4. P is 0 for view only or 1 for use and craft.
 

@@ -364,6 +364,7 @@ void Test() {
 } // namespace sigils
 
 #ifdef COUCH_FOUR
+bool TravelBlockedByPanel(int);
 #include "parity.inc"
 #endif
 int main() {

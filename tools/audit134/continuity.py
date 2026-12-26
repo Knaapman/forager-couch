@@ -144,6 +144,7 @@ def settings():
     }
     return 0;
 }
+#include "phone_fixture.h"
 """
     cmd=(fixture/"run.cmd").read_text(encoding="utf-8-sig")
     cmd=cmd.split("cl /nologo")[0]+cmd[cmd.index('set "SRC='):]
@@ -151,6 +152,7 @@ def settings():
         tmp=Path(work)
         for name in ("test.cpp","menu.cpp"):
             (tmp/name).write_bytes((fixture/name).read_bytes())
+        (tmp/"phone_fixture.h").write_bytes((fixture.parent/"phone_fixture.h").read_bytes())
         (tmp/"flow.cpp").write_text(flow,encoding="utf8")
         (tmp/"probe.cmd").write_text(cmd,encoding="ascii")
         env=dict(os.environ,TMP=work,TEMP=work,LOCALAPPDATA=work)

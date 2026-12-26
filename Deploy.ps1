@@ -7,6 +7,8 @@ function Get-CouchHashes {
         Runtime = '028B5B7034737B404997F65A9F594100D8CD39E0F138E0AAA56F2C991D16909D'
         Phones11 = '697BEB3B3B77515C0BEE228104B2420B1F219DBC5A7E6FE26AABCE7B4E106B84'
         Phones12 = '2DB75B2FE2CD3E649E1CD7CA717ABE7ADFDD74B1127E54445AC04DA538958F25'
+        Phones14 = 'A8EFDC4DC1E11804B7478C50198F6693DB2A0F75831EDF365EA247135740CE54'
+        PartyAlpha14 = 'C5902482E293F9667D40786938F1CD73E558025C98A67FEBE1F17E7AE3EEDE62'
         Phones13 = '77C47C2D6D67F388AAEEB45FD24259531D048409054BE890B8ADA75B15E9AA4A'
         PartyAlpha13 = 'DD6B5E2F4023197EF19869973CDCAE5B8DB015E61C1D49F3B7E78642FB2989A6'
         PartyAlpha12 = 'BF546C0F5B08A83209A9365A8CFC69780CA2ABED35124A89A559266C03AE444A'
@@ -379,6 +381,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     # releases can share a version string, so identify them only by digest.
     $builds = @(
         @{ Digest=$hashes.Previous; Label='1.2.0'; File='Forager-Couch-1.2.0.rollback' }
+        @{ Digest=$hashes.PartyAlpha14; Label='2.0.0-alpha.14-dev'; File='Forager-Couch-2.0.0-alpha.14-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha13; Label='2.0.0-alpha.13-dev'; File='Forager-Couch-2.0.0-alpha.13-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha12; Label='2.0.0-alpha.12-dev'; File='Forager-Couch-2.0.0-alpha.12-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha11; Label='2.0.0-alpha.11-dev'; File='Forager-Couch-2.0.0-alpha.11-dev.rollback' }
@@ -517,19 +520,22 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
         # Each outer operation is undone if any inner step fails.
         $activeHost = Join-Path $game 'ForagerCouch.Phones'
         $savedHost = Join-Path $Root 'ForagerCouch.Phones.rollback'
-        if($Action -eq 'Install' -and $old -eq $hashes.PartyAlpha13) {
+        $priorDigest = if($Action -eq 'Install') { $old } else { $desired }
+        $priorPhones = if($priorDigest -eq $hashes.PartyAlpha14) { $hashes.Phones14 }
+                       elseif($priorDigest -eq $hashes.PartyAlpha13) { $hashes.Phones13 }
+        if($Action -eq 'Install' -and $priorPhones) {
             $priorFiles = Read-PhoneInventory $game $activeHost $null
-            if((Get-PhoneInventoryDigest $priorFiles) -ne $hashes.Phones13){throw 'Unrecognised phone contents.'}
+            if((Get-PhoneInventoryDigest $priorFiles) -ne $priorPhones){throw 'Unrecognised phone contents.'}
             Assert-CouchClosed
             $installHost = { Publish-PhoneFiles $Root $found.Path $true $finish }
             $swapHost = { Publish-PhoneFiles $Root $found.Path $false $installHost -Inventory $priorFiles }
             Publish-PhoneFiles $Root $Root $true $swapHost -Archive -Inventory $priorFiles -InputDirectory $activeHost
-        } elseif($Action -eq 'Rollback' -and $desired -eq $hashes.PartyAlpha13) {
+        } elseif($Action -eq 'Rollback' -and $priorPhones) {
             if($old -eq $desired) {
                 & $finish
             } else {
                 $priorFiles = Read-PhoneInventory $Root $savedHost $null
-                if((Get-PhoneInventoryDigest $priorFiles) -ne $hashes.Phones13){throw 'Unrecognised phone backup.'}
+                if((Get-PhoneInventoryDigest $priorFiles) -ne $priorPhones){throw 'Unrecognised phone backup.'}
                 Assert-CouchClosed
                 $consumeHost = { Publish-PhoneFiles $Root $Root $false $finish -Archive -Inventory $priorFiles }
                 $restoreHost = { Publish-PhoneFiles $Root $game $true $consumeHost -Inventory $priorFiles -InputDirectory $savedHost }
