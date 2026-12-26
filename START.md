@@ -93,6 +93,8 @@ Highlight a **Healing Potion** or regular food in the shared backpack and press 
 
 **Production.** Press **L3** in a station panel for active jobs, remaining runs and current progress. **Up / Down** selects a machine, **X** pings it. The screen counts loaded crafting stations, up to 256, and identifies the player who started a tracked batch. An alert means the station is free. A cancellation can also free a station. In a running job, **X** toggles its reminder. Reopening a station restores your last visible recipe with a fresh price and quantity of one.
 
+**Queue a follow-up.** Open a running station with **LT + A**, press **A** to choose a recipe, then press **A** again to queue the selected quantity. Press **B** on the queued card to close it and keep playing. The order pays when the current job finishes and the same station is still active, provided the recipe and supplies still match. Reopen that station and press **X** on the queued card to cancel. You can queue one batch per player and one per station. A shared menu, controller or roster change, or leaving the overworld clears pending orders.
+
 **Placing a building** uses the left stick or D-pad. Stop moving the cursor and press **A** to place, or **B** to cancel. In a separate view, the camera follows a distant cursor. An edge arrow points back to your character.
 
 **Buying land** works from any controller. Each player can browse a different tile while the others play.

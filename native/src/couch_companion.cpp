@@ -236,7 +236,8 @@ std::string Json(const Frame& f) {
         stream<<"{\"seat\":"<<job.seat<<",\"stationId\":"<<job.stationId
               <<",\"station\":"<<Quote(job.station)<<",\"name\":"<<Quote(job.name)
               <<",\"quantity\":"<<job.quantity<<",\"percent\":"<<job.percent
-              <<",\"free\":"<<(job.free?"true":"false")<<'}';
+              <<",\"free\":"<<(job.free?"true":"false")
+              <<",\"queued\":"<<(job.queued?"true":"false")<<'}';
         comma=true;
     }
     stream<<"],\"nextXp\":null";

@@ -119,6 +119,7 @@ function renderPlayer({live,invitation,source},{seat,status,waiting,pairId,actio
       waiting?'Join the game on the TV':
       source?.blocked?'Continue on TV':
       Number.isInteger(activity)?menus[activity]:
+      job?.queued?'Queued':
       job?.free?'Station free':
       job?'Crafting'+(job.percent==null?'':' · '+job.percent+'%'):
       'Phone connected';

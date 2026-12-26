@@ -87,8 +87,7 @@ FreeStation recentlyFree[5]{};
 void RememberFree(const Order& o) {
     recentlyFree[o.seat]={o,GetTickCount64()+6500};
 }
-// The native queue holds just one job. A follow-up only exists in its
-// controller's open panel and is never written to the station or the save.
+// The native queue holds just one job. A follow-up is a session-only order.
 enum class Phase { Browse, Status, Next, Waiting };
 // These snapshots contain data only. They are never passed to the order path.
 struct Plan {
@@ -146,6 +145,16 @@ struct Panel {
 };
 Panel hostPanel, panel;
 Panel& ForOwner(int owner) { return owner==1 ? hostPanel : panel; }
+struct Deferred {
+    Candidate target;
+    Job job;
+    Recipe recipe{};
+    int quantity=1, host=kNoOne, actor=kNoOne, slot=-1;
+    unsigned roster=0, focus=0;
+    bool background=false, paying=false;
+};
+Deferred deferred[party::capacity+1];
+Deferred& Pending(int owner) { return deferred[party::Owner(owner)]; }
 // Keep only plain numbers, strings and copied costs. No borrowed GML values
 // or instance pointers may survive the frame. Never persist observed recipes.
 struct Reminder {
@@ -190,14 +199,15 @@ bool AnyGoals() {
         if(Included(who) && !GoalFor(who).recipe.cost.empty()) return true;
     return false;
 }
-bool PartnerQueued(int owner,int id) {
+bool OtherQueued(int seat,int id) {
     for(int who=1;who<=LastSeat();++who) {
-        if(who==party::Owner(owner) || !Included(who)) continue;
-        const auto& partner=StationFor(who);
-        if(partner.phase==Phase::Waiting && partner.target.id==id) return true;
+        if(who==seat || !Included(who)) continue;
+        const auto& partner=deferred[who];
+        if(partner.target.id==id && partner.roster==party::revision) return true;
     }
     return false;
 }
+bool PartnerQueued(int owner,int id) { return OtherQueued(party::Owner(owner),id); }
 unsigned polling=0;
 using Counts=std::map<int,int>;
 struct Observation {
@@ -1235,6 +1245,22 @@ bool LivePlayer(CInstance* player,int id) {
            GetBuiltinReal(player,va::YYVar_id)==id && GetBuiltinReal(player,va::YYVar_room)==kRoomGame;
 }
 
+bool DeferredPresent(CInstance* first,CInstance* actor,int owner,const Deferred& order) {
+    if(order.roster!=party::revision || order.focus!=couch_input::FocusEpoch() ||
+       !LivePlayer(first,order.host) || !LivePlayer(actor,order.actor) ||
+       PartnerQueued(owner,order.target.id)) return false;
+    if(!order.background) return Active(owner) && InReach(first,actor,order.target);
+#ifdef COUCH_FOUR
+    const unsigned controllers=party::Bit(1)|party::Bit(party::Owner(owner));
+    if((party::game.online&controllers)!=controllers) return false;
+#endif
+    auto* station=FindInstance(order.target.id);
+    return Same(station,order.target) && GetBuiltinReal(station,va::YYVar_room)==kRoomGame &&
+           !party::Fighting() && !party::Fallen() && !party::Voting() && !party::game.failed &&
+           !couch::P1Down() && !home::SettingsOpen() && !home::nativeOverlayHidden &&
+           !couch_input::SharedMenu() && !couch_items::NativeUI(first);
+}
+
 bool Change(CInstance* first,int host,uint32_t fn,int item,int n) {
     if(!LivePlayer(first,host)) return false;
     RValue arg=Real(item), amount=Real(n), result{};
@@ -1245,7 +1271,7 @@ bool Change(CInstance* first,int host,uint32_t fn,int item,int n) {
 }
 
 bool Start(CInstance* first,int host,CInstance* actor,const Candidate& target,const Recipe& recipe,int quantity,bool& uncertain,int owner,
-           unsigned phoneRoster=0) {
+           unsigned phoneRoster=0,const Deferred* order=nullptr) {
     // Same four fields as uiCrafting Other_13. The normal HandleCrafting
     // tick owns progress, cancellation, rewards, XP and the finished item.
     constexpr int original=kOriginal, duration=kDuration;
@@ -1254,6 +1280,10 @@ bool Start(CInstance* first,int host,CInstance* actor,const Candidate& target,co
     if(!LivePlayer(first,host) || !actor) return false;
     const int player=Integer(GetBuiltinReal(actor,va::YYVar_id));
     auto present=[&] {
+        if(order) {
+            const auto& pending=Pending(owner);
+            return pending.target.id==station && pending.paying && DeferredPresent(first,actor,owner,*order);
+        }
         if(phoneRoster && (party::revision!=phoneRoster || party::Fighting() || party::Fallen() ||
            party::Voting() || party::game.failed || !(party::game.online&party::Bit(party::Owner(owner))) ||
            PartnerQueued(owner,station) || ForOwner(owner).phase!=Phase::Browse || ForOwner(owner).book.open))
@@ -1264,7 +1294,7 @@ bool Start(CInstance* first,int host,CInstance* actor,const Candidate& target,co
     if(!present()) return false;
     if(!Affordable(first,target,recipe,quantity)) return false;
     RValue time=Real(Read(first,kItemGet,recipe.item,7));
-    if (time.real<=0 || time.real>3600 || !InReach(first,actor,target) || !Idle(first,station) ||
+    if (time.real<=0 || time.real>3600 || !present() || !Idle(first,station) ||
         (recipe.expectedDuration && time.real!=recipe.expectedDuration)) return false;
     // A brand new mill can have an idle crafting pair before the game
     // creates its previous-item and duration fields. Only allow a first
@@ -1375,24 +1405,26 @@ bool Start(CInstance* first,int host,CInstance* actor,const Candidate& target,co
     return true;
 }
 
-const char* Commit(CInstance* first,CInstance* actor,int owner,const Recipe* phoneRecipe=nullptr) {
+const char* Commit(CInstance* first,CInstance* actor,int owner,const Recipe* phoneRecipe=nullptr,
+                   const Deferred* order=nullptr) {
     auto& ui=ForOwner(owner);
     // Native item scripts may close the panel and invalidate its vector.
-    const auto recipe=phoneRecipe?*phoneRecipe:ui.recipes[ui.row];
-    const auto target=ui.target;
-    const int quantity=phoneRecipe?1:ui.quantity;
+    const auto recipe=order?order->recipe:phoneRecipe?*phoneRecipe:ui.recipes[ui.row];
+    const auto target=order?order->target:ui.target;
+    const int quantity=order?order->quantity:phoneRecipe?1:ui.quantity;
     const unsigned roster=phoneRecipe?party::revision:0;
+    const bool background=order && order->background;
     // Measure P2's share at the actual payment, including deferred batches.
     // A preview, refund or payment from a vault consumes no backpack share.
     Counts before;
     const int host=Integer(GetBuiltinReal(first,va::YYVar_id));
     if(owner==2 && home::Config().bags && !couch_items::Backpack(first,before)) {
-        Close(owner);
+        if(!background) Close(owner);
         home::Notify("check backpack",owner);
         return "Check the backpack on TV.";
     }
     bool uncertain=false;
-    const bool ok=Start(first,host,actor,target,recipe,quantity,uncertain,owner,roster);
+    const bool ok=Start(first,host,actor,target,recipe,quantity,uncertain,owner,roster,order);
     if(phoneRecipe && (roster!=party::revision || !Active(owner) || ui.target.id!=target.id))
         return "Player or station changed. Check the TV.";
     if(ok) {
@@ -1401,12 +1433,55 @@ const char* Commit(CInstance* first,CInstance* actor,int owner,const Recipe* pho
         if(orders.size()<128 || orders.count(target.id))
             orders[target.id]={target,seat,recipe.item,quantity,party::roster[seat].generation,recipe.name,true};
     }
-    if(ok || !phoneRecipe || uncertain) Close(owner);
+    if(!background && (ok || !phoneRecipe || uncertain)) Close(owner);
     if(ok && !before.empty() && LivePlayer(first,host)) couch_items::ReconcileSpend(first,before);
     if (ok && quantity>1)
         home::Notify(std::string("craft started x")+std::to_string(quantity),owner);
     else home::Notify(uncertain?"check station and materials":ok?"craft started":"craft unavailable",owner);
     return ok?"":uncertain?"Check the station and materials on TV.":"Craft unavailable. Review the recipe.";
+}
+
+void CancelPending(int owner,bool notify=true) {
+    auto& order=Pending(owner);
+    if(order.target.id==kNoOne) return;
+    order={};
+    if(ForOwner(owner).phase==Phase::Waiting) Close(owner);
+    if(notify) home::Notify("next batch cancelled",owner);
+}
+
+void AdvancePending(CInstance* first,CInstance* actor,const couch_input::Pad& pad,int owner) {
+    auto& order=Pending(owner);
+    if(order.target.id==kNoOne || order.paying) return;
+    if(!pad.connected || pad.slot!=order.slot || !DeferredPresent(first,actor,owner,order)) {
+        CancelPending(owner);
+        return;
+    }
+    const int id=order.target.id;
+    int item=0,runs=0;
+    if(Running(first,id,item,runs)) {
+        if(item!=order.job.item || runs>order.job.runs) {
+            CancelPending(owner);
+            return;
+        }
+        order.job.runs=runs;
+        order.job.fraction=JobProgress(id);
+        if(!order.background) ForOwner(owner).job=order.job;
+        return;
+    }
+    // A cancelled multi-run job or an unreadable price cannot trigger a purchase.
+    if(order.job.runs!=1 || !Idle(first,id) || !Affordable(first,order.target,order.recipe,order.quantity)) {
+        CancelPending(owner);
+        return;
+    }
+    if(!order.background) {
+        auto& ui=ForOwner(owner);
+        if(Tracking(ui,owner)) reminders[owner-1]={};
+        if(AutoAlert(ui,owner)) { RememberFree(orders.at(id));orders.erase(id); }
+    }
+    order.paying=true;
+    const Deferred confirmed=order;
+    Commit(first,actor,owner,nullptr,&confirmed);
+    order={};
 }
 }  // namespace
 
@@ -1414,18 +1489,38 @@ std::string Progress(int owner,unsigned page) {
     if(owner!=1 && owner!=2) return {};
     const auto& lines=List(owner).lines;
     const auto& job=reminders[owner-1].status;
+    const auto& order=Pending(owner);
+    const bool queued=order.background && order.roster==party::revision;
 #ifdef COUCH_FOUR
-    if(!home::Config().personal[party::Owner(owner)-1].goals) return job;
+    if(!home::Config().personal[party::Owner(owner)-1].goals)
+        return queued && (job.empty() || page%2) ? order.recipe.name+"   queued" : job;
 #endif
     const auto& request=couch_requests::team.progress;
-    const auto total=lines.size()+!job.empty()+!request.empty();
+    const auto total=lines.size()+queued+!job.empty()+!request.empty();
     if(!total) return {};
-    const auto index=page%total;
+    auto index=page%total;
     if(index<lines.size()) return lines[index];
-    return index==lines.size() && !job.empty()?job:request;
+    index-=lines.size();
+    if(queued) {
+        if(index==0) return order.recipe.name+"   queued";
+        --index;
+    }
+    return index==0 && !job.empty()?job:request;
 }
 bool Supports(CInstance* station) { return !Kind(station).empty(); }
+void CancelDeferred() {
+    for(int seat=1;seat<=party::capacity;++seat) {
+        if(deferred[seat].target.id==kNoOne) continue;
+        party::As(seat,[&]{ CancelPending(party::Lane(seat),seat<=LastSeat() && Included(seat)); });
+    }
+}
+
+void StepDeferred(CInstance* first,CInstance* actor,const couch_input::Pad& pad,int owner) {
+    if(Pending(owner).background) AdvancePending(first,actor,pad,owner);
+}
+
 void SuspendTracking() {
+    CancelDeferred();
     couch_requests::team={};
     orders.clear();
     for(auto& note:recentlyFree) note={};
@@ -1492,10 +1587,7 @@ void Observe(CInstance* first,CInstance* second,bool menu) {
     }
     // Never let an order survive a shared screen, even for an interaction
     // that did not pass through the usual bookmark and restore path.
-    for(int who=1;who<=LastSeat();++who) if(Included(who) && StationFor(who).phase==Phase::Waiting) {
-        StationFor(who)={};
-        home::Notify("next batch cancelled",who);
-    }
+    CancelDeferred();
     // The global menu flag can precede creation of the crafting UI.
     if(!observation.menu) { observation.menu=true; observation.probe=12; }
     if(!observation.partner.empty() && (!couch_input::SharedMenu() ||
@@ -1525,8 +1617,24 @@ static bool Show(CInstance* first,CInstance* station,int owner,bool inspect) {
     if(kind.empty()) return false;
     auto target=Identify(station);
     const int id=target.id;
-    if(id<=0 || FindInstance(id)!=station ||
-       !InReach(first,owner==1?first:puppet::Instance(couch::GuestPeer()),target)) return false;
+    auto* actor=owner==1?first:puppet::Instance(couch::GuestPeer());
+    if(id<=0 || FindInstance(id)!=station || !InReach(first,actor,target)) return false;
+    auto& order=Pending(owner);
+    if(order.background && order.target.id==id) {
+        if(order.paying) return false;
+        if(DeferredPresent(first,actor,owner,order)) {
+            ui={};
+            ui.target=order.target;
+            ui.name=kind;
+            ui.phase=Phase::Waiting;
+            ui.job=order.job;
+            ui.quantity=order.quantity;
+            ui.recipes.push_back(order.recipe);
+            order.background=false;
+            return true;
+        }
+        CancelPending(owner);
+    }
     if (!Idle(first,id)) {
         int item=0,runs=0;
         if(Running(first,id,item,runs)) {
@@ -1607,7 +1715,12 @@ std::string LabFurnace(int owner) {
     return label+std::to_string(ui.row)+"x"+std::to_string(ui.quantity);
 }
 #endif
-void Close(int owner) { if (owner==1 || owner==2) ForOwner(owner)={}; }
+void Close(int owner) {
+    if(owner!=1 && owner!=2) return;
+    auto& ui=ForOwner(owner);
+    if(ui.phase==Phase::Waiting && !Pending(owner).background) Pending(owner)={};
+    ui={};
+}
 
 bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int owner) {
     if (!Active(owner)) return false;
@@ -1622,7 +1735,15 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         if(closing && reachable && ui.phase==Phase::Browse && !ui.tabs.Empty() &&
            !ui.recipes[ui.row].concealed)
             lastRecipe[party::Owner(owner)][ui.target.object]=ui.recipes[ui.row].item;
-        if(waiting) home::Notify("next batch cancelled",owner);
+        if(waiting) {
+            auto& order=Pending(owner);
+            if(closing && reachable && pad.pressed==XINPUT_GAMEPAD_B &&
+               !(pad.down & ~(unsigned(XINPUT_GAMEPAD_B)|couch_input::kLT)) &&
+               order.target.id==id && pad.slot==order.slot && DeferredPresent(first,actor,owner,order)) {
+                order.background=true;
+                home::Notify("next batch queued",owner);
+            } else CancelPending(owner);
+        }
         Close(owner);
         return false;
     }
@@ -1649,7 +1770,12 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         BookStep(first,ui,pad,owner);
         return false;
     }
-    if(!waiting && alone(XINPUT_GAMEPAD_LEFT_THUMB)) {
+    if(waiting) {
+        if(alone(XINPUT_GAMEPAD_X)) CancelPending(owner);
+        else AdvancePending(first,actor,pad,owner);
+        return false;
+    }
+    if(alone(XINPUT_GAMEPAD_LEFT_THUMB)) {
         ui.book={};
         ui.book.open=ui.book.workshop.open=true;
         ui.previewed=0;
@@ -1657,7 +1783,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         ScanWorkshop(first,ui.book.workshop);
         return false;
     }
-    if(!waiting && alone(XINPUT_GAMEPAD_START)) {
+    if(alone(XINPUT_GAMEPAD_START)) {
         OpenBook(first,ui,owner);
         ui.book.axis=pad.y<-.6?-1:pad.y>.6?1:0;
         return false;
@@ -1673,16 +1799,7 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         if(!running && Idle(first,id)) {
             if(Tracking(ui,owner)) reminders[owner-1]={};
             if(AutoAlert(ui,owner)) { RememberFree(orders.at(id));orders.erase(id); }
-            if(waiting) {
-                // A cancelled multi-run job or an unreadable price must not
-                // trigger a replacement purchase. Never resize a queued job.
-                if(ui.job.runs==1 && !taken && Affordable(first,ui.target,ui.recipes[ui.row],ui.quantity))
-                    Commit(first,actor,owner);
-                else {
-                    Close(owner);
-                    home::Notify("next batch cancelled",owner);
-                }
-            } else if(ui.phase==Phase::Next && !taken) {
+            if(ui.phase==Phase::Next && !taken) {
                 // Consume the transition frame. A stale A/Y from the busy
                 // screen cannot start anything once this becomes an idle menu.
                 ui.job={};
@@ -1699,13 +1816,11 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
             return false;
         }
         if(!running || item!=ui.job.item || runs>ui.job.runs) {
-            if(waiting) home::Notify("next batch cancelled",owner);
             Close(owner);
             return false;
         }
         ui.job.runs=runs;
         ui.job.fraction=JobProgress(id);
-        if(waiting) return false;
         if(ui.phase==Phase::Status) {
             if(alone(XINPUT_GAMEPAD_X)) {
                 if(Tracking(ui,owner) || AutoAlert(ui,owner)) {
@@ -1859,7 +1974,11 @@ bool Step(CInstance* first,CInstance* second,const couch_input::Pad& pad,int own
         }
         if(ui.phase==Phase::Next) {
             if(taken) home::Notify("partner queued a batch",owner);
+            else if(Pending(owner).target.id!=kNoOne) home::Notify("one queued batch per player",owner);
             else {
+                Pending(owner)={ui.target,ui.job,chosen,quantity,
+                    Integer(GetBuiltinReal(first,va::YYVar_id)),Integer(GetBuiltinReal(actor,va::YYVar_id)),
+                    pad.slot,party::revision,couch_input::FocusEpoch()};
                 ui.phase=Phase::Waiting;
                 Log("couch: P%d queued item %d x%d after %d at %d",party::Owner(owner),chosen.item,quantity,ui.job.item,id);
             }
@@ -2055,7 +2174,7 @@ void Draw(CInstance* world,bool bottom,int owner) {
         text(412,390,"view only",.72,white,gui::kAlignRight);
         return;
     }
-    text(412,30,waiting?"b cancel":"b close",.80,white,gui::kAlignRight);
+    text(412,30,"b close",.80,white,gui::kAlignRight);
     if(!waiting) text(277,30,"l3 jobs",.65,accent,gui::kAlignCenter);
     if(waiting) {
         const auto& job=ui.job;
@@ -2072,7 +2191,8 @@ void Draw(CInstance* world,bool bottom,int owner) {
         couch_items::DrawIcon(world,recipe.item,x+44*s,y+257*s,38*s);
         text(87,257,recipe.name,(std::min)(.94,16./(std::max)(1.,double(recipe.name.size()))),white);
         band(300,2,gui::Rgb(46,66,92));
-        text(18,337,"keep this panel open",.81,accent);
+        text(18,337,"b close and keep queued",.81,accent);
+        text(412,377,"x cancel",.75,white,gui::kAlignRight);
         text(18,377,"pays and starts when free",.75,white);
         return;
     }
@@ -2204,12 +2324,7 @@ bool PhoneBrowsing(const Panel& ui,int seat) {
        party::Fighting() || party::Fallen() || party::Voting() || party::game.failed ||
        !ui.nativeCatalog || ui.target.id<=0 || ui.phase!=Phase::Browse ||
        ui.book.open || ui.quantity!=1 || ui.batchChanged || ui.batchChord) return false;
-    for(int other=1;other<=4;++other) {
-        if(other==seat || !party::Joined(other)) continue;
-        const auto& partner=StationFor(other);
-        if(partner.phase==Phase::Waiting && partner.target.id==ui.target.id) return false;
-    }
-    return true;
+    return !OtherQueued(seat,ui.target.id);
 }
 }
 #ifdef COUCH_FOUR
@@ -2264,6 +2379,18 @@ std::vector<companion::Work> PhoneJobs(CInstance* first) {
         }
         jobs.push_back({order.seat,t.id,runs,percent,order.label,kind->label,free});
     };
+    // A follow-up belongs to the player who confirmed it, even when a
+    // different player started the run currently in the station.
+    for(int seat=1;seat<=LastSeat();++seat) {
+        const auto& next=deferred[seat];
+        const auto& t=next.target;
+        if(t.id<=0 || next.paying || !Included(seat) || next.roster!=party::revision) continue;
+        const auto* kind=stations::Lookup(t.object);
+        int item=0,runs=0;
+        if(!kind || !Same(FindInstance(t.id),t) || !Running(first,t.id,item,runs) ||
+           item!=next.job.item || runs>next.job.runs) continue;
+        jobs.push_back({seat,t.id,next.quantity,-1,next.recipe.name,kind->label,false,true});
+    }
     for(const auto& [id,order]:orders) append(order,false);
     for(const auto& note:recentlyFree) if(note.until>now) append(note.order,true);
     return jobs;

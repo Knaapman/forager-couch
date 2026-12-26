@@ -2,6 +2,14 @@
 
 Steam Forager 4.1.9, Windows build 6160665. The current **Forager-Couch.zip** is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md). Earlier results apply to the builds named in each section.
 
+## Alpha 16 verification
+
+**Steam Forge.** On a disposable Classic world using virtual controllers, P2 ordered two Coins, queued one Key, closed the card with B and walked away. The next batch started at the same Forge when the Coins finished. The log showed one debit of four Iron Ingots and two Gold Ingots for the Key. In another run P1 queued a Key behind three Coins, closed the panel, reopened it and pressed X. The game showed cancellation and no second debit occurred. Alpha 15 had cancelled the waiting Key on B.
+
+**Phone and controller checks.** The 23 offline runs passed 960 group checks across builds. The 21 companion tests passed. The mounted browser replay covered a waiting order, its quantity, player isolation, and the transition between running and free. It used simulated station responses. The APK was rebuilt and verified with the previous preview signing certificate.
+
+**Still to check.** Play with physical controllers and Android hardware. Try losing focus, entering combat, sharing the last ingredient and reopening the job during a split. Unpaid orders are session-only. An external cancellation of the last run can look like normal completion to the station. Cancel the waiting order first.
+
 ## Alpha 15 verification
 
 **Steam save and restart.** Four virtual Xbox controllers joined a disposable copy of a level 65 Classic world. P2 ordered one Key at a Forge. The station deducted four iron ingots and two gold ingots. The shared stack rose from 12 to 13. P1 used **Save and exit to menu**. After quitting Forager and launching it again through Steam, the party rejoined with 13 Keys. The three guest records matched the saved values, including the Void Sword, Demon Bow, Fire Rod and P3's 215.25 of 216 stamina. This run used controllers for crafting. The world was already at level 65, so the test did not cover gaining a level.

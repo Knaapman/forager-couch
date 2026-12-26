@@ -53,6 +53,12 @@ You'll need **Steam Forager 4.1.9** on Windows (build **6160665**) and **one XIn
 
 [Install, upgrade or remove](COUCH.md#install-or-remove) · [Save and exit](START.md#save-or-go-back) · [Build from source](COUCH.md#rebuild)
 
+## In the Alpha 16 source
+
+A queued batch can keep waiting while you walk away. Press **B** to close the queued card. Reopen that station and press **X** to cancel. Your phone shows which order is waiting and which one is running. Materials are charged when the next batch starts, so other players can still use them in the meantime. [Queue controls](START.md) · [Verification](TESTS.md#alpha-16-verification)
+
+The download above is Alpha 15. Its follow-up order requires keeping the panel open.
+
 ## What to expect in Alpha 15
 
 A four-player Steam test with virtual controllers kept the crafted Key and all three guests' saved equipment after a full restart. P2 also disconnected and rejoined while P3 and P4 kept their seats. [Test results](TESTS.md#alpha-15-verification)

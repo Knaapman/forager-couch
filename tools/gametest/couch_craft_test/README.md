@@ -44,11 +44,11 @@ Pin the same recipe on both controllers using **R3**. Click **L3** on one pad an
 
 For the same recipe, press **RT** on the running job screen. If the job matches an unlocked quick recipe, the panel jumps to that row and previews one run. Adjust the amount if desired. **A** queues the next batch. If the recipe is unavailable, the panel stays on the running job. A running job alone cannot teach the mod a recipe.
 
-On the running job screen, press **A** to see available quick recipes. Pick a recipe and quantity, then press **A** again to queue it. Leave this panel open. Your partner can keep playing. The order pays from shared materials and starts automatically when the station becomes free. **B** cancels only the follow-up order. No materials are reserved. Each station accepts one follow-up at a time.
+On the running job screen, press **A** to see available quick recipes. Pick a recipe and quantity, then press **A** again to queue it. Press **B** to close the panel and keep playing. The order pays from shared materials and starts automatically when the station becomes free. Reopen the station and press **X** on the queued card to cancel only the follow-up. No materials are reserved. Each station accepts one follow-up at a time.
 
-Try cancelling before the first job finishes. Repeat with both players at the same furnace. Check that the first order wins, and only that order pays. Try spending the materials at another station before the first one finishes. The order must cancel if the requested amount is no longer available. A shared menu, disconnect, change of room, leaving range or losing the station also cancels it. Orders are not saved.
+Try cancelling before the first job finishes. Repeat with both players at the same furnace. Check that the first order wins, and only that order pays. Try spending the materials at another station before the first one finishes. The order must cancel if the requested amount is no longer available. A shared menu, disconnect, change of room or loss of the station cancels it. Closing with **B** and walking away on the same loaded island keeps the order pending. Orders are not saved.
 
-The mod must see the previous job reach one remaining run before it goes idle. A jump straight to idle from several runs cancels the follow-up. If the last run is cancelled outside the panel, the resulting idle state can still start a follow-up. Cancel your follow-up with **B** before interrupting the current job.
+The mod must see the previous job reach one remaining run before it goes idle. A jump straight to idle from several runs cancels the follow-up. If the last run is cancelled outside the panel, the resulting idle state can still start a follow-up. Cancel your follow-up with **X** before interrupting the current job.
 
 ### Learn more recipes
 

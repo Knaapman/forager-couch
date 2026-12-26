@@ -413,6 +413,11 @@ void Press(int owner,unsigned button) {
     pad.connected=true;pad.pressed=pad.down=button;
     Step(&p1,&p2,pad,owner);
 }
+void Advance(int owner,bool connected=true,int slot=-1) {
+    couch_input::Pad pad{};
+    pad.connected=connected;pad.slot=slot;
+    StepDeferred(&p1,owner==1?&p1:&p2,pad,owner);
+}
 void StartWatch() {menu=true;Observe(&p1,&p2,true);}
 void EndWatch(){menu=false;Observe(&p1,&p2,false);}
 void Buy(CInstance& a,int item=40,int runs=2) {
@@ -1653,8 +1658,8 @@ int main() {
         const auto initial=bag;
         Queue(target,owner);
         Draw(&p1,true,owner);
-        CHECK(text.count("queued") && text.count("b cancel") && text.count("keep this panel open"));
-        Press(owner,Y);Press(owner,A);Press(owner,XINPUT_GAMEPAD_X);Press(owner,Right);
+        CHECK(text.count("queued") && text.count("x cancel") && text.count("b close and keep queued"));
+        Press(owner,Y);Press(owner,A);Press(owner,Right);
         CHECK(!menu && bag==initial && target.runs==1 && target.item==54 && ForOwner(owner).quantity==2);
         Finish(target);Press(owner,0);Press(owner,0);
         CHECK(!Active(owner) && target.item==40 && target.runs==2 && debits==4 && !gains);
@@ -1664,9 +1669,83 @@ int main() {
     }
     std::puts("PASS each owner can queue a private follow-up, pay only at idle and spend the correct share once");
 
+    for(int owner:{1,2}) {
+        Teach();auto& target=owner==1?station:other;
+        auto& actor=owner==1?p1:p2;
+        coop::party::game.online=coop::party::Mask()|3;
+        Queue(target,owner);Press(owner,B);
+        CHECK(!Active(owner) && note=="next batch queued" && !debits);
+        CHECK(Progress(owner).find("queued")!=std::string::npos);
+        actor.x+=100;
+        Advance(owner);
+        CHECK(Pending(owner).background && !debits);
+        Finish(target);Advance(owner);Advance(owner);
+        CHECK(!Active(owner) && !Pending(owner).background && target.item==40 && target.runs==2);
+        CHECK(debits==4 && !gains && recipient==owner);
+    }
+    std::puts("PASS each controller can close and walk away while the batch starts once at the same live station");
+
+    Teach();coop::party::game.online=coop::party::Mask()|3;
+    CHECK(Inspect(&p1,&station,1));Press(1,A);
+    CHECK(station.runs==1 && debits==4);
+    p2.x=0;CHECK(Inspect(&p1,&station,2));Press(2,A);Press(2,A);
+    for(bool detach:{false,true}) {
+        if(detach) Press(2,B);
+        const auto jobs=PhoneJobs(&p1);
+        CHECK(jobs.size()==2 && debits==4);
+        CHECK(std::count_if(jobs.begin(),jobs.end(),[&](const auto& job){
+            return job.seat==2 && job.stationId==station.id && job.queued && !job.free && job.quantity==1;
+        })==1);
+        CHECK(std::count_if(jobs.begin(),jobs.end(),[&](const auto& job){
+            return job.seat==1 && job.stationId==station.id && !job.queued && !job.free && job.quantity==1;
+        })==1);
+    }
+    p2.x=100;Finish(station);Advance(2);
+    const auto paidFollowUp=PhoneJobs(&p1);
+    CHECK(paidFollowUp.size()==1 && paidFollowUp[0].seat==2 && !paidFollowUp[0].queued &&
+          !paidFollowUp[0].free && paidFollowUp[0].quantity==1 && debits==8);
+    std::puts("PASS phone jobs distinguish the waiting player's unpaid batch from the other player's paid job");
+
+    Teach();coop::party::game.online=coop::party::Mask()|3;
+    Queue(other,2);Press(2,B);
+    p1.x=100;CHECK(Inspect(&p1,&other,1));Press(1,A);
+    CHECK(note=="partner queued a batch" && ForOwner(1).phase==Phase::Status);
+    CHECK(Inspect(&p1,&other,2) && ForOwner(2).phase==Phase::Waiting);
+    Press(2,XINPUT_GAMEPAD_X);CHECK(!Active(2) && !Pending(2).background);
+    Finish(other);Advance(2);CHECK(!debits && !other.runs);
+    std::puts("PASS a detached batch keeps its station reservation and can be reopened and explicitly cancelled");
+
+    for(int i=0;i<12;++i) {
+        Teach();coop::party::game.online=coop::party::Mask()|3;
+        Queue(other,2);Press(2,B);
+        if(i==0) Observe(&p1,&p2,true);
+        if(i==1) Advance(2,false);
+        if(i==2) Advance(2,true,1);
+        if(i==3) ++couch_input::epoch;
+        if(i==4) ++coop::party::revision;
+        if(i==5) {other.item=52;Advance(2);}
+        if(i==6) {other.runs=4;Advance(2);}
+        if(i==7) other.asleep=true;
+        if(i==8) other.x+=1;
+        if(i==9) ++cost[1];
+        if(i==10) bag[4]=3;
+        if(i==11) room=14;
+        const auto initial=bag;
+        Finish(other);Advance(2);Advance(2);room=kRoomGame;
+        CHECK(!Pending(2).background && !debits && !gains && spent.empty() && initial==bag && !other.runs);
+    }
+#ifdef COUCH_FOUR
+    Teach();coop::party::game.online=coop::party::Mask()|3;
+    Queue(other,2);Press(2,B);
+    coop::party::game.online&=~coop::party::Bit(1);
+    Finish(other);Advance(2);
+    CHECK(!Pending(2).background && !debits && !other.runs);
+#endif
+    std::puts("PASS detached batches fail closed on menus, controller changes, invalid stations, jobs, prices and stock");
+
     for(int i=0;i<16;++i) {
         Teach();Queue(other,2);
-        if(i==0) Press(2,B);
+        if(i==0) Press(2,XINPUT_GAMEPAD_X);
         if(i==1) p2.x+=39;
         if(i==2) other.x+=1;
         if(i==3) other.kind=111;
@@ -1686,7 +1765,7 @@ int main() {
         Finish(other);Press(2,0);Press(2,A);
         CHECK(!Active(2) && !debits && !gains && spent.empty() && initial==bag && other.item==-4 && other.runs==0);
     }
-    std::puts("PASS B, disconnect, reset, invalid job, lost reach or a changed recipe, price or stock cancel without payment");
+    std::puts("PASS X, disconnect, reset, invalid job, lost reach or a changed recipe, price or stock cancel without payment");
 
     for(int i=0;i<2;++i) {
         Teach();Queue(other,2);const auto initial=bag;
@@ -1789,11 +1868,11 @@ int main() {
 #include "tabs.inc"
     return 0;
 }
-#ifdef COUCH_FOUR
 namespace coop::couch { bool Active(){return true;} bool P1Down(){return false;} }
 namespace coop::couch_items {bool NativeUI(yyc::CInstance*){return sim::menu;}}
 namespace coop::home {
 bool SettingsOpen(){return false;}
+#ifdef COUCH_FOUR
 Partner& Data(int seat){static Partner guests[5];return guests[seat];}
-}
 #endif
+}

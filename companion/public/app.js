@@ -241,19 +241,32 @@ function header(){
  <div class="spread"></div><div>${coins(state.coins)}<div class="level">Lv. ${fmt(state.level)} ${state.nextXp?bar(state.xp,state.nextXp):''}</div></div>
  <span class="head-tools">${square('go:settings','settings','Settings',view==='settings')}</span></div>${vitals(p,true)}`
 }
-function workBadge(){
+const queuedWork=j=>j.queued===true
+const runningWork=j=>!j.free&&!queuedWork(j)
+const workPercent=j=>Number.isFinite(j.percent)&&j.percent>=0?Math.min(100,Math.round(j.percent)):null
+function ownWork(){
  const jobs=state?.live?state.jobs?.filter(j=>j.seat===state.seat)||[]:[]
- const job=jobs.find(j=>!j.free)
+ const occupied=new Set(jobs.filter(j=>j.stationId>0&&(!j.free||queuedWork(j))).map(j=>j.stationId))
+ return jobs.filter(j=>!j.free||queuedWork(j)||!occupied.has(j.stationId))
+}
+function workBadge(){
+ const jobs=ownWork(),job=jobs.find(runningWork)||jobs.find(queuedWork)
  if(!job)return ''
- return `<span class="work-badge">${job.percent>=0?Math.min(100,job.percent)+'%':icon('clock')}</span>`
+ const progress=runningWork(job)?workPercent(job):null
+ const label=queuedWork(job)?'Queued':progress===null?'Working':progress+'%'
+ return `<span class="work-badge" title="${label}">${progress===null?icon('clock'):label}</span>`
 }
 function workshop(){
- const jobs=state.jobs.filter(j=>j.seat===state.seat)
- return jobs.map(j=>`<div class="work-order"><div class="row"><b>${esc(j.name)} · ${esc(j.station)}</b><strong>${j.free?'Station free':j.percent<0?'Working':j.percent+'%'}</strong></div>${!j.free&&j.percent>=0?bar(j.percent,100):''}</div>`).join('')
+ return ownWork().map(j=>{
+  const queued=queuedWork(j),progress=runningWork(j)?workPercent(j):null
+  const status=queued?'Queued':j.free?'Station free':progress===null?'Working':progress+'%'
+  const quantity=Number.isInteger(j.quantity)&&j.quantity>0?` × ${fmt(j.quantity)}`:''
+  return `<div class="work-order${queued?' queued':''}"><div class="row"><b>${esc(j.name)}${quantity} · ${esc(j.station)}</b><strong>${status}</strong></div>${queued?'<small>Open the station, then X on TV to cancel.</small>':progress===null?'':bar(progress,100)}</div>`
+ }).join('')
 }
 function updateWork(){
  if(!state.live||state.blocked||state.waiting)return
- const ready=state.jobs.find(j=>j.free&&j.seat===state.seat)
+ const ready=ownWork().find(j=>j.free&&!queuedWork(j))
  const key=ready?ready.stationId+'/'+ready.name:''
  if(key&&key!==noticeJob)toast(ready.name+' · Station free')
  noticeJob=key
@@ -526,7 +539,7 @@ function panelCommands(){
    if(craft)right+=button('liveCraft:'+id,'Craft × 1','primary',pending)
   }else if(state[view==='craft'?'recipes':'buildings'].some(r=>r.remembered))
    right+=button('findRows:Last seen',icon('clock')+'Last seen')
-  if(view==='craft'&&state.jobs.length)left+=button('findRows',icon('clock'),'job-link',false,'Working')
+  if(view==='craft'&&ownWork().length)left+=button('findRows',icon('clock'),'job-link',false,'Production')
  }
  if(view==='settings')right+=button('preferences','Preferences')
  if(view==='goals'&&livePins.size)right+=button('editPins',icon('pin')+'Edit pins')

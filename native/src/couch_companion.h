@@ -20,6 +20,7 @@ struct Work {
     int seat, stationId, quantity, percent;
     std::string name, station;
     bool free;
+    bool queued=false;
 };
 struct Info {
     int seat, item;

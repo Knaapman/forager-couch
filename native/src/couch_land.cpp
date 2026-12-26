@@ -374,6 +374,14 @@ bool Open(CInstance* first,int owner) {
     ui.open=true;
     if (ui.players[party::Owner(owner)-1]>=0) ui.tile=ui.players[party::Owner(owner)-1];
     Log("couch: P%d land preview at %d,%d",party::Owner(owner),ui.tile%side,ui.tile/side);
+    // Trace only displayed, adjacent offers. Reading the map must never
+    // open a review or trigger a purchase.
+    if(ui.money>=0 && std::isfinite(ui.money)) for(int i=0;i<count;++i) {
+        const auto price=prices[i].value;
+        if(Adjacent(ui,i) && price>0 && std::isfinite(price))
+            Log("couch: P%d land offer %d,%d price=%.9g coins=%.9g",party::Owner(owner),
+                i%side,i/side,double(price),double(ui.money));
+    }
     return true;
 }
 

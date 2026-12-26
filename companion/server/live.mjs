@@ -158,9 +158,10 @@ export async function createLive({ directory, now = Date.now, autoPoll = true, a
       if (!Array.isArray(jobs)) return;
       const own = jobs.filter(j=>j?.seat===seat).slice(0,128);
       if (!own.length) return;
-      const running = own.find(j=>!j.free);
-      return running ? {free:false,percent:Number.isFinite(running.percent) ?
-        Math.round(Math.max(0,Math.min(100,running.percent))) : null} : {free:true};
+      const running = own.find(j=>!j.free && j.queued !== true);
+      if (running) return {free:false,percent:Number.isFinite(running.percent) && running.percent >= 0 ?
+        Math.round(Math.min(100,running.percent)) : null};
+      return own.some(j=>j.queued === true) ? {free:false,queued:true} : {free:true};
     },
     cancelAction:commands.release,
     diagnostics() {

@@ -684,6 +684,11 @@ void EnemyContact(CInstance* attacker,CInstance* partner,int argc,RValue** args)
     };
     if(overlaps(va::YYVar_bbox_left,va::YYVar_bbox_right) &&
        overlaps(va::YYVar_bbox_top,va::YYVar_bbox_bottom)) {
+        // Keep the contact direction in the local combat trace. Hurt can
+        // remove an actor, so sample both coordinates before dispatch.
+        const bool melee=kind!=38 && kind!=308 && kind!=305 && kind!=306 && kind!=307 && kind!=317;
+        const double dx=GetBuiltinReal(attacker,va::YYVar_x)-GetBuiltinReal(partner,va::YYVar_x);
+        const double dy=GetBuiltinReal(attacker,va::YYVar_y)-GetBuiltinReal(partner,va::YYVar_y);
         const auto before=home::Data().hp;
         couch::Hurt(argc,args);
         if(kind==308 && argc==1 && args && args[0] && IsNumber(*args[0]) &&
@@ -693,8 +698,12 @@ void EnemyContact(CInstance* attacker,CInstance* partner,int argc,RValue** args)
             const double speed=GetBuiltinReal(partner,kRoomSpeed);
             if(speed>=1 && speed<=240 && speed==std::floor(speed)) couch::IceHit(int(speed)*2);
         }
-        if(before!=home::Data().hp)
+        if(before!=home::Data().hp) {
             Log("couch: P%d contact object=%d hp=%.1f -> %.1f",party::Seat(),kind,before,home::Data().hp);
+            if(before>home::Data().hp && std::isfinite(dx) && std::isfinite(dy))
+                Log("couch: P%d impact object=%d source=%s dx=%.2f dy=%.2f",party::Seat(),kind,
+                    melee?"enemy":"hazard",dx,dy);
+        }
     }
 }
 

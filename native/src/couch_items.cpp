@@ -1327,6 +1327,7 @@ std::string Confirmation() {
 // its pause flags. Only an explicit request for the full menu transfers
 // control. Drop both panels before a native screen or room change.
 void ClosePersonal() {
+    couch_craft::CancelDeferred();
     for(auto& map:fallback) map={};
     deferred={};
     trip={};
@@ -1431,6 +1432,7 @@ void HostStep(CInstance* first) {
     if(InEncounter()) {
         // Cancel offers and resumable panels without resetting tracking,
         // puppet state, gear mirrors or the pickup window.
+        couch_craft::CancelDeferred();
         CancelOffer();
         automatic=stationOpening=menuPending=hadGuestPanel=landRequest=false;
         dialogueWait=waitForMenu=hostMenuWait=buildDelay=tabsLeft=tabsOwner=focusDelay=0;
@@ -1469,6 +1471,7 @@ void HostStep(CInstance* first) {
         return;
     }
     if (!pad.connected) {
+        couch_craft::CancelDeferred();
         if(BagOpen(1)) CloseBag(1);
         hostMenuWait=0;
         hostReady=stationOpening=false;
@@ -1481,6 +1484,12 @@ void HostStep(CInstance* first) {
         return; // the button that dismissed the native UI is already handled
     }
     if (hostMenuWait>0) { --hostMenuWait; return; }
+    if(home::SettingsOpen() || dialogueWait || trip.owner) couch_craft::CancelDeferred();
+    else {
+        const int id=Id(first);
+        couch_craft::StepDeferred(first,first,pad,1);
+        if(FindInstance(id)!=first) return;
+    }
     if(request.offer.id>0 && request.offer.roster==party::revision && request.frame==interactionFrame && !trip.owner &&
        request.offer.primarySlot==pad.slot && request.offer.epoch==couch_input::FocusEpoch() &&
        pad.down==XINPUT_GAMEPAD_A && (pad.pressed==XINPUT_GAMEPAD_A || (!pad.pressed && request.edge))) {
@@ -1514,6 +1523,7 @@ void HostStep(CInstance* first) {
         }
     } else if(BagOpen(1) && (pad.pressed & XINPUT_GAMEPAD_Y)) {
         Remember(2,first);
+        couch_craft::CancelDeferred();
         CloseBag(1);
         if(BagOpen(2)) CloseBag(2);
         couch_input::Personal(true,false);
@@ -1567,6 +1577,7 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     if(InEncounter()) {
         // Per-seat state lives in GuestBank. Clear it here in its own
         // scope even when P2 is absent or P1 cannot currently act.
+        couch_craft::CancelDeferred();
         CancelOffer();
         interrupted={};guestTap={};hint=0;
         if(BagOpen(2)) CloseBag(2);
@@ -1596,6 +1607,11 @@ bool Tick(CInstance* first, CInstance* second, const couch_input::Pad& pad) {
     if(ServingTrip() && ContinueTrip(first,second,pad)) return true;
     if(party::Seat()==2 || (!party::Joined(2) && party::Seat()==(party::Joined(3)?3:4)))
         couch_craft::Observe(first,second,native);
+    if(!native && !menuPending && !trip.owner) {
+        const int guestId=Id(second);
+        couch_craft::StepDeferred(first,second,pad,2);
+        if(FindInstance(hostId)!=first || FindInstance(guestId)!=second) return true;
+    }
     const bool guestOwns=couch_input::SharedMenu();
     ExpireOffer();
     if(pendingUse.id>0) {

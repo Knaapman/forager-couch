@@ -126,11 +126,27 @@ async page=>{
  if(writes.length!==1)throw Error('Stock changed but a stale craft was sent')
  await click('Craft × 1');await click('Confirm craft × 1');await visible()
  if(writes[1]?.type!=='craft'||writes[1].id!=='item-140'||writes[1].expected!==451)throw Error('Vault-only craft did not reach the right station')
- jobs=[{seat:1,stationId:451,name:'Brick',station:'Furnace',quantity:1,percent:45,free:false}];station=0
+ jobs=[
+  {seat:1,stationId:451,name:'Tile',station:'Furnace',quantity:2,percent:-1,free:false,queued:true},
+  {seat:1,stationId:451,name:'Brick',station:'Furnace',quantity:1,percent:45,free:false},
+  {seat:1,stationId:451,name:'Brick',station:'Furnace',quantity:0,percent:-1,free:true},
+  {seat:2,stationId:451,name:'Other player order',station:'Furnace',quantity:1,percent:-1,free:false,queued:true}
+ ];station=0
  await page.locator('[data-act="favorite:item-77"]').waitFor({timeout:2500});await visible()
  await shot('work')
  await act('findRows');await page.getByRole('heading',{name:'Find an item',exact:true}).waitFor({timeout:2000});await act('dismiss')
  await page.setViewportSize({width:500,height:270});await act('go:craft');await visible();await shot('small-craft')
+ await act('findRows');await sheet.getByRole('heading',{name:'Find a recipe',exact:true}).waitFor({timeout:2000})
+ const production=sheet.locator('.production'),queued=production.locator('.work-order.queued')
+ if(!await queued.getByText('Tile × 2 · Furnace',{exact:true}).count()||
+    !await queued.getByText('Queued',{exact:true}).count()||
+    !await queued.getByText('X on TV',{exact:false}).count()||
+    await queued.locator('.bar,button').count()||
+    await production.getByText(/Other player order|Station free/).count()||
+    !await production.locator('.work-order:not(.queued) .bar').count()||
+    !await production.getByText('45%',{exact:true}).count()||writes.length!==2)
+  throw Error('Queued work must stay private, read-only and separate from progress')
+ await act('dismiss')
  await page.setViewportSize({width:800,height:380})
  if(await page.getByText('Craft × 1').count())throw Error('foreign station craft')
  await act('go:goals');await visible();await act('editPins');await shot('pins')

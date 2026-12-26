@@ -278,6 +278,9 @@
         Press(2,confirm);
         Press(2,confirm);
         CHECK(panel.phase==Phase::Waiting && !debits && !PartnerQueued(2,other.id));
+        party::game.online=party::Mask();
+        Press(2,XINPUT_GAMEPAD_B);
+        CHECK(!Active(2) && Pending(2).background);
     });
     party::As(4,[&]{
         CHECK(PartnerQueued(2,other.id) && !PartnerQueued(2,station.id));
@@ -288,8 +291,8 @@
     CHECK(PartnerQueued(1,other.id) && PartnerQueued(2,other.id));
     Observe(&p1,&p2,true);
     CHECK(!PartnerQueued(2,other.id));
-    party::As(3,[&]{ CHECK(!Active(2)); });
-    puts("PASS no guest Y takeover, four-seat queue reservation, refusal and cancellation on native menu");
+    party::As(3,[&]{ CHECK(!Active(2) && !Pending(2).background); });
+    puts("PASS no guest Y takeover, four-seat detached queue reservation and cancellation on native menu");
     prepare();
     for(int who=1;who<=4;++who) party::As(who,[&]{
         const int lane=party::Lane(who);

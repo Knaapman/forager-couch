@@ -769,17 +769,19 @@ test('embedded host stops if the player process exits with the control pipe stil
   } finally {owner.stdin.end();child.stdin.end();}
 });
 
-test('Alpha 13 invite permissions bind the phone and isolate activity and jobs by player',async t=>{
+test('invite permissions isolate activity, running work and queued jobs by player',async t=>{
   const directory=await mkdtemp(join(tmpdir(),'couch-12-test-'));
   t.after(() => rm(directory,{force:true,recursive:true}));
   const game=await createLive({directory,actions:true,autoPoll:false});
   t.after(()=>game.close());
   const world={
     panels:1,actions:1,worldSession:'d'.repeat(32),producerPid:451,
-    revision:10,players:[1,2].map(seat=>({seat,color:seat===1?'#cc88dd':'#33ffaa',generation:41,hp:3,maxHp:5,energy:40,maxEnergy:90,effects:[]})),
+    revision:10,players:[1,2,3].map(seat=>({seat,color:seat===1?'#cc88dd':'#33ffaa',generation:41,hp:3,maxHp:5,energy:40,maxEnergy:90,effects:[]})),
     items:[{id:'item-54',name:'Carrot',count:3,useKind:1}],
     recipes:[{id:'item-28',name:'Soup',workProgress:58,workRemaining:42,stations:[0,34,0,0,0]}],
-    jobs:[{seat:2,free:true},...Array.from({length:135},()=>({seat:1,percent:58,free:false}))],blocked:null
+    jobs:[{seat:2,stationId:34,name:'Key',quantity:2,percent:-1,free:false,queued:true},
+      {seat:3,free:true},{seat:1,stationId:56,name:'Coin',quantity:1,percent:-1,free:false,queued:true},
+      ...Array.from({length:135},()=>({seat:1,percent:58,free:false}))],blocked:null
   };
   await writeFile(join(directory,'state.json'),JSON.stringify(world));
   await game.refresh();
@@ -797,6 +799,7 @@ test('Alpha 13 invite permissions bind the phone and isolate activity and jobs b
   assert.equal(state.players[0].color,'#cc88dd');
   assert.equal(state.jobs.length,128);
   assert.ok(state.jobs.every(row=>row.seat===1));
+  assert.deepEqual(state.jobs[0],world.jobs[2]);
   assert.equal(state.recipes[0].workProgress,58);
   assert.equal(state.recipes[0].workRemaining,42);
   await writeFile(join(directory,'panel-1.rgba'),nativeFrame({seat:1}));
@@ -808,7 +811,8 @@ test('Alpha 13 invite permissions bind the phone and isolate activity and jobs b
   assert.equal(host.seats[0].activity,0);
   assert.equal(host.seats[0].color,'#cc88dd');
   assert.equal(host.seats[0].job.percent,58);
-  assert.equal(host.seats[1].job.free,true);
+  assert.deepEqual(host.seats[1].job,{free:false,queued:true});
+  assert.equal(host.seats[2].job.free,true);
   advance(2300);
   assert.equal((await get('/host/panel')).seats[0].activity,undefined);
   await get('/host/revoke',{seat:1,pairId:host.seats[0].pairId});

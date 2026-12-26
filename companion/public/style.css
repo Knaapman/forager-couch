@@ -498,6 +498,8 @@ nav .work-badge{position:absolute;right:0;top:2px;min-width:26px;font:900 11px/1
 .work-badge svg{height:14px}
 .work-order{background:#222238;border-left:4px solid var(--mint);padding:10px 12px;margin:6px 0;display:grid;gap:6px}
 .work-order strong{color:var(--mint)}
+.work-order.queued{border-left-color:var(--gold);gap:3px}
+.work-order.queued strong{color:var(--gold)}
 .work-order .bar{flex:none;width:100%;height:9px}
 .panel-commands>div,.find-tools{display:flex;align-items:center;gap:6px;min-width:0}
 .panel-commands>div{flex:none}
