@@ -25,6 +25,9 @@ template<> Element At<Element>(uint32_t);
 #include "couch_vitals.h"
 #include "couch_land.cpp"
 #include "couch_views.cpp"
+#ifdef COUCH_FOUR
+namespace coop::phone {void Draw(yyc::CInstance*) noexcept {}}
+#endif
 #include "couch_party.h"
 namespace sim {
 yyc::CInstance one{1,672,672},two{2,690,672},preview{3,1040,480},firstPreview{4,350,770};

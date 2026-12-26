@@ -13,7 +13,7 @@ source = runpy.run_path(str(root / packer))
 
 def fixture(folder):
     for name in source['names']:
-        if name.startswith('native/build/') or name.endswith('.exe'):
+        if name.startswith('native/build/') or name == 'tools/GamepadCheck/ControllerCheck.exe':
             continue
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -23,7 +23,7 @@ def fixture(folder):
     dll = folder / 'native/build/version.dll'
     dll.parent.mkdir()
     dll.write_bytes(b'fixture couch hooks %s GetFileVersionInfoByHandle couch: local event hook failed: '
-                    b'couch: stats mode= p1BossDamage= couch: build %s couch-2.0.0-alpha.10-dev')
+                    b'couch: stats mode= p1BossDamage= couch: build %s couch-2.0.0-alpha.13-dev')
     checksum = dll.with_suffix('.dll.sha256')
     digest = source['sha256'](dll.read_bytes())
     checksum.write_text(digest, encoding='ascii')
@@ -31,7 +31,7 @@ def fixture(folder):
         ['powershell.exe', '-NoProfile', '-File', str(folder / 'native/build.ps1'), '-SourceManifestOnly'],
         encoding='ascii').splitlines()
     manifest = dll.with_suffix('.dll.manifest')
-    lines = ['couch-manifest-v1  couch-2.0.0-alpha.10-dev', digest + '  native/build/version.dll', *native]
+    lines = ['couch-manifest-v1  couch-2.0.0-alpha.13-dev', digest + '  native/build/version.dll', *native]
     manifest.write_text('\n'.join(lines), encoding='ascii')
     # Model a source checkout with an optional trade suite and unrelated
     # local files. The archive must leave unrelated files behind.
@@ -59,7 +59,7 @@ def fixture(folder):
             hidden + name for name in ('actors.cpp', 'input.cpp', 'probe.cpp', 'route.h', 'run.cmd', 'README.md')
         }
         for variant in ('dev','lab','study'):
-            assert f'couch-2.0.0-alpha.10-{variant}'.encode() in z.read('native/build.ps1')
+            assert f'couch-2.0.0-alpha.13-{variant}'.encode() in z.read('native/build.ps1')
         for suite,files in {
             'party': ('run.cmd','test.cpp'), 'input': ('four.inc',),
             'view': ('party.inc','routes.inc','motion.cmd','motion.cpp','hud.cmd','hud.cpp','actions.cpp','service.cpp'), 'save': ('party.inc','Recover.ps1'),
@@ -84,6 +84,19 @@ def fixture(folder):
                 raise
         else:
             raise AssertionError('unsafe package accepted')
+
+    for name in ('companion/server/start.mjs', 'companion/dist/CouchCompanion.apk'):
+        path = folder / name
+        original = path.read_bytes()
+        path.write_bytes(original + b' changed')
+        refused('stale phone build')
+        path.write_bytes(original)
+    launcher = folder / 'companion/android/ui/connect.js'
+    original = launcher.read_bytes()
+    launcher.write_bytes(original + b'\n')
+    refused('Android launcher changed')
+    launcher.write_bytes(original)
+    print('PASS stale host, launcher or Android package rejected')
 
     for name in ('native/build.ps1', 'native/local-sources.txt', 'native/src/version.def',
                  'native/src/couch.h', 'native/src/couch.cpp', 'native/src/party_seats.h',

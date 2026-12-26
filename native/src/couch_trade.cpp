@@ -4,6 +4,7 @@
 // Read the live cells again on confirmation, then apply one player's changes
 // before another controller can consume the same stock.
 #include "couch_trade.h"
+#include "couch_companion.h"
 #include "couch_filter.h"
 #include "couch_hold.h"
 #include "couch.h"
@@ -365,21 +366,21 @@ double SaleEstimate(const Row& r,int qty) {
     const double wallet=std::ceil(r.price*qty)*r.coinGain;
     return Money(wallet)?wallet:-1;
 }
-std::string SaleValue(const Row& r,int qty,bool nl) {
+std::string SaleValue(const Row& r,int qty) {
     const double wallet=SaleEstimate(r,qty);
-    if(wallet>=0) return MoneyText(wallet)+(nl?" munten verwacht":" coins est.");
-    return Amount(std::ceil(r.price*qty))+(nl?" muntdrops":" coin drops");
+    if(wallet>=0) return MoneyText(wallet)+" coins est.";
+    return Amount(std::ceil(r.price*qty))+" coin drops";
 }
-std::string Estimate(const Row& row,int qty,double coins,bool nl) {
+std::string Estimate(const Row& row,int qty,double coins) {
     if(qty<1 || qty>row.count || !Count(row.price) || row.price<=0 ||
        static_cast<long long>(row.price)>9007199254740991LL/qty)
-        return nl?"prijs onbekend":"price unavailable";
+        return "price unavailable";
     const double price=row.price*qty;
-    std::string line="x"+std::to_string(qty)+"   "+Amount(price)+(nl?" munten":" coins");
+    std::string line="x"+std::to_string(qty)+"   "+Amount(price)+" coins";
     if(!Money(coins)) return line;
     line+="   "+MoneyText(std::abs(coins-price));
-    if(coins<price) return line+(nl?" tekort":" short");
-    return line+(nl?" over":" left");
+    if(coins<price) return line+" short";
+    return line+" left";
 }
 
 void BuyEvent(CInstance* first,int item,int qty,double total) {
@@ -550,19 +551,18 @@ Outcome Commit(CInstance* first,const Panel& ui,int owner) {
     return Host(first,host) && Same(FindInstance(ui.id),ui)?Outcome::Done:Outcome::CheckStock;
 }
 void Result(Panel& ui,Outcome status,int qty=0) {
-    const bool nl=home::Config().dutch!=0;
     const bool market=ui.kind==Kind::Market;
     switch(status) {
     case Outcome::Done:
-        ui.feedback=ui.pack?(market?(nl?"verkocht":"sold"):(nl?"opgeslagen":"stored")):
-                           (market?(nl?"gekocht":"bought"):(nl?"gepakt":"taken"));
+        ui.feedback=ui.pack?(market?"sold":"stored"):
+                           (market?"bought":"taken");
         ui.feedback+=" x"+std::to_string(qty);
         break;
-    case Outcome::Changed: ui.feedback=nl?"gewijzigd   controleer":"stock changed   check again";break;
-    case Outcome::Full: ui.feedback=nl?"geen ruimte":"no room for this stack";break;
-    case Outcome::Funds: ui.feedback=nl?"te weinig munten":"not enough coins";break;
-    case Outcome::CheckStock: ui.feedback=nl?"controleer voorraad":"check stock before retry";break;
-    default: ui.feedback=nl?"niet beschikbaar":"unavailable";break;
+    case Outcome::Changed: ui.feedback="stock changed   check again";break;
+    case Outcome::Full: ui.feedback="no room for this stack";break;
+    case Outcome::Funds: ui.feedback="not enough coins";break;
+    case Outcome::CheckStock: ui.feedback="check stock before retry";break;
+    default: ui.feedback="unavailable";break;
     }
     ui.notice=90;
 }
@@ -579,7 +579,7 @@ bool Warn(Panel& ui,int owner,int meter) {
     if(!meter) return false;
     if(ui.kind!=Kind::Market) return true;
     const auto& order=ui.order;
-    const auto value=ui.pack?SaleValue(order.row,order.qty,false):Amount(order.row.price*order.qty)+" coins";
+    const auto value=ui.pack?SaleValue(order.row,order.qty):Amount(order.row.price*order.qty)+" coins";
     const auto action=std::string(ui.pack?"sell x":"buy x")+std::to_string(order.qty)+" "+order.row.label+" "+value;
     return home::Decision(owner,action,meter,60,order.meter);
 }
@@ -799,7 +799,6 @@ void Draw(CInstance* world,bool bottom,int owner) {
     auto& ui=panels[owner-1];
     const bool market=ui.kind==Kind::Market;
     const auto& config=home::Config();
-    const bool nl=config.dutch!=0;
     const double w=gui::GuiWidth(),h=gui::GuiHeight();
     const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
     const double x=owner==1 ? (bottom && w>1.55*h ? .109*w : 24*s) : w-456*s;
@@ -816,55 +815,55 @@ void Draw(CInstance* world,bool bottom,int owner) {
         gui::Text(x+dx*s,y+dy*s,str,fit*s,colour,right?gui::kAlignRight:gui::kAlignLeft);
     };
     gui::PersonalPanel({x,y,x+432*s,y+(414-compact)*s},s);
-    const auto mode=market?(ui.pack?(nl?"verkoop":"sell"):(nl?"koop":"buy")):
-        (ui.pack?(nl?"opslag":"store"):(nl?"kluis":"vault"));
+    const auto mode=market?(ui.pack?"sell":"buy"):
+        (ui.pack?"store":"vault");
     const auto title=("p"+std::to_string(party::Owner(owner))+" ")+mode;
     text(18,30,title,1.03,accent,182);
-    if(market) text(414,30,(nl?"munten ":"coins ")+MoneyText(ui.coins),.83,gold,205,true);
+    if(market) text(414,30,("coins ")+MoneyText(ui.coins),.83,gold,205,true);
     if(ui.search.item!=kEmpty) {
         const auto& q=ui.search;
         const int offset=q.page*kPerPage;
         text(414,30,std::to_string(q.page+1)+"/"+std::to_string(q.Pages()),.75,white,130,true);
         couch_items::DrawIcon(world,q.item,x+32*s,y+70*s,28*s);
         text(56,70,q.label,.93,white,354);
-        if(q.total<0) text(18,168,nl?"zoeken mislukt":"scan unavailable",.90,white,392);
+        if(q.total<0) text(18,168,"scan unavailable",.90,white,392);
         else {
-            text(18,108,nl?"actieve kluizen":"active vaults",.83,gold,218);
+            text(18,108,"active vaults",.83,gold,218);
             text(414,108,Amount(q.total),.83,gold,160,true);
             for(int i=offset;i<(std::min)(int(q.hits.size()),offset+kPerPage);++i) {
                 const auto& hit=q.hits[i];
-                const auto name=(nl?"eiland ":"island ")+hit.island+
-                    (hit.here?(nl?"   hier":"   here"):"");
+                const auto name=("island ")+hit.island+
+                    (hit.here?"   here":"");
                 const double cy=144.+(i-offset)*30.;
                 text(20,cy,name,.78,hit.here?accent:white,222);
                 text(414,cy,Amount(hit.count),.78,white,160,true);
             }
-            if(q.hits.empty()) text(18,178,nl?"geen voorraad":"none in active vaults",.8,white,390);
+            if(q.hits.empty()) text(18,178,"none in active vaults",.8,white,390);
         }
-        text(18,327,nl?"alleen actieve kluizen":"active vaults only",.76,gold,395);
-        text(18,356,nl?"lb rb pagina   a vernieuw":"lb rb pages   a refresh",.72,white,395);
+        text(18,327,"active vaults only",.76,gold,395);
+        text(18,356,"lb rb pages   a refresh",.72,white,395);
         text(18,384,party::Owner(owner)<=2?
-             (nl?"b terug  houd y  deze kluis":"b back   hold y  local vault"):
-             (nl?"b terug naar kluis":"b back to nearby vault"),.74,white,395);
+             "b back   hold y  local vault":
+             "b back to nearby vault",.74,white,395);
         return;
     }
-    if(ui.pack) ui.tabs.Draw(x,y,s,accent,nl,market?(nl?"verkoop":"can sell"):(nl?"ruimte":"space"),
-        market?(nl?"geen":"locked"):(nl?"vol":"full"));
-    else ui.tabs.Draw(x,y,s,accent,nl,market?(nl?"koop":"can buy"):(nl?"in tas":"in pack"),
-        market?(nl?"tekort":"short"):(nl?"mist":"absent"));
+    if(ui.pack) ui.tabs.Draw(x,y,s,accent,market?"can sell":"space",
+        market?"locked":"full");
+    else ui.tabs.Draw(x,y,s,accent,market?"can buy":"in pack",
+        market?"short":"absent");
     if(visible) {
         const auto page=std::to_string(offsetRows/kRows+1)+"/"+std::to_string((ui.tabs.Size()+kRows-1)/kRows);
-        text(20,89,ui.tabs.Size()>kRows?"lt rt  "+page:nl?"voorwerp":"item",.67,gold,201);
-        text(296,89,nl?"aantal":"qty",.67,gold,68,true);
-        text(412,89,market?(ui.pack?(nl?"per 1":"for 1"):(nl?"prijs":"each")):
-             (ui.pack?(nl?"kluis":"vault"):(nl?"tas":"pack")),.67,gold,107,true);
+        text(20,89,ui.tabs.Size()>kRows?"lt rt  "+page:"item",.67,gold,201);
+        text(296,89,"qty",.67,gold,68,true);
+        text(412,89,market?(ui.pack?"for 1":"each"):
+             (ui.pack?"vault":"pack"),.67,gold,107,true);
         for(int row=0;row<visible;++row) {
             const int i=ui.tabs.rows[offsetRows+row];
             const double cy=112.+pitch*row;
             const auto& r=ui.stock[i];
             if(i==ui.selected) gui::Fill({x+12*s,y+(cy-12)*s,x+420*s,y+(cy+12)*s},accent,.23);
             if(r.item==kEmpty) {
-                text(46,cy,nl?"leeg":"empty",.65,white,170);
+                text(46,cy,"empty",.65,white,170);
                 continue;
             }
             couch_items::DrawIcon(world,r.item,x+29*s,y+cy*s,21*s);
@@ -876,16 +875,16 @@ void Draw(CInstance* world,bool bottom,int owner) {
         const auto& selected=ui.stock[ui.selected];
         if(selected.item!=kEmpty) {
             text(18,318,selected.label,.76,accent,235);
-            text(414,318,(nl?"teamtas ":"team pack ")+Amount(selected.pack),.72,white,154,true);
+            text(414,318,("team pack ")+Amount(selected.pack),.72,white,154,true);
             const auto quantity="x"+std::to_string(ui.quantity);
-            if(market && !ui.pack) text(18,340,Estimate(selected,ui.quantity,ui.coins,nl),.69,gold,395);
+            if(market && !ui.pack) text(18,340,Estimate(selected,ui.quantity,ui.coins),.69,gold,395);
             else if(market) {
-                const auto sale=selected.price>0?quantity+"   "+SaleValue(selected,ui.quantity,nl):
-                    (nl?"niet te koop":"cannot sell");
+                const auto sale=selected.price>0?quantity+"   "+SaleValue(selected,ui.quantity):
+                    "cannot sell";
                 text(18,340,sale,.72,gold,395);
             } else {
-                const auto action=ui.pack?(selected.destination<0?(nl?"kluis vol":"vault full"):(nl?"opslaan ":"store ")):
-                    (nl?"pakken ":"take ");
+                const auto action=ui.pack?(selected.destination<0?"vault full":"store "):
+                    "take ";
                 text(18,340,std::string(action)+(ui.pack && selected.destination<0?"":quantity),.72,gold,215);
                 if(const auto value=couch_items::ValueLabel(world,selected.item); !value.empty())
                     text(414,340,value,.69,gold,154,true);
@@ -896,30 +895,56 @@ void Draw(CInstance* world,bool bottom,int owner) {
             std::any_of(ui.stock.begin(),ui.stock.end(),[&](const Row& row){
                 return row.item!=kEmpty && (market?row.price<=0:row.pack<0);
             });
-        text(18,135,unknown?(nl?"voorraad onbekend":"stock unavailable"):
-             ui.pack && !ui.rows?(nl?"teamtas leeg":"team pack empty"):
-             (nl?"geen resultaten":"no matches   rs to switch"),.80,white,395);
+        text(18,135,unknown?"stock unavailable":
+             ui.pack && !ui.rows?"team pack empty":
+             "no matches   rs to switch",.80,white,395);
     }
     const bool item=visible && ui.stock[ui.selected].item!=kEmpty;
     if(item && !home::nativeOverlayHidden && s>0) ui.presented=GetTickCount64();
-    const auto action=market?(ui.pack?(nl?"verkoop":"sell"):(nl?"koop":"buy")):
-        (ui.pack?(nl?"opslaan":"store"):(nl?"pak":"take"));
+    const auto action=market?(ui.pack?"sell":"buy"):
+        (ui.pack?"store":"take");
     if(ui.order.meter) {
-        const auto line=std::string(nl?"houd a   ":"hold a   ")+action+" x"+std::to_string(ui.order.qty);
+        const auto line=std::string("hold a   ")+action+" x"+std::to_string(ui.order.qty);
         text(18,362,line,.77,accent,395);
         gui::Fill({x+18*s,y+(380-compact)*s,x+414*s,y+(389-compact)*s},gui::Rgb(31,49,73),1.);
         gui::Fill({x+18*s,y+(380-compact)*s,x+(18+396*ui.order.meter/60.)*s,y+(389-compact)*s},accent,1.);
     } else {
-        const auto alternate=market?(ui.pack?(nl?"koop":"buy"):(nl?"verkoop":"sell")):
-            (ui.pack?(nl?"pak":"take"):(nl?"opslag":"store"));
+        const auto alternate=market?(ui.pack?"buy":"sell"):
+            (ui.pack?"take":"store");
         if(ui.notice>0) text(18,362,ui.feedback,.75,gold,395);
         else if(item) {
-            const auto quick=(!market && !ui.pack)?(nl?"zoek":"find"):(ui.quantity>1?"1":"max");
-            auto hint=std::string(nl?"l/r aantal  x ":"l/r qty  x ")+quick+(nl?"  houd a ":"  hold a ")+action;
+            const auto quick=(!market && !ui.pack)?"find":(ui.quantity>1?"1":"max");
+            auto hint=std::string("l/r qty  x ")+quick+"  hold a "+action;
             text(18,362,hint,.71,white,395);
-        } else text(18,362,nl?"omhoog/omlaag   a vernieuw":"up/down   a refresh",.72,white,395);
-        const auto full=party::Owner(owner)>2?"":(nl?"   houd y pauze":"   hold y pauses");
-        text(18,384,std::string("lb/rb ")+alternate+full+(nl?"   b terug":"   b back"),.69,white,395);
+        } else text(18,362,"up/down   a refresh",.72,white,395);
+        const auto full=party::Owner(owner)>2?"":"   hold y pauses";
+        text(18,384,std::string("lb/rb ")+alternate+full+"   b back",.69,white,395);
     }
+}
+}
+
+namespace coop::couch_trade {
+void PhoneRows(companion::Journal& out) {
+#ifdef COUCH_FOUR
+    for(int s=1;s<=4;s++) {
+        if(!party::Joined(s)) continue;
+        const int cur=party::Seat();
+        const auto& ui=s==1?panels[0]:s==cur?panels[1]:
+            std::get<Panel>(couch_tradepanelsSeats.stored[(s==2?cur:s)-3]);
+        if(ui.kind==Kind::None || ui.id<=0) continue;
+        const bool market=ui.kind==Kind::Market;
+        for(int i:ui.tabs.rows) {
+            if(i<0 || i>=ui.rows || i>=int(ui.stock.size())) continue;
+            const auto& r=ui.stock[i];
+            if(r.item<0 || r.label.empty()) continue;
+            std::string info=ui.pack?"backpack ":market?"market ":"vault ";
+            info+=Amount(r.count);
+            if(market)
+                info+=(ui.pack?"   sell estimate ":"   buy ")+MoneyText(ui.pack?SaleEstimate(r,1):r.price)+" C";
+            else info+=ui.pack?"   stored "+Amount(r.stored):"   backpack "+Amount(r.pack);
+            (market?out.market:out.vault).push_back({s,r.item,r.label,info,Amount(r.count)});
+        }
+    }
+#endif
 }
 }

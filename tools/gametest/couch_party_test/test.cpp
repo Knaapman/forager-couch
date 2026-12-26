@@ -329,7 +329,15 @@ static void WanderTests(){
         step(1,0,0,0,!sparse);
         CHECK(captured && Active());
         const int before=stopped;
-        const unsigned leave=chord?start|XINPUT_GAMEPAD_BACK:0;
+        if(chord) {
+            for(int i=3;i<=count;++i) guestPad[i].down=couch_input::kPhoneButtons;
+            const auto joined=party::Mask();
+            step(1,couch_input::kPhoneButtons,0,0,!sparse);
+            CHECK(Active() && party::Mask()==joined);
+            for(int i=3;i<=count;++i) guestPad[i].down=0;
+            step(1,0,0,0,!sparse);
+        }
+        const unsigned leave=chord?XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_BACK:0;
         for(int i=3;i<=count;++i) guestPad[i]={chord,i-1,0,0,0,0,leave};
         step(1,leave,0,0,!sparse && chord);
         CHECK(!Active() && party::Mask()==1 && !live && !created[3] && !created[4]);

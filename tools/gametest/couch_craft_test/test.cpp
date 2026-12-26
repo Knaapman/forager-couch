@@ -1234,20 +1234,19 @@ void FurnaceBatches() {
     CHECK(TotalCost(21474837,100)<0 && TotalCost(1,0)<0 && TotalCost(-1,5)<0);
     std::puts("PASS learned and secondary furnace recipes retain normal limits, oversized inputs and product overflow are rejected");
 
-    for(int dutch:{0,1}) for(int width:{640,1280,1920}) for(int owner:{1,2}) {
+    for(int width:{640,1280,1920}) for(int owner:{1,2}) {
         prepare();p2.x=0;
         measure=true;screenW=width;screenH=width==640?480:width*9/16;
-        coop::home::Config().dutch=dutch;
         CHECK(Open(&p1,&station,owner));Draw(&p1,true,owner);
-        CHECK(text.count("x 10  rt+x 100") && text.count(dutch?"heb / nodig":"have / need"));
+        CHECK(text.count("x 10  rt+x 100") && text.count("have / need"));
         Press(owner,big);Draw(&p1,true,owner);
-        CHECK(text.count(dutch?"a maak x100":"a craft x100") && text.count("x 1  rt+x 100"));
+        CHECK(text.count("a craft x100") && text.count("x 1  rt+x 100"));
         bag[0]=77;Press(owner,A);Draw(&p1,true,owner);
-        CHECK(text.count(dutch?"tekort  x 1":"short  x 1") && !debits);
+        CHECK(text.count("short  x 1") && !debits);
     }
-    measure=false;screenW=1280;screenH=720;coop::home::Config().dutch=0;
+    measure=false;screenW=1280;screenH=720;
     Reset();Ready();
-    std::puts("PASS English and Dutch bulk hints, costs and shortages at three simulated panel sizes for both owners");
+    std::puts("PASS English bulk hints, costs and shortages at three simulated panel sizes for both owners");
 }
 }
 int main() {
@@ -1774,4 +1773,13 @@ int main() {
     }
     std::puts("PASS external global screens and missing actors cancel a waiting batch even without a bookmark");
 #include "tabs.inc"
+    return 0;
 }
+#ifdef COUCH_FOUR
+namespace coop::couch { bool Active(){return true;} bool P1Down(){return false;} }
+namespace coop::couch_items {bool NativeUI(yyc::CInstance*){return sim::menu;}}
+namespace coop::home {
+bool SettingsOpen(){return false;}
+Partner& Data(int seat){static Partner guests[5];return guests[seat];}
+}
+#endif

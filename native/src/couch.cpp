@@ -5,6 +5,8 @@
 // Local-only second actor. A network puppet supplies the real objPlayer and all
 // rendering. Its normal Step stays suppressed to avoid double-consuming P1 input.
 #include "couch.h"
+#include "couch_companion.h"
+#include "couch_phones.h"
 #include "couch_xp.h"
 #include "couch_tools.h"
 #include "couch_belt.h"
@@ -556,6 +558,14 @@ bool Active() { return g.joined || party::Extended(); }
 bool Reviving() { if(party::Extended()) return party::Fallen()!=0; return g.joined && g.rescue.remaining>0; }
 bool P1Down() { if(party::Extended()) return party::Down(1);  return Reviving() && g.rescue.down==1; }
 bool P2Down() { if(party::Extended()) return party::Down(party::Seat());  return Reviving() && g.rescue.down==2; }
+#ifdef COUCH_FOUR
+bool GuestFrozen(int seat,int room) {
+    if(seat<2 || !party::Joined(seat)) return false;
+    const auto current=party::Seat();
+    const auto& guest=seat==current?g:std::get<Local>(couchgSeats.stored[(seat==2?current:seat)-3]);
+    return guest.joined && room==guest.room && guest.iced>0;
+}
+#endif
 bool BlockRescueA() { return rescueInput.load(); }
 RescueMeter RescueState() {
     const auto& r=g.rescue;
@@ -976,6 +986,10 @@ static void CloseSeat(bool keepGoals) {
     g=next;
 }
 void Reset() {
+#ifdef COUCH_FOUR
+    companion::Suspend();
+    phones::Leave();
+#endif
     party::ChangeSignalRoom(-1);
 #ifdef COUCH_FOUR
     for(int i=3;i<=4;++i) party::As(i,[]{CloseSeat(false);});
@@ -1319,7 +1333,9 @@ static void PartyTick(CInstance* first,couch_input::Pad second,int room,int play
     for(int i=2;i<=4;++i){
         party::Scope select(i);
         auto& pad=pads[i];
-        const bool start=pad.pressed & XINPUT_GAMEPAD_START,leave=start && (pad.down&XINPUT_GAMEPAD_BACK);
+        const bool start=(pad.pressed & XINPUT_GAMEPAD_START) && !(pad.down & XINPUT_GAMEPAD_BACK);
+        const bool leave=couch_input::LeavePressed(pad) && !native && !home::SettingsOpen() &&
+            !couch_input::SharedMenu() && !couch_items::BagOpen(2) && !party::Voting();
         if(g.joined){
             if(!protect && (leave || !pad.connected || g.slot!=pad.slot) && home::Data().hp>0){
                 puppet::Destroy(first,GuestPeer());
@@ -1435,6 +1451,7 @@ static void TickPair(CInstance* p1) {
     const bool covered=inWorld && ScreenCovered(p1);
     const bool parked=Reviving() && (room==9 || (inWorld && world<0));
     const bool native=parked || reward || covered || ((g.joined || party::Extended()) && !arriving && couch_items::NativeUI(p1));
+
     if(Reviving()) {
         g.rescue.paused=native;
         rescueInput=!native;
@@ -1444,6 +1461,20 @@ static void TickPair(CInstance* p1) {
                                g.joined || party::Extended() || returning.pad>=0,native);
 #ifdef COUCH_FOUR
     party::Bind(1,couch_input::Primary().slot);
+    phones::Poll();
+    // Controller-only play should never probe the phone mailbox. Stopping
+    // sharing immediately invalidates pending commands and panel requests.
+    if(!phones::Running()) companion::Suspend();
+    else if(Active() && inWorld && world>=0 && !arriving) {
+        unsigned connected=0;
+        for(int s=1;s<=4;++s) {
+            const auto& device=s==1?couch_input::Primary():s==2?pad:couch_input::Extra(s);
+            if(device.connected && device.slot==party::roster[s].device) connected|=party::Bit(s);
+        }
+        companion::Tick(p1,native || couch_input::SharedMenu() || home::SettingsOpen(),
+                        world,room,player,connected);
+    } else if(Active() || returning.pad>=0) companion::Pause();
+    else companion::Suspend();
     if(g.joined && (arriving || g.beltLead!=couch_input::Primary().slot || g.returnAfterDeath || home::Data().hp<=0))
         belt::Clear(2);
     // The pair path has no TeamAction pass. Publish both raw connections
@@ -1452,7 +1483,7 @@ static void TickPair(CInstance* p1) {
     const bool recruit=(couch_input::Extra(3).pressed|couch_input::Extra(4).pressed)&XINPUT_GAMEPAD_START;
     if(party::Extended() || (recruit && inWorld && world>=0 && home::Config().enabled && !native &&
         !home::SettingsOpen() && !Reviving() && !g.rescue.failed && !couch_input::SharedMenu() &&
-        (g.joined || (pad.pressed & XINPUT_GAMEPAD_START)))) {
+        (g.joined || ((pad.pressed & XINPUT_GAMEPAD_START) && !(pad.down & XINPUT_GAMEPAD_BACK))))) {
         PartyTick(p1,pad,room,player,world,reward,covered);return;
     }
 #endif
@@ -1475,7 +1506,8 @@ static void TickPair(CInstance* p1) {
         couch_input::Vibrate(party::Seat(),.4f,140);
     }
     const bool start = (pad.pressed & XINPUT_GAMEPAD_START) != 0;
-    const bool leave=start && (pad.down&XINPUT_GAMEPAD_BACK);
+    const bool leave=couch_input::LeavePressed(pad) && !native && !home::SettingsOpen() &&
+        !couch_input::SharedMenu() && !couch_items::BagOpen(2);
     const bool soloRoom=room==9;
     if(parked) {
         ParkRescue();
@@ -1513,7 +1545,7 @@ static void TickPair(CInstance* p1) {
     if(Reviving() && home::Config().enabled && IsPartyRoom(room)) {
         auto& r=g.rescue;
         const bool missing=!pad.connected || !couch_input::Primary().connected;
-        // View + Start cannot abandon the other actor to native defeat.
+        // Select + B cannot abandon the other actor to native defeat.
         // Ignore the leave edge without restarting a timer or P1 hold.
         if(leave) home::Notify("revive before leaving",2);
         if(missing || r.missing || g.slot!=pad.slot) {
@@ -1532,13 +1564,13 @@ static void TickPair(CInstance* p1) {
         CloseSeat(true);
         // Consume a pending Back press so releasing the leave chord does
         // not immediately open the settings on top of solo play.
-        if (!party::Fighting() && (!pad.connected || (start && (pad.down & XINPUT_GAMEPAD_BACK)))) home::Handle(p1,pad);
+        if (!party::Fighting() && (!pad.connected || leave)) home::Handle(p1,pad);
         if (!pad.connected) home::Notify("p2 disconnected   reconnect and press start");
         return;
     }
     const bool overworld=room==yyc::kRoomGame;
     if(returning.pad>=0 && (!pad.connected || pad.slot!=returning.pad ||
-       !home::Config().enabled || (start && (pad.down & XINPUT_GAMEPAD_BACK)) ||
+       !home::Config().enabled || leave ||
        (!soloRoom && room!=returning.room))) returning={};
     if (!IsPartyRoom(room)) {
         if (g.joined) {

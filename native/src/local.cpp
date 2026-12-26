@@ -41,8 +41,8 @@ void __cdecl MenuDraw(yyc::CInstance* self,yyc::CInstance* other){
     const double w=gui::GuiWidth(),h=gui::GuiHeight();
     if(w>=320 && h>=180){
         const auto& c=home::Config();
-        const char* status=c.enabled ? (c.dutch?"co-op klaar":"couch co-op ready")
-                                     : (c.dutch?"co-op uit":"couch co-op off");
+        const char* status=c.enabled ? ("couch co-op ready")
+                                     : ("couch co-op off");
         const double s=(std::min)(w/1280.,h/720.);
         gui::Text(w-16*s,71*s,status,s,c.enabled?gui::Rgb(160,255,170):gui::Rgb(255,215,140),
                   gui::kAlignRight);

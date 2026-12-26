@@ -51,11 +51,13 @@ bool Write(const fs::path& path,const std::string& str) {
 }
 bool Valid(int x,int max){return x>=0 && x<=max;}
 bool ParseConfig(const std::string& bytes,Settings& c){
+    // Retain the reserved v2 slot so older controls and backup choices still load.
+    int legacyLanguage=0;
     std::istringstream in(bytes);
     in.imbue(std::locale::classic());
     std::string tag;
     if(in>>tag>>c.enabled>>c.view>>c.bags>>c.color1>>c.color2>>c.friendly>>c.difficulty>>c.progression>>c.hud>>c.swap &&
-       (tag=="v1" || (tag=="v2" && in>>c.rumble>>c.dutch>>c.backups && Valid(c.rumble,1) && Valid(c.dutch,1) && Valid(c.backups,1))) &&
+       (tag=="v1" || (tag=="v2" && in>>c.rumble>>legacyLanguage>>c.backups && Valid(c.rumble,1) && Valid(legacyLanguage,1) && Valid(c.backups,1))) &&
        Valid(c.enabled,1)&& Valid(c.view,3)&& Valid(c.bags,1)&& Valid(c.color1,5)&& Valid(c.color2,5)&&
        Valid(c.friendly,1)&& Valid(c.difficulty,2)&& Valid(c.progression,1)&& Valid(c.hud,1)&& Valid(c.swap,1)){
         in>>std::ws;
@@ -828,7 +830,7 @@ void SaveSettings(){
     const auto& c=Config();
     std::ostringstream s;
     s.imbue(std::locale::classic());
-    s<<"v2 "<<c.enabled<<" "<<c.view<<" "<<c.bags<<" "<<c.color1<<" "<<c.color2<<" "<<c.friendly<<" "<<c.difficulty<<" "<<c.progression<<" "<<c.hud<<" "<<c.swap<<" "<<c.rumble<<" "<<c.dutch<<" "<<c.backups<<"\n";
+    s<<"v2 "<<c.enabled<<" "<<c.view<<" "<<c.bags<<" "<<c.color1<<" "<<c.color2<<" "<<c.friendly<<" "<<c.difficulty<<" "<<c.progression<<" "<<c.hud<<" "<<c.swap<<" "<<c.rumble<<" "<<"0 "<<c.backups<<"\n";
     auto root=Root();
     if(root.empty() || !s || !CommitConfig(root/L"controls.txt",s.str()) || !CommitPace(root,c.xpPace) ||
        !CommitBalance(root,c)

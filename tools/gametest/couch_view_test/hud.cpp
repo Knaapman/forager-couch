@@ -16,6 +16,7 @@ template<> ScriptFn At<ScriptFn>(uint32_t){return Stub;}
 #include "couch_strip.h"
 #include "couch_tools.h"
 #include "couch_home.cpp"
+#include "../phone_fixture.h"
 namespace fake {
 double w=1280,h=720;
 std::vector<std::string> labels;
@@ -266,6 +267,8 @@ namespace coop::couch_place {bool Active(int){return false;}void Draw(int,bool){
 namespace coop::couch_craft {std::string Progress(int,unsigned){return {};}}
 namespace coop::couch_build {std::string Progress(int,unsigned){return {};}}
 namespace couch_input {
+unsigned focus=0;
+unsigned FocusEpoch(){return focus;}
 Pad connected{true};
 const Pad& Primary(){return connected;}
 const Pad& Extra(int){return connected;}
@@ -280,6 +283,28 @@ int main(){
     using namespace fake;
     using namespace coop;
     using namespace coop::home;
+    {
+        const auto both=couch_input::kPhoneButtons;
+        for(int interruption=0;interruption<7;++interruption) {
+            PairingHold hold;
+            couch_input::Pad pad{true,1};
+            pad.pressed=pad.down=both;
+            CHECK(!hold.Ready(pad,true,0));
+            pad.pressed=0;
+            for(int t=100;t<=2900;t+=100) CHECK(!hold.Ready(pad,true,t));
+            if(interruption==1) pad.down=XINPUT_GAMEPAD_BACK;
+            if(interruption==2) pad.slot=3;
+            if(interruption==3) pad.connected=false;
+            if(interruption==4) ++couch_input::focus;
+            CHECK(!hold.Ready(pad,interruption!=5,interruption==6?3500:2999));
+            pad.down=both;pad.connected=true;pad.slot=1;
+            CHECK(hold.Ready(pad,true,interruption==6?3600:3000)==(interruption==0));
+            CHECK(!hold.Ready(pad,true,6300));
+            pad.down=0;
+            CHECK(!hold.Ready(pad,true,6400) && !hold.latched);
+        }
+        puts("PASS Phones opens once at 3000 ms, release, disconnect, focus, slot, overlay and pause interrupt the hold");
+    }
     for(auto bounds:{std::pair<int,int>{320,180},{640,360},{1024,768},{1365,767},{2560,1080},{3840,2160}}) {
         const auto bar=strip::row=strip::Fit(bounds.first,bounds.second);
         CHECK(bar.mid==std::floor(bounds.first*.5) && bar.X(bar.mid)==bar.mid);

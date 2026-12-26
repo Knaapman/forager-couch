@@ -4,6 +4,14 @@ $ErrorActionPreference = 'Stop'
 function Get-CouchHashes {
     @{
         Previous = '083DE21617764FEC2B8FAB2198AAFD804E6781482D325863B5A3124A11BF41A5'
+        Runtime = '028B5B7034737B404997F65A9F594100D8CD39E0F138E0AAA56F2C991D16909D'
+        Phones11 = '697BEB3B3B77515C0BEE228104B2420B1F219DBC5A7E6FE26AABCE7B4E106B84'
+        Phones12 = '2DB75B2FE2CD3E649E1CD7CA717ABE7ADFDD74B1127E54445AC04DA538958F25'
+        PartyAlpha12 = 'BF546C0F5B08A83209A9365A8CFC69780CA2ABED35124A89A559266C03AE444A'
+        PartyAlpha11 = '975D27C12CB5957D26B51799D323A5D38E55B9FD84A1CF786384D70E333C4BC2'
+        PartyAlpha10 = '74AC72B0B88AB164063E1D8E0D7089E3BB5E27C1BC202AD18D2B8783BF565917'
+        Phone03 = '353A477F6A2BC1A1431496AFBC0FACE5043D72E0347070EEDBEF8BDD47C7A103'
+        Phone04 = 'F5D053B79BFA5EC95158F7D736AF6494CD7D0158D794EFA79D21A635FF6F33BC'
         PartyAlpha9 = '472661B1B1E2CA01D385E5BB8C7973A27F7774FB47A357B12EFF4A77EF530866'
         PartyAlpha8 = '91AF003F64FE2BC98F26B1F192BE6465342EEE6632E0F49398539B19A3D572F9'
         PartyAlpha7 = 'AA71CA6D268ABA5B7BA953873E5E44470EC0CE0DE2E32BD1AD12B48A4D7F06DB'
@@ -141,6 +149,219 @@ function Publish-CouchFile([string]$Target, [string]$Was, [string]$Stage, [strin
     }
     if($moved) { Clear-CouchTemporary $parked $Was }
 }
+# Phone files use one shared directory beside version.dll. Never merge
+# unfamiliar files, follow links, or recursively erase a game directory.
+function Get-PhoneComponents {
+    @(
+        'dist/CouchCompanion.apk', 'package.json', 'public/app.js',
+        'public/art/amulet.svg', 'public/art/anvil.svg', 'public/art/backpack.svg',
+        'public/art/bank.svg', 'public/art/beet.svg', 'public/art/berry.svg',
+        'public/art/bolt.svg', 'public/art/bone.svg', 'public/art/boots.svg',
+        'public/art/bottle.svg', 'public/art/bow.svg', 'public/art/bread.svg',
+        'public/art/brick.svg', 'public/art/bridge.svg', 'public/art/coal.svg',
+        'public/art/coin.svg', 'public/art/crystal.svg', 'public/art/egg.svg',
+        'public/art/emerald.svg', 'public/art/fiber.svg', 'public/art/fish.svg',
+        'public/art/flower.svg', 'public/art/forge.svg', 'public/art/furnace.svg',
+        'public/art/glass.svg', 'public/art/glove.svg', 'public/art/gold.svg',
+        'public/art/goldOre.svg', 'public/art/heart.svg', 'public/art/hide.svg',
+        'public/art/iron.svg', 'public/art/ironOre.svg', 'public/art/island.svg',
+        'public/art/jelly.svg', 'public/art/key.svg', 'public/art/landscape.svg',
+        'public/art/leather.svg', 'public/art/market.svg', 'public/art/meat.svg',
+        'public/art/mill.svg', 'public/art/orange.svg', 'public/art/p1.svg',
+        'public/art/p2.svg', 'public/art/p3.svg', 'public/art/p4.svg',
+        'public/art/pickaxe.svg', 'public/art/potion.svg', 'public/art/ruby.svg',
+        'public/art/sand.svg', 'public/art/shield.svg', 'public/art/shovel.svg',
+        'public/art/steel.svg', 'public/art/stone.svg', 'public/art/sword.svg',
+        'public/art/table.svg', 'public/art/thread.svg', 'public/art/torch.svg',
+        'public/art/vault.svg', 'public/art/wheat.svg', 'public/art/wood.svg',
+        'public/demo.js', 'public/fonts/Jersey-OFL.txt', 'public/fonts/OFL.txt',
+        'public/fonts/jersey.woff2', 'public/fonts/nunito.woff2', 'public/index.html',
+        'public/style.css', 'runtime/LICENSE', 'runtime/node.exe',
+        'server/actions.mjs', 'server/host.css', 'server/host.html',
+        'server/host.js', 'server/live.mjs', 'server/pair-qr.mjs',
+        'server/panels.mjs', 'server/server.mjs', 'server/start.mjs'
+    )
+}
+function Get-PhoneFiles([string]$Root) {
+    $list = @{}
+    foreach($line in [IO.File]::ReadAllLines((Join-Path $Root 'companion\phones.sha256'))) {
+        if($line -cnotmatch '^([0-9A-F]{64})  (runtime/(?:node\.exe|LICENSE)|package\.json|dist/CouchCompanion\.apk|(?:public/(?:art/|fonts/)?|server/)[a-zA-Z0-9_-]+\.(?:mjs|js|html|css|svg|txt|woff2))$') {
+            throw 'Invalid phone file list.'
+        }
+        $list.Add($Matches[2].Replace('/','\'),$Matches[1])
+    }
+    $expected=Get-PhoneComponents
+    foreach($name in $expected) {
+        $required=$name.Replace('/','\')
+        if(!$list.ContainsKey($required)){throw "Missing phone component $required"}
+    }
+    if($list.Count -ne $expected.Count){throw 'Unexpected phone component.'}
+    if($list['runtime\node.exe'] -ne (Get-CouchHashes).Runtime){throw 'Unknown portable phone runtime.'}
+    return $list
+}
+function Assert-PhonePath([string]$Base,[string]$Path) {
+    $directory = (Resolve-Path -LiteralPath $Path).ProviderPath
+    $parent = (Resolve-Path -LiteralPath $Base).ProviderPath
+    $item = Get-Item -LiteralPath $directory -Force
+    if(!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+       $directory -ne $Path -or [IO.Path]::GetDirectoryName($directory) -ne $parent) {
+        throw "Unexpected phone directory $Path"
+    }
+}
+function Read-PhoneInventory([string]$Game,[string]$Dir,[hashtable]$Expected) {
+    Assert-PhonePath $Game $Dir
+    $folders = @($Dir)
+    $found = @{}
+    for($i=0;$i -lt $folders.Count;$i++){
+        foreach($item in Get-ChildItem -LiteralPath $folders[$i] -Force) {
+            $rel = $item.FullName.Substring($Dir.Length+1)
+            if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Link in phone folder $rel"}
+            if($item.PSIsContainer) {
+                if($rel -notin 'runtime','dist','server','public','public\art','public\fonts'){throw "Unexpected folder $rel"}
+                $folders += $item.FullName
+            } else {
+                if($Expected -and !$Expected.ContainsKey($rel)){throw "Unknown or changed phone file $rel"}
+                if(!$Expected -and ($found.Count -ge 82 -or $item.Length -gt 128MB)){throw 'Unknown old phone folder.'}
+                $found.Add($rel,(Get-CouchDigest $item.FullName))
+            }
+        }
+    }
+    return $found
+}
+function Assert-PhoneContents([string]$Game,[string]$Dir,[hashtable]$Files) {
+    $found=Read-PhoneInventory $Game $Dir $Files
+    if($found.Count -ne $Files.Count){throw 'Incomplete phone installation.'}
+    foreach($name in $Files.Keys) {
+        if($Files[$name] -ne $found[$name]){throw "Unknown or changed phone file $name"}
+    }
+}
+# Match tools/phone_files.py's sorted, LF-terminated inventory. The two
+# earlier installs have no receipt inside the game directory.
+function Get-PhoneInventoryDigest([hashtable]$Files) {
+    [string[]]$paths=@($Files.Keys | ForEach-Object {$_.Replace('\','/')})
+    [array]::Sort($paths,[StringComparer]::Ordinal)
+    $lines=foreach($name in $paths) { $Files[$name.Replace('/','\')] + '  ' + $name + "`n" }
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join '')))).Replace('-','') }
+    finally { $sha.Dispose() }
+}
+function Move-PreviousPhones([string]$Root,[string]$Game,[bool]$Restore) {
+    $known=Get-CouchHashes
+    foreach($number in 11,12) {
+        $name="ForagerCouch.Phones.$number"
+        $from=Join-Path $Game $name
+        $to=Join-Path $Root "$name.rollback"
+        $base=$Game
+        $target=$Root
+        if($Restore){$from,$to=$to,$from; $base,$target=$target,$base}
+        if(!(Test-Path -LiteralPath $from)){continue}
+        try {
+            # Keep moves atomic. Never merge folders or replace an existing backup.
+            if(Test-Path -LiteralPath $to){throw "Destination already exists at $to"}
+            if([IO.Path]::GetPathRoot($base) -ne [IO.Path]::GetPathRoot($target)){throw 'Backup is on a different volume.'}
+            $files=Read-PhoneInventory $base $from $null
+            if((Get-PhoneInventoryDigest $files) -ne $known["Phones$number"]){throw 'Unrecognised phone contents.'}
+            Assert-CouchClosed
+            Move-CouchPhoneFolder $base $from $to $files $target
+        } catch {
+            if($Restore){throw}
+            Write-Warning "Keeping $from in place. $_"
+        }
+    }
+}
+function Clear-PhoneStage([string]$Game,[string]$Dir,[hashtable]$Files) {
+    if(!$Dir -or ![IO.Directory]::Exists($Dir)){return}
+    Assert-PhonePath $Game $Dir
+    if([IO.Path]::GetFileName($Dir) -notmatch '^\.couch-phones-[0-9a-f]{32}$'){throw 'Invalid phone stage.'}
+    $subdirs = 'runtime','dist','server','public','public\art','public\fonts'
+    foreach($sub in $subdirs) {
+        $path = Join-Path $Dir $sub
+        if([IO.Directory]::Exists($path)){Assert-PhonePath ([IO.Path]::GetDirectoryName($path)) $path}
+    }
+    foreach($rel in $Files.Keys) {
+        $path = Join-Path $Dir $rel
+        if([IO.File]::Exists($path) -and (Get-CouchDigest $path) -eq $Files[$rel]){[IO.File]::Delete($path)}
+    }
+    foreach($sub in 'public\art','public\fonts','runtime','dist','server','public','') {
+        $path = if($sub){Join-Path $Dir $sub}else{$Dir}
+        if([IO.Directory]::Exists($path) -and ![IO.Directory]::GetFileSystemEntries($path).Length){
+            [IO.Directory]::Delete($path,$false)
+        }
+    }
+}
+function Move-CouchPhoneFolder([string]$Game,[string]$From,[string]$To,[hashtable]$Files,[string]$TargetBase=$Game) {
+    # Windows can briefly hold a handle on a newly verified directory.
+    # Retry only that rename, re-checking its identity after every wait.
+    if([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($To)) -ne [IO.Path]::GetFullPath($TargetBase)) {
+        throw 'Unexpected phone destination.'
+    }
+    Assert-PhonePath $Game $From
+    for($attempt=0;;$attempt++) {
+        try {
+            [IO.Directory]::Move($From,$To)
+            return
+        } catch {
+            $code=$_.Exception.GetBaseException().HResult -band 65535
+            if($attempt -ge 5 -or $code -notin 5,32,33 -or (Test-Path -LiteralPath $To)){throw}
+            Start-Sleep -Milliseconds (80 * ($attempt+1))
+            Assert-PhoneContents $Game $From $Files
+        }
+    }
+}
+function Publish-PhoneFiles([string]$Root,[string]$Game,[bool]$Install,[scriptblock]$Commit) {
+    $folder = Join-Path $Game 'ForagerCouch.Phones'
+    $stage = Join-Path $Game ('.couch-phones-'+[guid]::NewGuid().ToString('N'))
+    $present = Test-Path -LiteralPath $folder
+    $files = @{}
+    if($Install -or $present) {
+        try {
+            $files = Get-PhoneFiles $Root
+            if($present){Assert-PhoneContents $Game $folder $files}
+        } catch {
+            if($Install){throw}
+            Write-Warning "Leaving modified phone files intact. $_"
+            & $Commit
+            return
+        }
+    }
+    if($Install -eq $present){ & $Commit; return }
+    $owned=$false
+    try {
+        if($Install) {
+            $null=New-Item -ItemType Directory -Path $stage -ErrorAction Stop
+            $owned=$true
+            Assert-PhonePath $Game $stage
+            foreach($rel in $files.Keys) {
+                $target = Join-Path $stage $rel
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+                [IO.File]::Copy((Join-Path (Join-Path $Root 'companion') $rel),$target,$false)
+            }
+            Assert-PhoneContents $Game $stage $files
+            Move-CouchPhoneFolder $Game $stage $folder $files
+        } else {
+            Move-CouchPhoneFolder $Game $folder $stage $files
+            $owned=$true
+        }
+        try {
+            & $Commit
+        } catch {
+            if($Install){
+                Assert-PhoneContents $Game $folder $files
+                Move-CouchPhoneFolder $Game $folder $stage $files
+            } else {
+                Assert-PhoneContents $Game $stage $files
+                Move-CouchPhoneFolder $Game $stage $folder $files
+            }
+            throw
+        }
+    } finally {
+        if($owned) {
+            try { Clear-PhoneStage $Game $stage $files }
+            catch { Write-Warning "Check staged phone files in $stage. $_" }
+        }
+    }
+}
+
 function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Bridge,
                                 [ValidateSet('Install','Uninstall','Rollback')][string]$Action) {
     Assert-CouchClosed
@@ -153,6 +374,11 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     # releases can share a version string, so identify them only by digest.
     $builds = @(
         @{ Digest=$hashes.Previous; Label='1.2.0'; File='Forager-Couch-1.2.0.rollback' }
+        @{ Digest=$hashes.PartyAlpha12; Label='2.0.0-alpha.12-dev'; File='Forager-Couch-2.0.0-alpha.12-dev.rollback' }
+        @{ Digest=$hashes.PartyAlpha11; Label='2.0.0-alpha.11-dev'; File='Forager-Couch-2.0.0-alpha.11-dev.rollback' }
+        @{ Digest=$hashes.PartyAlpha10; Label='2.0.0-alpha.10-dev'; File='Forager-Couch-2.0.0-alpha.10-dev.rollback' }
+        @{ Digest=$hashes.Phone03; Label='2.0.0-phone.03'; File='Forager-Couch-2.0.0-phone.03.rollback' }
+        @{ Digest=$hashes.Phone04; Label='2.0.0-phone.04'; File='Forager-Couch-2.0.0-phone.04.rollback' }
         @{ Digest=$hashes.PartyAlpha9; Label='2.0.0-alpha.9-dev'; File='Forager-Couch-2.0.0-alpha.9-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha8; Label='2.0.0-alpha.8-dev'; File='Forager-Couch-2.0.0-alpha.8-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha7; Label='2.0.0-alpha.7-dev'; File='Forager-Couch-2.0.0-alpha.7-dev.rollback' }
@@ -192,7 +418,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     $recognised = @($release)
     foreach($build in $builds) {
         if($Action -eq 'Install' -and $release -eq $build.Digest) {
-            throw "The packaged DLL is still $($build.Label). Extract Forager-Couch-2.0.0-alpha.10-dev.zip into a fresh folder."
+            throw "The packaged DLL is still $($build.Label). Extract Forager-Couch.zip into a fresh folder."
         }
         $recognised += $build.Digest
     }
@@ -203,6 +429,18 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     $receiptBefore = Get-CouchExisting $receipt
     if($receiptBefore -and ([IO.File]::ReadAllText($receipt)).Trim() -notin $recognised) {
         throw "Unknown installation receipt at $receipt. Extract this release to a fresh folder."
+    }
+    if($Action -eq 'Install') {
+        # Verify the full input before writing even a rollback copy. Verify
+        # the staged directory again before publishing it beside the DLL.
+        $checked = Get-PhoneFiles $Root
+        $bundle = Join-Path $Root 'companion'
+        foreach($relative in $checked.Keys) {
+            $inputFile = Join-Path $bundle $relative
+            if((Get-CouchExisting $inputFile) -ne $checked[$relative]){
+                throw "Missing or changed phone component $relative. Extract the complete ZIP again."
+            }
+        }
     }
     $source = $package
     $desired = $release
@@ -259,20 +497,29 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
             $receiptAfter = Get-CouchDigest $record
             if(([IO.File]::ReadAllText($record)).Trim() -ne $desired) { throw 'Could not verify the receipt.' }
         }
-        Assert-CouchClosed
-        Publish-CouchFile $file $old $payload $desired {
-            Publish-CouchFile $receipt $receiptBefore $record $receiptAfter
+        if($Action -eq 'Rollback' -and $desired -in $hashes.PartyAlpha11,$hashes.PartyAlpha12) {
+            Move-PreviousPhones $Root $game $true
+        }
+        Publish-PhoneFiles $Root $game ($Action -eq 'Install') {
+            Assert-CouchClosed
+            Publish-CouchFile $file $old $payload $desired {
+                Publish-CouchFile $receipt $receiptBefore $record $receiptAfter
+            }
         }
     } finally {
         Clear-CouchTemporary $payload $desired
         Clear-CouchTemporary $record $receiptAfter
     }
+    if($Action -eq 'Install' -and $old -in $hashes.PartyAlpha11,$hashes.PartyAlpha12) {
+        Move-PreviousPhones $Root $game $false
+    }
     if($removing) { Write-Host 'Local co-op removed. Saves and backups preserved.' }
     elseif($Action -eq 'Rollback') { Write-Host "Forager Couch $($previous.Label) restored. Start Forager in Steam." }
     elseif($old -eq $desired) { Write-Host 'This release is already installed.' }
     else {
-        Write-Host "Installed Forager Couch 2.0.0-alpha.10-dev in $game."
+        Write-Host "Installed Forager Couch in $game."
         Write-Host 'Launch Forager in Steam and choose Controller. Press Start on pad 2 once P1 can walk in a Classic world.'
+        Write-Host 'For phone menus, hold Select (View/Back) + Start on pad 2 for 3 seconds, then press A. All controllers still work on their own.'
         if($old) { Write-Host "To return to $($previous.Label), keep this folder and use Rollback.cmd." }
     }
 }

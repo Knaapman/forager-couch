@@ -7,17 +7,22 @@ From the extracted package root, run
 
 This test imports the deployment functions without starting deployment. It creates a private fixture folder here and uses short text files for every simulated game, mod and receipt. It substitutes fixture hashes and a simulated game-running check. It never opens the registry, reads an actual Steam library, loads a DLL, launches a game or touches a save.
 
-The 31 installer groups cover UTF-8 library names, missing and repeated paths, ambiguous installations, missing or stale packages, all 19 approved upgrade paths, receipt repair, rollback, altered or foreign files, mixed backup folders, lab and study build detection, compatibility, a simulated game start, concurrent changes, clean installation and removal, and cleanup of recognised receipts. The fixture removes only its own generated directory.
+The installer groups cover UTF-8 library names, missing and repeated paths, ambiguous installations, missing or stale packages, all 24 approved upgrade paths, receipt repair, rollback, altered or foreign files, mixed backup folders, lab and study build detection, compatibility, a simulated game start, concurrent changes, clean installation and removal, and cleanup of recognised receipts. The fixture removes only its own generated directory.
 
-The three Python checks build a temporary archive with inert placeholder binaries. They compare the PowerShell source inventory to the ZIP, check the offline guide, camera motion, routes and trade suites, and verify that changed sources, mismatched checksums and stale or missing manifests stop packaging. The private desktop test ships with its source files, command script and guide. Local controller reports, logs and compiled test binaries stay out of the archive. Neither test launches the mod or verifies a real Steam installation.
+The Python checks build a temporary archive with a fixture DLL, a fixture controller checker and verified phone files. They reject changes to the host or APK after the manifest was written. They compare the PowerShell source inventory to the ZIP, check the offline guide, camera motion, routes and trade suites, and verify that changed sources, mismatched checksums and stale or missing manifests stop packaging. The private desktop test ships with its source files, command script and guide. Local controller reports, logs and compiled test binaries stay out of the archive. Neither test launches the mod or verifies a real Steam installation.
 
 ## Using the installer when Forager is closed
 
-Extract **Forager-Couch-2.0.0-alpha.10-dev.zip** into a new writable folder. The automatic source archives require a [local build](../../../COUCH.md#rebuild). **Install.cmd** recognises 19 exact prior binaries by their SHA-256 digests and keeps a verified copy in that folder.
+Extract **Forager-Couch.zip** into a new writable folder. The automatic source archives require a [local build](../../../COUCH.md#rebuild). **Install.cmd** recognises 24 exact prior binaries by their SHA-256 digests and keeps a verified copy in that folder.
 
 | Prior build | Digest prefix | Rollback copy |
 |---|---|---|
 | 1.2.0 | 083DE216 | Forager-Couch-1.2.0.rollback |
+| 2.0.0-alpha.12-dev | BF546C0F | Forager-Couch-2.0.0-alpha.12-dev.rollback |
+| 2.0.0-alpha.11-dev | 975D27C1 | Forager-Couch-2.0.0-alpha.11-dev.rollback |
+| 2.0.0-alpha.10-dev | 74AC72B0 | Forager-Couch-2.0.0-alpha.10-dev.rollback |
+| 2.0.0-phone.03 | 353A477F | Forager-Couch-2.0.0-phone.03.rollback |
+| 2.0.0-phone.04 | F5D053B7 | Forager-Couch-2.0.0-phone.04.rollback |
 | 2.0.0-alpha.9-dev | 472661B1 | Forager-Couch-2.0.0-alpha.9-dev.rollback |
 | 2.0.0-alpha.8-dev | 91AF003F | Forager-Couch-2.0.0-alpha.8-dev.rollback |
 | 2.0.0-alpha.7-dev | AA71CA6D | Forager-Couch-2.0.0-alpha.7-dev.rollback |
@@ -37,12 +42,12 @@ Extract **Forager-Couch-2.0.0-alpha.10-dev.zip** into a new writable folder. The
 | 1.3.0-dev recipes | 6827B5EA | Forager-Couch-1.3.0-dev-recipes.rollback |
 | 1.3.0-dev cues | 2CBBDDAB | Forager-Couch-1.3.0-dev-cues.rollback |
 
-**Rollback.cmd** restores the previous DLL. Alpha 1 through Alpha 10 use the same party profile format. Earlier two-player builds cannot read party profiles. Keep your matching pre-migration world and Player 2 backup if you plan to roll back. **Uninstall.cmd** removes the recognised co-op DLL and its receipt, preserving the rollback copy. A matching verified release can recover from a missing receipt. A receipt alone never authorises replacing a foreign DLL. On success, the command window briefly displays the result and closes automatically.
+**Rollback.cmd** restores the previous DLL and any verified phone folders archived alongside it. Alpha 1 through Alpha 13 use the same party profile format. Earlier two-player builds cannot read party profiles. Keep your matching pre-migration world and Player 2 backup if you plan to roll back. **Uninstall.cmd** removes the recognised co-op DLL, verified phone files and receipt, preserving the rollback copy. A matching verified release can recover from a missing receipt. A receipt alone never authorises replacing a foreign DLL. On success, the command window briefly displays the result and closes automatically.
 
 The old mod folder remains separate. After upgrading, use the commands in the new folder. Unknown DLLs, unrecognised receipts and altered backups require inspection. Keep those files intact and use the original package or a fresh extraction. All three commands leave game progress untouched.
 
 ## Packaging a build
 
-Run **native\build.ps1** with the default release settings, build the checker with **tools\GamepadCheck\Build.cmd**, then run **python tools\pack_couch.py** with a new ZIP path. The default destination is the parent of the source directory. The packer refuses to overwrite an existing ZIP.
+Prepare the [bundled runtime, Android app and phone manifest](../../../COUCH.md#rebuild). Run **native\build.ps1** with the default release settings, build the checker with **tools\GamepadCheck\Build.cmd**, then run **python tools\pack_couch.py** with a new ZIP path. The default destination is the parent of the source directory. The packer refuses to overwrite an existing ZIP.
 
 Keep **version.dll**, **version.dll.sha256** and **version.dll.manifest** together in **native\build**. The build compares its source inventory before and after compilation. The packer checks the release identifier, DLL digest and exact bytes of the included native sources, headers, entry list, linker definition, build script and MinHook files. Rebuild after changing any of those files, including line endings. Changes to guides and offline checks can be packaged separately. The manifest checks consistency. Verify published release checksums independently.

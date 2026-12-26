@@ -1,6 +1,9 @@
 local.cpp
 intro.cpp
 couch_combat.cpp
+couch_companion.cpp
+phone_panel.cpp
+couch_phones.cpp
 local_events.cpp
 dllmain.cpp
 yyc.cpp

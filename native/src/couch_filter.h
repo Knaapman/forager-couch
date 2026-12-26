@@ -62,9 +62,9 @@ struct Tabs {
         row=*at;
         return changed;
     }
-    void Draw(double x,double y,double s,int accent,bool nl,const char* positive=nullptr,const char* negative=nullptr) const {
+    void Draw(double x,double y,double s,int accent,const char* positive=nullptr,const char* negative=nullptr) const {
         const int soft=gui::Rgb(177,197,217);
-        const char* labels[]={nl?"alles":"all",positive?positive:(nl?"klaar":"ready"),negative?negative:(nl?"tekort":"missing")};
+        const char* labels[]={"all",positive?positive:"ready",negative?negative:"missing"};
         gui::Fill({x+10*s,y+46*s,x+422*s,y+75*s},gui::Rgb(31,49,73),.97);
         // The small lateral chevrons distinguish a stick flick from R3.
         gui::Text(x+34*s,y+60*s,"rs",s*.60,soft,gui::kAlignCenter);

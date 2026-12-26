@@ -439,10 +439,6 @@ int main(){
             gui::width=dim.first;gui::height=dim.second;
             turn();
             CHECK(gui::Has("x give") && gui::Has("rt split") && gui::Has("menu") && gui::Has(owner==1?"p1":"p2"));
-            home::Config().dutch=1;
-            turn();
-            CHECK(gui::Has("x geef") && gui::Has("rt deel"));
-            home::Config().dutch=0;
         }
         gui::width=1280;gui::height=720;
         gui::checkMargin=false;
@@ -661,7 +657,23 @@ int main(){
     home::ResetPanel();
     Reset();
     home::Config()={};
-    Frame();Frame(0,XINPUT_GAMEPAD_BACK);Frame();
+    Frame();
+    constexpr auto pairButtons=couch_input::kPhoneButtons;
+    Frame(0,XINPUT_GAMEPAD_BACK);Frame(0,pairButtons);Frame(0,XINPUT_GAMEPAD_BACK);Frame();
+    CHECK(!home::SettingsOpen() && !fake::menu);
+    Frame(0,XINPUT_GAMEPAD_START);Frame(0,pairButtons);
+    CHECK(!home::SettingsOpen() && gui::Has("p2   hold for phones   3",true));
+    const auto began=GetTickCount64();
+    while(!home::SettingsOpen() && GetTickCount64()-began<3700) {
+        Sleep(25);Frame(0,pairButtons);
+    }
+    CHECK(GetTickCount64()-began>=2950 && home::SettingsOpen());
+    Frame(0,pairButtons);Frame(0,XINPUT_GAMEPAD_BACK);Frame();
+    CHECK(home::SettingsOpen());
+    Frame(0,B);Frame();
+    CHECK(!home::SettingsOpen() && !BagOpen(2) && !fake::menu);
+    puts("PASS Select + Start requires three seconds, tolerates either order, cancels cleanly and B returns directly");
+    Frame(0,XINPUT_GAMEPAD_BACK);Frame();
     CHECK(home::SettingsOpen() && gui::Has("team xp pace",true) && gui::Has("80% more effort",true));
     auto key=[](unsigned button){Frame(0,button);Frame();};
     key(Y);
@@ -678,8 +690,7 @@ int main(){
     CHECK(home::Config().xpPace==2 && home::Config().view==0 && home::Config().progression==1);
     for(auto dim:{std::pair<int,int>{960,540},{1024,768},{1280,720},{1920,1080},{3840,2160}}) {
         gui::width=dim.first; gui::height=dim.second;
-        for(int view:{1,2,3}) for(int nl:{0,1}) {
-            home::Config().dutch=nl;
+        for(int view:{1,2,3}) {
             for(int pace:{2,1,0}) {
                 home::Config().xpPace=pace;
                 Frame(0,0,0,0,view);
@@ -699,11 +710,11 @@ int main(){
                     right=x+width;
                     line=item.y;
                 }
-                CHECK(labels==21);
+                CHECK(labels==23);
+                CHECK(gui::Has("phones") || gui::Has("phones",true));
             }
         }
     }
-    home::Config().dutch=0;
     key(XINPUT_GAMEPAD_DPAD_LEFT);
     CHECK(home::Config().xpPace==2);
     key(Down);key(Right);
@@ -726,8 +737,7 @@ int main(){
     key(Right);
     for(auto dim:{std::pair<int,int>{960,540},{1280,720},{1920,1080},{3840,2160}}) {
         gui::width=dim.first;gui::height=dim.second;
-        for(int view:{1,2,3}) for(int nl:{0,1}) {
-            home::Config().dutch=nl;
+        for(int view:{1,2,3}) {
             for(int i=0;i<6;++i) {
                 Frame(0,0,0,0,view);
                 bool panel=false;
@@ -747,15 +757,15 @@ int main(){
             for(int i=0;i<5;++i) key(Down);
         }
     }
-    home::Config().dutch=0;home::Config().combat={};
+    home::Config().combat={};
     for(int i=0;i<4;++i) key(Up);
     key(XINPUT_GAMEPAD_LEFT_SHOULDER);
     CHECK(gui::Has("p2 level",true));
-    puts("PASS gamepad combat presets, manual tuning, independent pacing and 144 simulated balance layouts");
+    puts("PASS gamepad combat presets, manual tuning, independent pacing and 72 simulated balance layouts");
     key(XINPUT_GAMEPAD_LEFT_SHOULDER);key(XINPUT_GAMEPAD_DPAD_LEFT);key(B);
     CHECK(!home::SettingsOpen() && home::savedPace==1 && home::Config().view==0 && home::Config().progression);
     CHECK(!SharedMenu() && !fake::menu);
-    puts("PASS XP pace controller navigation, save, camera and level independence, 90 simulated TV layouts");
+    puts("PASS XP pace controller navigation, save, camera and level independence, 45 simulated TV layouts");
 
     constexpr unsigned inspect=XINPUT_GAMEPAD_START,prevItem=XINPUT_GAMEPAD_LEFT_SHOULDER,
         nextItem=XINPUT_GAMEPAD_RIGHT_SHOULDER;
@@ -1034,3 +1044,4 @@ int main(){
     CHECK(!home::SettingsOpen());
     puts("PASS disabled co-op can be re-enabled using Start, Right and B on the second controller");
 }
+#include "../phone_fixture.h"

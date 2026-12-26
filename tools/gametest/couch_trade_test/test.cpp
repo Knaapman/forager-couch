@@ -360,7 +360,6 @@ void Reset() {
     payout=eventCost=0;
     activeTool=-4;selectedSlot=3;
     writeCount=skipWrite=buys=sales=events=pinned=toolbar=0;
-    coop::home::Config().dutch=0;
 }
 bool Key(int owner,unsigned key=0,float axis=0,bool connected=true) {
     couch_input::Pad pad;
@@ -564,9 +563,8 @@ int main() {
     Reset();shop.capacity=shop.height=chest.capacity=9;
     wallet=9007199254740991.;shop.rows[8]={27,9007199254740991.,9007199254740991.};
     CHECK(Inspect(&p1,&market,1) && Inspect(&p1,&vault,2));
-    for(auto width:{960.,1280.,1920.,3440.}) for(bool split:{false,true}) for(int lang:{0,1}) {
+    for(auto width:{960.,1280.,1920.,3440.}) for(bool split:{false,true}) {
         w=width;h=width==3440.?1440.:width*9/16;
-        coop::home::Config().dutch=lang;
         Paint(1,split);CHECK(icons==3);const auto r=rect;
         Paint(2,split);CHECK(icons==3);
         CHECK(split?r.y2<=rect.y1:r.x2<=rect.x1);
@@ -764,15 +762,12 @@ int main() {
     for(int item=0;item<25;++item) bag[item]=1;
     CHECK(Inspect(&p1,&market,1) && !Key(1,swap));
     for(int step=1;step<=3;++step) {
-        for(int lang=0;lang<2;++lang) {
-            coop::home::Config().dutch=lang;
-            Paint(1,true);
-            CHECK(icons==(step<3?9:7) && lines.count("lt rt  "+std::to_string(step)+"/3"));
-        }
+        Paint(1,true);
+        CHECK(icons==(step<3?9:7) && lines.count("lt rt  "+std::to_string(step)+"/3"));
         if(step<3) CHECK(!Key(1,couch_input::kRT));
     }
     CHECK(!Key(1,couch_input::kLT));Paint(1);CHECK(lines.count("lt rt  2/3"));
-    std::puts("PASS English and Dutch long pack paging stays inside the same split panel");
+    std::puts("PASS English long pack paging stays inside the same split panel");
     for(int reason=0;reason<6;++reason) {
         Reset();
         if(reason==0) chest.rows[0][2]=-1;

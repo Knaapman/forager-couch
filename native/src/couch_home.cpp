@@ -1,4 +1,5 @@
 #include "couch_home.h"
+#include "couch_phones.h"
 #ifdef COUCH_FOUR
 #include "party_rules.h"
 #include "couch_strip.h"
@@ -36,7 +37,7 @@ enum SettingRow {
     Inventory,
 #endif
     ColorOne,ColorTwo,Decoration,Friendly,
-    Damage,Level,Hud,Controllers,Rumble,Backups,Language,
+    Phones,Damage,Level,Hud,Controllers,Rumble,Backups,
     Preset,NormalPower,BossPower,Focus,Window,Measure
 };
 constexpr const char* options[]={"co-op","team xp pace","camera",
@@ -44,7 +45,7 @@ constexpr const char* options[]={"co-op","team xp pace","camera",
     "inventory",
 #endif
     "p1 colour","p2 colour","p2 decoration",
-    "friendly fire","p2 damage taken","p2 level","extra hud","controllers","rumble","auto backups","language",
+    "friendly fire","phones","p2 damage taken","p2 level","extra hud","controllers","rumble","auto backups",
     "combat preset","vs enemies","vs bosses","when","rescue time","measure play"};
 constexpr int count=int(sizeof(options)/sizeof(*options));
 constexpr int pages[]={0,Damage,Preset,count};
@@ -54,9 +55,41 @@ const char* power[]={"100%","80%","67%","57%","50%"};
 const char* hints[]={"changes melee and rescue only","minimum melee power vs enemies",
     "minimum melee power vs bosses","one shared hit within 3 sec",
     "time to revive a teammate","local log   no uploads"};
+// Arm only on a fresh two-button press. A pause, switch of controller or
+// interrupted hold requires both buttons up before another attempt.
+struct PairingHold {
+    ULONGLONG began=0,last=0;
+    int slot=-1;
+    unsigned focus=0;
+    bool latched=false;
+    bool Ready(const couch_input::Pad& pad,bool allowed,ULONGLONG now) {
+        const auto buttons=pad.down & couch_input::kPhoneButtons;
+        if(!pad.connected || !buttons) { *this={};return false; }
+        if(!latched && buttons==couch_input::kPhoneButtons) {
+            latched=true;
+            if(allowed && (pad.pressed & buttons)) {
+                slot=pad.slot;
+                began=last=now;
+                focus=couch_input::FocusEpoch();
+            }
+        }
+        if(slot<0) return false;
+        if(!allowed || pad.slot!=slot || buttons!=couch_input::kPhoneButtons ||
+           now-last>500 || focus!=couch_input::FocusEpoch()) {
+            slot=-1;
+            return false;
+        }
+        last=now;
+        if(now-began<3000) return false;
+        slot=-1;
+        return true;
+    }
+};
 struct Panel {
+    PairingHold pairing;
+    bool direct=false;
     couch_input::Pad second;
-    bool testing=false,open=false,help=false,pending=false,waiting=false,connected=false;
+    bool phonesOpen=false,testing=false,open=false,help=false,pending=false,waiting=false,connected=false;
     int row=0,swap=0,axis=0,host=-1;
     int guestTransition=0;
     bool skillRoom=false;
@@ -81,13 +114,13 @@ std::string Value(int index) {
     case ColorTwo:return names[c.color2];
     case Decoration:return outfits[Data().cosmetic];
     case Friendly:return c.friendly?"on":"off";
+    case Phones:return phones::Running()?"sharing   a":"a   pair";
     case Damage:return levels[c.difficulty];
     case Level:return c.progression?"shared":"personal";
     case Hud:return c.hud?"on":"off";
     case Controllers:return ui.swap?"swapped":"normal";
     case Rumble:return c.rumble?"on":"off";
     case Backups:return c.backups?"on":"off";
-    case Language:return c.dutch?"nederlands":"english";
     case Preset:return balance::names[balance::Preset(c.combat)];
     case NormalPower:return power[c.combat.normal/25];
     case BossPower:return power[c.combat.boss/25];
@@ -115,6 +148,7 @@ void Change(int d) {
     case ColorTwo:cycle(c.color2,6); break;
     case Decoration:cycle(Data().cosmetic,4);Dirty();break;
     case Friendly:c.friendly^=1;break;
+    case Phones:if(d>0){phones::Enter();ui.phonesOpen=true;}break;
     case Damage:cycle(c.difficulty,3);break;
     case Level:{
         auto switchTrack=[&](Partner& p){
@@ -135,7 +169,6 @@ void Change(int d) {
     case Controllers:ui.swap^=1;break;
     case Rumble:c.rumble^=1;if(c.rumble)couch_input::Vibrate(2,.5f,160);break;
     case Backups:c.backups^=1;break;
-    case Language:c.dutch^=1;break;
     case Preset:{
         int i=balance::Preset(c.combat);
         if(i==4) i=d>0?0:3; else cycle(i,4);
@@ -157,6 +190,7 @@ void Change(int d) {
 void Close(bool commit=true) {
     couch_input::Inspect(false);
     ui.testing=false;
+    ui.phonesOpen=ui.direct=false;
     ui.open=false;
     ui.help=false;
     if(commit) Config().swap=ui.swap;
@@ -175,6 +209,7 @@ void SettingsPanel(double w,double h,double left=0,double top=0,bool docked=fals
         text(332,v,str,color,scale,gui::kAlignCenter);
     };
     gui::PersonalPanel({x,y,x+664*s,y+544*s},s);band(70,2,blue);
+    if(ui.phonesOpen) { phones::Draw(x,y,s,ui.direct);return; }
     text(24,37,ui.testing?"controller test":ui.help?"player 2 controls":"couch co-op",white,1.14);
     if(ui.testing){
         text(640,37,"p2   b back",colors[1],.86,gui::kAlignRight);
@@ -232,21 +267,21 @@ void SettingsPanel(double w,double h,double left=0,double top=0,bool docked=fals
         center(518,"world stays live",colors[2],.79);
         return;
     }
-    text(640,37,ui.help?"y settings":"y controls    x test",colors[1],.84,gui::kAlignRight);
+    text(640,37,ui.help?"y settings":"y help   x test",colors[1],.74,gui::kAlignRight);
     if(ui.help){
-        const char* keys[]={"start","sticks","x or rt","lb or rb","a","lt and a","b","lt+x","y","l3 or r3","lt and b","view and start"};
+        const char* keys[]={"start","sticks","x or rt","lb or rb","a","lt and a","b","lt+x","y","l3 or r3","lt and b","select and start","select and b"};
         const char* docs[]={"join","move and aim","swing or shoot","change tool",
-            Config().dutch?"actie of 1.5s voor hulp":"use or hold 1.5s to revive",
-            "quick crafting",Config().dutch?"tik voor tas   houd vast om te rennen":"tap for pack   hold to run",
-            Config().dutch?"rollen":"dodge","hold 5s in pack for menu","take control or camera","regroup or hold for help","leave"};
-        for(int i=0;i<12;i++){
-            text(24,97+i*30,keys[i],white,.84);
-            text(640,97+i*30,docs[i],colors[1],.84,gui::kAlignRight);
+            "use or hold 1.5s to revive",
+            "quick crafting","tap for pack   hold to run",
+            "dodge","hold 5s in pack for menu","take control or camera","regroup or hold for help","hold 3s for phones","leave"};
+        for(int i=0;i<13;i++){
+            text(24,90+i*28,keys[i],white,.84);
+            text(640,90+i*28,docs[i],colors[1],.84,gui::kAlignRight);
         }
     } else {
         const int page=Page(ui.row);
         const int offset=pages[page],end=pages[page+1];
-        const double spacing=offset?46.:40.;
+        const double spacing=offset?46.:(end-offset>8?36.:40.);
         for(int i=offset;i<end;++i){
             const double r=101+(i-offset)*spacing;
             bool sel=i==ui.row;
@@ -265,7 +300,8 @@ void SettingsPanel(double w,double h,double left=0,double top=0,bool docked=fals
     }
     band(455,2,blue);
 #ifdef COUCH_FOUR
-    if(!ui.help && ui.row==Camera && party::Extended())
+    if(!ui.help && ui.row==Phones) center(485,"a   pair   or hold select + start 3s",colors[4],.82);
+    else if(!ui.help && ui.row==Camera && party::Extended())
         center(485,couch::fixedSeats?"one view each   this session":"party view follows each group",colors[4],.82);
     else if(!ui.help && ui.row==Level) center(485,Config().progression?
          "shared levels and skills":"personal levels   skills stay shared",colors[4],.8);
@@ -283,7 +319,7 @@ void SettingsPanel(double w,double h,double left=0,double top=0,bool docked=fals
     if(couch::Active() && GetTickCount64()<ui.danger[1]) {
         band(502,32,gui::Rgb(163,37,56));
         center(519,"p2 hit   b to return",white,.85);
-    } else center(519,"a or b to save and close",colors[1],.85);
+    } else center(519,ui.row==Phones?"b to save and close":"a or b to save and close",colors[1],.85);
 }
 void Label(double x,double y,std::string msg,int color,double s,int a){
     const double width=(std::min)(s*(Translate(msg).size()*14+28),gui::GuiWidth()*.98);
@@ -336,8 +372,7 @@ void Feedback(int i,double w,double h,bool stacked,bool panel,bool placing,doubl
 std::string Direction(double dx,double dy){
     if(std::hypot(dx,dy)<52) return "";
     const char* dir[]={"e","se","s","sw","w","nw","n","ne"};
-    const char* nl[]={"o","zo","z","zw","w","nw","n","no"};
-    return std::string(" ")+(Config().dutch?nl:dir)[(int(std::round(std::atan2(dy,dx)*4./3.14159265))+8)%8];
+    return std::string(" ")+dir[(int(std::round(std::atan2(dy,dx)*4./3.14159265))+8)%8];
 }
 void DuoBag(yyc::CInstance* world,bool bottom,int owner) {
 #ifdef COUCH_FOUR
@@ -398,7 +433,6 @@ void MenuVitals(int seat,double top,double s,int accent) {
 void MenuPlayers(yyc::CInstance* first,double s,bool borrowed,bool native) {
     const auto& c=Config();
     const auto& p=Data();
-    const bool nl=c.dutch;
     const int side=borrowed?1:2;
 #ifndef COUCH_FOUR
     if(first && native && c.hud &&
@@ -447,9 +481,9 @@ void MenuPlayers(yyc::CInstance* first,double s,bool borrowed,bool native) {
         const double scale=(std::min)(.79,4.4/Translate(caption).size());
         gui::Text(center*s,y+(c.hud?42:50)*s,caption,scale*s,white,gui::kAlignCenter);
     };
-    const char* wait=nl?"wacht":"wait";
-    const char* down=nl?"neer":"down";
-    chip(1,couch::P1Down()?down:driving?(nl?"door p2":"by p2"):borrowed?wait:"menu",!borrowed);
+    const char* wait="wait";
+    const char* down="down";
+    chip(1,couch::P1Down()?down:driving?("by p2"):borrowed?wait:"menu",!borrowed);
     std::string status=p.hp<=0?down:borrowed&&!driving?"menu":wait;
     if(first && (!borrowed || driving))
         status+=Direction(p.x-yyc::GetBuiltinReal(first,yyc::va::YYVar_x),
@@ -469,7 +503,7 @@ void MenuPlayers(yyc::CInstance* first,double s,bool borrowed,bool native) {
     if(borrowed) {
         gui::Fill({x,base+8*s,x+width,base+50*s},navy,.94);
         gui::Text(center*s,base+21*s,"l3",.78*s,Color(c.color2),gui::kAlignCenter);
-        gui::Text(center*s,base+42*s,nl?"terug":"return",.71*s,white,gui::kAlignCenter);
+        gui::Text(center*s,base+42*s,"return",.71*s,white,gui::kAlignCenter);
     }
     if(c.hud) couch::MenuPortraits(first,s);
     if(first && native && c.hud && p.hp>0 && !couch::P1Down() && couch_items::FullScreenMenu(first))
@@ -705,8 +739,8 @@ void PartyDraw(yyc::CInstance* world,double w,double h,ULONGLONG now) {
                 // Use the entire assigned dock, with square font pixels.
                 // Keep both stick diagnostics circular in the test screen.
                 const double cols=(b.x2-b.x1)/664.,rows=(b.y2-b.y1)/544.;
-                const double across=ui.testing?(std::min)(cols,rows):(std::min)(cols,rows*1.35);
-                const double tall=ui.testing?across:(std::min)(rows,across*1.22);
+                const double across=(ui.testing || ui.phonesOpen)?(std::min)(cols,rows):(std::min)(cols,rows*1.35);
+                const double tall=(ui.testing || ui.phonesOpen)?across:(std::min)(rows,across*1.22);
                 const gui::PanelTransform map((b.x1+b.x2)*.5-332*across,
                     (b.y1+b.y2)*.5-272*tall,tall,across,seat);
                 SettingsPanel(664,544,0,0,true);
@@ -894,15 +928,31 @@ bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
     if(pad.connected && !ui.connected) ui.hintEnd=GetTickCount64()+6500;
     ui.connected=pad.connected;
     ui.second=pad;
-    if(!pad.connected || ((pad.down & (XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_START))==(XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_START))){
+    if(!pad.connected){
+        ui.pairing={};
         if(ui.open) Close(false);
         ui.pending=ui.waiting=false;
         return false;
     }
     if(ui.open && couch_items::NativeUI(first)) Close(false);
+    const bool eligible=(pad.down & couch_input::kPhoneButtons)==couch_input::kPhoneButtons &&
+        !ui.open && !ui.waiting && Config().enabled && couch::Active() &&
+        !couch_input::SharedMenu() && !couch_items::NativeUI(first);
+    const bool release=ui.pairing.latched;
+    if(ui.pairing.Ready(pad,eligible,GetTickCount64())) {
+        couch_items::CloseBag();
+        ui.swap=Config().swap;ui.open=true;ui.axis=0;
+        ui.phonesOpen=ui.direct=true;
+        phones::Enter();
+        couch_input::Vibrate(2,.35f,100);
+    }
+    if(release || ui.pairing.latched) {
+        ui.pending=false;
+        return true;
+    }
     if(ui.waiting){ui.waiting=pad.down || std::hypot(pad.x,pad.y)>.45;return ui.waiting;}
     if(pad.pressed&XINPUT_GAMEPAD_BACK) ui.pending=true;
-    if((pad.down|pad.pressed)&XINPUT_GAMEPAD_START) ui.pending=false;
+    if(((pad.down|pad.pressed)&XINPUT_GAMEPAD_START) || couch_input::LeavePressed(pad)) ui.pending=false;
     const bool recoveryStart=!ui.open && !Config().enabled &&
         (pad.pressed&XINPUT_GAMEPAD_START) && pad.down==XINPUT_GAMEPAD_START;
     if((pad.released&XINPUT_GAMEPAD_BACK && ui.pending) || recoveryStart){
@@ -917,6 +967,17 @@ bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
         return true;
     }
     if(!ui.open) return false;
+    if(ui.phonesOpen) {
+        ui.phonesOpen=phones::Handle(pad);
+        if(!ui.phonesOpen) {
+            ui.axis=0;
+            if(ui.direct) Close();
+        }
+        return true;
+    }
+    if(!ui.testing && !ui.help && ui.row==Phones && pad.pressed==XINPUT_GAMEPAD_A) {
+        phones::Enter();ui.phonesOpen=true;return true;
+    }
     if(ui.testing) {
         if(pad.pressed & XINPUT_GAMEPAD_B){ ui.testing=false; couch_input::Inspect(false); return true; }
         if(pad.pressed & XINPUT_GAMEPAD_A) couch_input::Vibrate(2,.55f,230);
@@ -982,6 +1043,10 @@ void Draw(yyc::CInstance* world,int view,int player) {
     }
     const double s=(std::min)({w/1120.,h/650.,1.45});
     const auto now=GetTickCount64();
+    if(ui.pairing.slot>=0 && now-ui.pairing.last<=100 && now-ui.pairing.began<3000) {
+        const int seconds=3-int((now-ui.pairing.began)/1000);
+        Label(w/2,h*.75,"p2   hold for phones   "+std::to_string(seconds),Color(c.color2),s,gui::kAlignCenter);
+    }
 #ifdef COUCH_FOUR
     const bool privateDuo=!party::Extended() && party::Joined(2) &&
         vitals::CurrentPanels(1,w,h) && vitals::CurrentPanels(2,w,h) &&
@@ -1175,8 +1240,8 @@ void Draw(yyc::CInstance* world,int view,int player) {
         std::string cue=firstDown?"p1 down   ":"p2 down   ";
         if(m.missing) cue+="reconnect pad";
         else if(m.distant) cue+=firstDown?
-            (Config().dutch?"p2 kom dichterbij of houd lt+b":"p2 approach or hold lt+b"):
-            (Config().dutch?"p1 dichterbij of p2 houd lt+b":"p1 approach or p2 hold lt+b");
+            ("p2 approach or hold lt+b"):
+            ("p1 approach or p2 hold lt+b");
         else cue+=firstDown?"p2 hold a":"p1 hold a";
         cue+="   "+std::to_string(m.seconds)+"s";
         const double scale=(std::min)(s,(view==2?.46:.94)*w/(Translate(cue).size()*16+28));

@@ -24,6 +24,9 @@ void StopViews(yyc::CInstance*);
 bool Active();
 bool P1Down();
 bool P2Down();
+#ifdef COUCH_FOUR
+bool GuestFrozen(int seat,int room);
+#endif
 bool Reviving();
 // Runner input can be queried off the gameplay thread. This accessor only
 // reads the atomic interaction guard, never a game instance or save.

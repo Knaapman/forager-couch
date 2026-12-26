@@ -1,0 +1,439 @@
+// Inventory pixel art for the landscape companion. Run after draw.mjs.
+// Each map has a solid 1px contour, snapped to the 16x16 icon grid.
+import { writeFileSync } from 'node:fs'
+
+const palette = {
+  '#':'3b304d', W:'ffffff', w:'e5f1ff', c:'c0c6e7', C:'8b8fb9', s:'676484', S:'4f496c',
+  b:'8eeaff', B:'6b9cff', a:'27f7ff', u:'51f7da', l:'bfa1ff', L:'9274e0',
+  y:'fff7a4', Y:'ffe834', o:'ffb637', O:'ff8a4c', r:'ff7896', R:'f24e80',
+  p:'ffb5ce', P:'ff71ec', V:'e24bd5', g:'c9ff55', G:'72e668', m:'44d9a8',
+  t:'ffe0aa', T:'ffb57e', h:'e68869', H:'b85e69'
+}
+const icons = {}
+function make(name,map,swaps={}) {
+  const rows=map.trim().split(/\s+/)
+  const width=Math.max(...rows.map(r=>r.length))
+  if (width>14||rows.length>14) throw Error(name+' exceeds contour margin')
+  const dx=Math.floor((16-width)/2), dy=Math.floor((16-rows.length)/2)
+  const sprite=Array.from({length:16},()=>Array(16).fill('.'))
+  rows.forEach((row,j)=>[...row].forEach((letter,i)=>{
+    if(letter==='.')return
+    const ink=swaps[letter]??letter
+    if(!palette[ink]) throw Error(name+' unknown color '+ink)
+    const x=i+dx,y=j+dy
+    sprite[y][x]=ink
+    for (const [px,py] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]) {
+      if(sprite[py][px]==='.')sprite[py][px]='#'
+    }
+  }))
+  const strokes={}
+  sprite.forEach((row,y)=>{
+    for(let x=0;x<16;){
+      const k=row[x]
+      let end=x+1
+      while(end<16&&row[end]===k)end++
+      if(k!=='.')strokes[k]=(strokes[k]||'')+'M'+x+' '+y+'h'+(end-x)+'v1h-'+(end-x)+'Z'
+      x=end
+    }
+  })
+  const paths=Object.entries(strokes).map(([k,d])=>'<path fill="#'+palette[k]+'" d="'+d+'"/>').join('')
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">'+paths+'</svg>\n'
+  writeFileSync(new URL(name+'.svg',import.meta.url),svg)
+  icons[name]=sprite
+}
+
+make('wood',`
+........TTTh
+......TTtttTh
+.....TttthhTh
+....TttthTTTh
+...TttthTTThh
+..ThhTThhThh
+.httthTThhh
+hWWttthhhh
+hWthtthhh
+htthtthh
+.htttth
+..hhhh
+`)
+make('stone',`
+....WWWW
+...WWWWWW
+.WWWWWWWWW
+WWWWWWWWWWW
+WWWWWWWWWWw
+WWWWWWWWWWWw
+wWWWWWWWWWww
+.wwWWWWWwwc
+...wwwwwcc
+`)
+const ore=`
+.......ccc
+......cWWww
+...cccWWwwwc
+..cWWcWwwwwc
+.cWWwcwwccccc
+.cWwwccCcWWwc
+cccwcCCcWWwwc
+cWWccCCcwwcc
+cwwccCcccccC
+.ccCcccccCC
+...CCCCCC
+`
+make('ironOre',ore)
+make('goldOre',ore,{w:'Y',c:'o',C:'O'})
+make('coal',`
+.....CCCC
+...CCWCCsS
+..CwCCCsssS
+.CCCCssssSS
+.CCssSSsssSS
+sCCsssSSSSSS
+sCsssSSsssS
+.SssssssSSS
+.SSSssSSSS
+...SSSSS
+`)
+const bar=`
+......wwwww
+....wwWWWWwc
+..wwwWWWWwwc
+.wwWWWWwwccc
+wwWWwwwwcccc
+wwwwwwccccCC
+cccccccccCC
+cccccccCC
+CCCCCCC
+`
+make('iron',bar)
+make('gold',bar,{w:'y',c:'Y',C:'o'})
+make('steel',bar,{w:'b',c:'B',C:'s'})
+make('brick',`
+.......ttttt
+.....tttTTTTO
+...tttTTTOOOO
+.tttTTTOOOOhh
+tTTTTOOOOhh
+TTTTTOOOh#TTt
+OOOOOhh#TTTTO
+.hhhh#TTTTOOO
+...tTTTTOOOOh
+...TTTTTOOhh
+...OOOOOhh
+`)
+make('glass',`
+...WWWWWWWWWW
+..WWWbbWWWbWa
+..WWbbWWWbWWa
+..WbbWWWbbWWa
+.WbbWWWbbWWa
+.WbWWWbbWWWa
+.WWWWbbWWWba
+.WWWbbWWWbba
+WWwbbWWWbba
+WwbbWWWbbba
+WWWWWWWWWWa
+aaaaaaaaaa
+`)
+make('sand',`
+.....yyyy
+....yWWWyy
+...yWWyyyyy
+..yyyyytyyy
+.yyytyyyyyyy
+yyyWyyyyyytty
+yyyyyytyyyyyy
+.tttyyyyyytt
+...ttttttt
+`)
+make('fiber',`
+......WW
+.....WWWW
+..WWWwwWWW
+.WWWWWwwWWWW
+WWWWWWWwwWWWW
+WWWWWWWWWWWWW
+wWWWWwWWWWWWw
+.wwwwwWWWWww
+.ggg#wwwww#Gg
+..gGGG###ggG
+....GGGGGG
+......mm
+`)
+make('thread',`
+....TTTTTT
+...TttttttT
+....hhhhhh
+....WWWWWw
+...Wwwwwww
+...wWWWWWl
+...wwwwwww
+...WWWWWwl
+...wwwwwww
+...WWWWWwl..w
+..TwwwwwwwTww
+..TtttttttT
+...hhhhhhh
+`)
+make('leather',`
+.......tttt
+.....ttThhTT
+...ttTThTthT
+.ttTTThTTthT
+ttTTThThtth
+tTTThTThhT
+TTThTThhTh
+ThhTThhThh
+hTTThhThh
+hTThhTh
+.hhhTh
+...hh
+`)
+make('flower',`
+....pppp
+...pWWppp
+.pppWWppppp
+pWWppyyppppp
+pWppyWYypppP
+ppppyyyyppPP
+.PPPppppPPP
+...ppppPP
+....PPPP..gg
+.gg..G...ggG
+..ggGGGGGGG
+...GGG
+.....G
+`)
+
+// A small bunch with two ripe fruits in front and two tiny leaves.
+make('berry',`
+...ug...ggg
+...ggg.gGg
+....GrrrG
+....rWWrrr
+...rrWrrrr
+...rrrrrrR
+....rRRRR
+.rrrr#..rrrr
+rrWWrr#rrWrrr
+rrWrrr#rrrrrr
+rrrrrr#rrrrrr
+rrrrrR#rrrrrR
+.rRRR...rRRR
+`)
+make('orange',`
+......gGGg
+....m.ggG
+.....G
+...yyyyy
+..yWWYoooy
+.yWWYoooooy
+.yWYooooooo
+YooooooooooO
+YooooooooooO
+.oooooooooO
+.ooooooooOO
+..ooooooOO
+....OOOO
+`)
+make('beet',`
+..gg...g
+.ggg..ggg..gg
+..ggGggG..ggG
+...GGgG.ggG
+.....mGGG
+...rrrrrr
+..rWWrrrrr
+.rWWrrrrrrR
+.rrrrrrrrrR
+..rrrrrrrR
+...rrrrRR
+.....rRR
+.....R
+......R
+`)
+make('wheat',`
+..........yy
+.........yYY
+.....yy..YY
+.....yY.y
+.....YY.yYYy
+...yy.YYYYo
+...yY.Yoo
+...YYyYyYY
+.y..YYYYo
+.yY.Yoo
+..YYoo
+..o
+.o
+o
+`)
+make('fish',`
+.......bbB
+.....baaaaB
+..bbaaaaaaa
+.bWWbaaaaaaB.a
+bWWWbbaabbaaab
+bW#Wbbbbbbbbbb
+bWWWWWWWWWWbwb
+.WWWWWWWWWwB.b
+..wwwwwwww
+.....bbbB
+`)
+make('bread',`
+.......yyyy
+.....yyyWyyy
+....yyyooyyyo
+...yWyyyyyyyo
+..yyooyyyoyoo
+.yyyyyyyooOO
+yyyooyyyoOO
+yWyyooyoOO
+yyyyyyoOO
+.oooooO
+..OOO
+`)
+make('meat',`
+........rrr
+......rrttrrr
+.....rttWWttrr
+....rtWWrrWtrR
+....rtWrrrWtrR
+....rtWWrWWtrR
+...TRrtWWWtrR
+..TWTRrtttrR
+.WWW..RRRR
+WWWW
+WWwW
+.wWW
+..ww
+`)
+make('egg',`
+....WWW
+...WWWWW
+..WWWWWWW
+.WWWWWWWWW
+.WWWWWWWWW
+WWWWWWWWWWW
+WWWWWWWWWWW
+WWWWWWWWWww
+.WWWWWWWww
+..wwwwwww
+`)
+const flask=`
+....TttT
+....ThhT
+...WWWWWW
+....Wwwb
+....Wwwb
+..WWwwwwbb
+.WWwwwwwwbb
+.Wrrrrrrrrb
+WWrrWWrrrrrb
+WWrWWrrrrrrb
+WwrrrWWrrRRb
+.WwrrrRRRRb
+..WWwwwwbb
+...bbbbbb
+`
+make('potion',flask)
+make('bottle',flask,{r:'w',R:'b'})
+make('ruby',`
+...pppppp
+..pWWrrrpp
+.pWWrrprrrp
+pWWrrprrrrrp
+Wppppppppppp
+.rRrrprrrrR
+..rRrprrrR
+...rRprrR
+....rRrR
+.....RR
+`)
+make('emerald',`
+..gggggg
+.gWWggggG
+gWWgggggGG
+gWgGGGGgmG
+ggGGggggmG
+ggGgggGgmG
+ggGggGGgmG
+ggGgGGGgmG
+GGGgggggmm
+.GGGmmmmm
+..mmmmmm
+`)
+make('crystal',`
+......W
+.....WWW
+....WWWWP
+....WWWWP
+....WWWWP
+.W..WWWPV
+.WW.WWPPV..W
+.WWP.WPPV.WW
+.WWPV.PV.WWP
+..WPPV.VWWPP
+...PPPVWWPP
+....VVVPPV
+`)
+make('bone',`
+........WWW
+.......WWWW
+.......WWWwWW
+........WWWWW
+.......WWWwww
+......WWWw
+.....WWWw
+....WWWw
+.WWWWWw
+WWWWWw
+WWWWw
+.wwWW
+..www
+`)
+make('jelly',`
+.....bb
+....bWWb
+...bWWWWa
+..bWWWbaaa
+..bWWbaaaa
+.bWbaaaaaaa
+.bbaaaaaaab
+baaaaaaaaaab
+baaaaaaaaaab
+baabaaaaaabb
+.bbbbbbbbbb
+...BBBBBB
+`)
+make('hide',`
+.tt.......tt
+tttt.....tttt
+tTTtttttttTTt
+.TTTtttttTTT
+..TTTTTTTTT
+..tTTTTThhT
+..tTTTThhTT
+.ttTTTTTTTTT
+ttTTThhhTTTTt
+tTThh...hhhTt
+.TT.......hh
+`)
+make('key',`
+........yyyy
+.......yWWYYy
+......yWWooYYy
+......yYo..oYy
+......yYo..oYy
+......yYYooYYo
+.....yWYYYYYo
+....yWYYoooo
+...yWYYo
+..yWYYo
+.yWYYYo
+yWYYoYo
+yYYo.o
+.YYo
+`)
+if(Object.keys(icons).length!==32)throw Error('Missing artwork')
+export {icons,palette}

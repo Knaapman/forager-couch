@@ -408,18 +408,25 @@ static void run(const fs::path& root) {
     CHECK(readBytes(legacy)==legacyBytes && fs::last_write_time(legacy)==legacyTime);
     std::cout << "PASS old v1 unbound record preserved, manual migration, personal-level reload and unscoped legacy preservation\n";
 
-    home::Config() = {0, 3, 0, 5, 4, 1, 2, 0, 0, 1, 0, 1, 0};
+    home::Config() = {0, 3, 0, 5, 4, 1, 2, 0, 0, 1, 0, 0};
     home::SaveSettings();
     home::Config() = {};
     const auto c = home::LoadConfig();
     CHECK(!c.enabled && c.view == 3 && !c.bags && c.color1 == 5 && c.color2 == 4);
     CHECK(c.friendly && c.difficulty == 2 && !c.progression && !c.hud && c.swap);
-    CHECK(!c.rumble && c.dutch && !c.backups && c.xpPace==2);
+    CHECK(!c.rumble && !c.backups && c.xpPace==2);
     CHECK(state(profiles).size() == 5);
     std::cout << "PASS settings round trip\n";
 
     const auto controls=profiles/"controls.txt";
     const auto temp=profiles/"controls.txt.tmp";
+    put(controls,"v2 0 3 0 5 4 1 2 0 0 1 0 1 0\n");
+    const auto prior=home::LoadConfig();
+    CHECK(prior.view==3 && prior.swap && !prior.rumble && !prior.backups);
+    home::Config()=prior;
+    home::SaveSettings();
+    CHECK(readBytes(controls).find("v2 0 3 0 5 4 1 2 0 0 1 0 0 0")==0);
+    home::Config()={};
     const std::string v1="v1 1 2 1 0 1 0 1 1 1 0\r\n";
     put(controls,v1);
     CHECK(home::LoadConfig().view==2 && home::LoadConfig().xpPace==2);

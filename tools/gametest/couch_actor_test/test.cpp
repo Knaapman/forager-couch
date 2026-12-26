@@ -14,6 +14,14 @@ template<> ScriptFn At<ScriptFn>(uint32_t);
 #include "couch_actor.cpp"
 #define COUCH_ACTOR_SELFTEST
 #include "couch.cpp"
+#ifdef COUCH_FOUR
+#include "../phone_fixture.h"
+namespace coop::companion {
+void Suspend() noexcept{}
+void Pause() noexcept{}
+void Tick(yyc::CInstance*,bool,int,int,int,unsigned) noexcept{}
+}
+#endif
 namespace sim {
 yyc::CInstance one{1,660,640,3},two{2,676,640,3},mob{3,692,640,20},rock{4,689,640,9};
 yyc::CInstance puzzle{10,0,0,0};
@@ -833,19 +841,19 @@ int main(){
     lead(90,a);CHECK(!Reviving() && p.hp==2 && one.hp==3);
     puts("PASS unplug on the lethal frame or mid-hold preserves the original rescue timer and requires a fresh hold");
     {
-        constexpr unsigned leave=start|XINPUT_GAMEPAD_BACK;
+        constexpr unsigned leave=XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_BACK;
         p.hp=0;step();lead(60,a);
         const auto remaining=g.rescue.remaining;
         step(1,leave,0,0,true,0,0,a);
         CHECK(P2Down() && !g.rescue.abort && g.rescue.progress==61*unit && g.rescue.remaining==remaining-unit);
         lead(29,a);CHECK(!Reviving() && !NativeDeathActive() && p.hp==2);
-        one.hp=0;report.down=leave;report.pressed=start;Tick(&one);
+        one.hp=0;report.down=leave;report.pressed=XINPUT_GAMEPAD_B;Tick(&one);
         CHECK(Active());step();CHECK(P1Down());
         for(int i=0;i<60;++i) step(1,leave);
         CHECK(P1Down() && !g.rescue.abort && g.rescue.remaining==11*kSecond);
         step();step(90,a);CHECK(!Reviving() && one.hp==2);
         g.invulnerable=0;Hurt(1,args);CHECK(!p.hp);
-        report.down=leave;report.pressed=start;Tick(&one);CHECK(Active());
+        report.down=leave;report.pressed=XINPUT_GAMEPAD_B;Tick(&one);CHECK(Active());
         step(1,leave);CHECK(P2Down());step(1,0,0,0,false);CHECK(g.rescue.missing);
         live=false;step(5,0,0,0,false);CHECK(P2Down() && !NativeDeathActive());
         step(1,leave);CHECK(P2Down() && live && !g.rescue.abort);
@@ -853,11 +861,12 @@ int main(){
         CHECK(P2Down() && g.rescue.missing && g.room==14 && live && g.rescue.remaining<11*kSecond);
         step();lead(90,a);CHECK(!Reviving() && p.hp==2);
         room=yyc::kRoomGame;one.hp=3;step();
-        puts("PASS View+Start cannot abort, renew or skip an assist; unplug during a room change keeps the timer running");
+        puts("PASS Select+B cannot abort, renew or skip an assist; unplug during a room change keeps the timer running");
         auto& pin=couch_items::pinned;
         pin=true;room=14;step();CHECK(pin && Active());
         room=yyc::kRoomGame;step();CHECK(pin && Active());
-        step(1,leave);CHECK(pin && !Active());
+        step(1,start|XINPUT_GAMEPAD_BACK);CHECK(pin && Active());
+        step(1,0);step(1,leave);CHECK(pin && !Active());
         step(1,start);CHECK(pin && Active());
         step(1,0,0,0,false);CHECK(pin && !Active());
         Reset();CHECK(!pin);

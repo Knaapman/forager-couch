@@ -2,6 +2,7 @@
 // Read-only building picker. A requests the game's placement cursor. Neither
 // visiting this panel nor selecting a row creates a structure or pays for one.
 #include "couch_build.h"
+#include "couch_companion.h"
 #include "couch_filter.h"
 #include "couch_home.h"
 #include "couch_items.h"
@@ -326,7 +327,7 @@ bool Open(CInstance* first,int owner) {
     auto& ui=panels[owner-1];
     ui.tabs.tilted=true; // an aim held through the shortcut is not a flick
     if (!Populate(first,ui)) {
-        home::Notify(home::Config().dutch?"bouwen niet beschikbaar":"build unavailable",owner);
+        home::Notify("build unavailable",owner);
         return false;
     }
     const auto& rows=ui.group().rows;
@@ -434,7 +435,6 @@ void Draw(CInstance* world,int owner,bool bottom) {
     const auto& group=ui.group();
     const auto& selected=ui.selected();
     const auto& config=home::Config();
-    const bool nl=config.dutch!=0;
     const char* full=party::Owner(owner)>2?"p1/p2 full menu":party::Extended()?"hold y pauses all":"hold y pauses both";
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
     const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
@@ -462,9 +462,9 @@ void Draw(CInstance* world,int owner,bool bottom) {
         return (std::min)(cap,width/(std::max)(size_t(1),label.size()));
     };
     gui::PersonalPanel({x,y,x+432*s,y+panelSize.Height()*s},s);
-    text(18,27,std::string(owner==1?"p1 ":"p2 ")+(nl?"bouwen":"build"),1.03,accent);
+    text(18,27,std::string(owner==1?"p1 ":"p2 ")+"build",1.03,accent);
     text(414,27,"b close",.80,white,gui::kAlignRight);
-    ui.tabs.Draw(x,y,s,accent,nl);
+    ui.tabs.Draw(x,y,s,accent);
     text(18,91,"lb rb",.70,soft);
     text(216,91,group.name,fit(group.name,.79,12.),gold,gui::kAlignCenter);
     text(414,91,std::to_string(ui.tabs.Empty()?0:ui.tabs.position+1)+"/"+std::to_string(ui.tabs.Size()),.71,soft,gui::kAlignRight);
@@ -488,7 +488,7 @@ void Draw(CInstance* world,int owner,bool bottom) {
                 x+27*s-entry.width*scale*.5,y+cy*s-entry.height*scale*.5,scale,scale);
         }
         text(51,cy,entry.name,fit(entry.name,.81,15.),i==ui.row?white:soft);
-        text(414,cy,entry.ready?(nl?"klaar":"ready"):"-",.74,entry.ready?accent:soft,gui::kAlignRight);
+        text(414,cy,entry.ready?"ready":"-",.74,entry.ready?accent:soft,gui::kAlignRight);
     }
     band(237,2,gui::Rgb(46,66,92));
     const int count=int(selected.cost.size());
@@ -498,12 +498,12 @@ void Draw(CInstance* world,int owner,bool bottom) {
         return m.have>=0 && m.have<m.quantity;
     });
     if(count) {
-        std::string heading=nl?"materiaal":"material";
+        std::string heading="material";
         if(pages>1) heading+=" "+std::to_string(page+1)+"/"+std::to_string(pages);
         text(18,252,heading,.70,gold);
-        text(313,252,nl?"heb / nodig":"have / need",.70,soft,gui::kAlignRight);
-        text(414,252,nl?"tekort":"short",.70,missing?red:soft,gui::kAlignRight);
-    } else if(!selected.locked) text(18,252,nl?"kosten onbekend":"cost unavailable",.75,soft);
+        text(313,252,"have / need",.70,soft,gui::kAlignRight);
+        text(414,252,"short",.70,missing?red:soft,gui::kAlignRight);
+    } else if(!selected.locked) text(18,252,"cost unavailable",.75,soft);
     for (int i=0;i<4 && page*4+i<count;++i) {
         const auto& material=selected.cost[page*4+i];
         const int cy=274+22*i;
@@ -517,13 +517,42 @@ void Draw(CInstance* world,int owner,bool bottom) {
         text(414,cy,shortage,fit(shortage,.74,5.3),deficit?red:soft,gui::kAlignRight);
     }
     band(355,49,gui::Rgb(26,42,63));
-    const char* action=selected.locked?(nl?"vergrendeld":"locked"):selected.ready?(nl?"a plaatsen":"a place"):
-        missing?(nl?"te weinig":"need materials"):(nl?"niet beschikbaar":"unavailable");
+    const char* action=selected.locked?"locked":selected.ready?"a place":
+        missing?"need materials":"unavailable";
     text(18,368,action,.80,selected.ready?accent:ui.warning?red:soft);
-    text(414,368,nl?"x land kopen":"x land map",.8,white,gui::kAlignRight);
+    text(414,368,"x land map",.8,white,gui::kAlignRight);
     const auto& goal=goals[owner-1];
     const bool tracked=!goal.entry.name.empty() && goal.entry.index==selected.index;
     if(!selected.locked) text(18,392,tracked?"r3 untrack":"r3 track",.72,tracked?accent:soft);
     text(414,392,full,.7,soft,gui::kAlignRight);
+}
+std::vector<companion::Recipe> VisibleBuildings() {
+    std::vector<companion::Recipe> result;
+    for(int seat=1;seat<=4;++seat) {
+        if(!party::Joined(seat)) continue;
+#ifdef COUCH_FOUR
+        const int current=party::Seat();
+        const auto& ui=seat==1?panels[0]:seat==current?panels[1]:
+            std::get<Panel>(couch_buildgoalsSeats.stored[(seat==2?current:seat)-3]);
+#else
+        if(seat>2) continue;
+        const auto& ui=panels[seat-1];
+#endif
+        if(ui.category<0 || ui.category>=int(ui.groups.size())) continue;
+        const auto& category=ui.groups[ui.category];
+        for(int index:ui.tabs.rows) {
+            if(index<0 || index>=int(category.rows.size())) continue;
+            const auto& row=category.rows[index];
+            // Unfiltered Build may only have a current price for its selected row.
+            if((ui.tabs.mode==catalogue::Tabs::All && index!=ui.row) || row.locked || row.cost.empty()) continue;
+            if(std::any_of(result.begin(),result.end(),[&](const auto& r){return r.item==row.object;})) continue;
+            companion::Recipe entry{row.object,row.name,category.name,{}};
+            entry.sprite=row.sprite;entry.width=row.width;entry.height=row.height;
+            for(const auto& part:row.cost) entry.needs.emplace_back(part.item,part.quantity);
+            result.push_back(std::move(entry));
+            if(result.size()>=128) return result;
+        }
+    }
+    return result;
 }
 } // namespace coop::couch_build

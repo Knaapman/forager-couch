@@ -1,6 +1,7 @@
 #include "couch.h"
 #ifdef COUCH_FOUR
 #include "party_seats.h"
+#include "phone_transport.h"
 #include "couch_views.h"
 #include "party_ping.h"
 #include "party_rules.h"
@@ -560,6 +561,8 @@ void __cdecl WorldGui(CInstance* self,CInstance* other) {
     gui::Begin(self);
     const double w=gui::GuiWidth(), h=gui::GuiHeight();
 #ifdef COUCH_FOUR
+    if(cover==Cover::Clear && Active() && IsPartyRoom(int(GetBuiltinReal(self,va::YYVar_room))))
+        phone::Draw(self);
     if(layout.adaptive) {
         SpatialGui(w,h,glyphs);
         home::Draw(self,party::Extended()?1:layout.mode,host);
@@ -1652,8 +1655,7 @@ void SetViews(CInstance* a,CInstance* b,bool toggle) {
         unavailable=false;
         failures=retryIn=0;
         const char* names[]={"dynamic view","shared view","vertical split","horizontal split"};
-        const char* dutch[]={"automatisch beeld","gedeeld beeld","links en rechts","boven en onder"};
-        home::Notify(home::Config().dutch ? dutch[mode] : names[mode]);
+        home::Notify(names[mode]);
     }
 #ifdef COUCH_FOUR
     ready=a && (b || party::Extended());

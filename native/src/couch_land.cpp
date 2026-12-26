@@ -1,6 +1,7 @@
 #include "party_seats.h"
 // Each player reviews a separate quote against the same world and wallet.
 #include "couch_land.h"
+#include "couch_companion.h"
 #include "couch_hold.h"
 #include "couch_home.h"
 #include "couch.h"
@@ -352,7 +353,7 @@ bool Open(CInstance* first,int owner) {
     if (!Valid(owner) || !World(first) || purchasing) return false;
     Close(owner);
     if (!Check(first,canBuy)) {
-        home::Notify(home::Config().dutch?"land niet beschikbaar":"land unavailable",owner);
+        home::Notify("land unavailable",owner);
         return false;
     }
     auto& ui=panels[owner-1];
@@ -488,7 +489,6 @@ void Draw(int owner,bool bottom) {
     if (!Active(owner)) return;
     auto& ui=panels[owner-1];
     const auto& cfg=home::Config();
-    const bool nl=cfg.dutch!=0;
     const double w=gui::GuiWidth(),h=gui::GuiHeight();
     const double s=(std::min)({w/1000.,h/(bottom?878.:660.),1.4});
     const double x=owner==1 ? (bottom && w>1.55*h ? .109*w : 24*s) : w-456*s,y=h*(bottom?(owner==1?.25:.75):.5)-207*s;
@@ -503,11 +503,11 @@ void Draw(int owner,bool bottom) {
         gui::Text(x+dx*s,y+dy*s,str,scale*s,colour,align);
     };
     gui::PersonalPanel({x,y,x+432*s,y+414*s},s);
-    text(18,27,std::string(owner==1?"p1 ":"p2 ")+(nl?"land kopen":"buy land"),1.,accent);
+    text(18,27,std::string(owner==1?"p1 ":"p2 ")+"buy land",1.,accent);
     const bool review=ui.quote.tile==ui.tile;
-    text(414,27,review?(nl?"b annuleren":"b cancel"):(nl?"b terug":"b back"),.8,white,gui::kAlignRight);
+    text(414,27,review?"b cancel":"b back",.8,white,gui::kAlignRight);
     box(10,49,412,36,gui::Rgb(37,34,48));
-    text(18,67,nl?"gedeelde munten":"shared coins",.8,soft);
+    text(18,67,"shared coins",.8,soft);
     text(414,67,Amount(ui.money),.9,gold,gui::kAlignRight);
     for (int i=0;i<count;++i) {
         const int left=20+34*(i%side),top=102+34*(i/side);
@@ -547,9 +547,9 @@ void Draw(int owner,bool bottom) {
         box(271,cy-7,14,14,colour);
         text(294,cy,label,.72,soft);
     };
-    key(116,land,nl?"in bezit":"owned");
-    key(149,edge,nl?"grens":"adjacent");
-    key(182,sea,nl?"te ver":"distant");
+    key(116,land,"owned");
+    key(149,edge,"adjacent");
+    key(182,sea,"distant");
     if(party::Extended()){
         for(int n=0;n<4;++n) if(party::Joined(n+1)){
             const std::string number(1,char('1'+n));
@@ -563,36 +563,36 @@ void Draw(int owner,bool bottom) {
     const bool offer=Adjacent(ui,ui.tile);
     const double price=review ? ui.quote.price.value : prices[ui.tile].value;
     if (offer && price>=0) {
-        text(271,270,review?(nl?"prijs":"cost"):(nl?"laatste prijs":"last price"),.69,soft);
+        text(271,270,review?"cost":"last price",.69,soft);
         text(271,305,Amount(price),.84,ui.money>=0 && ui.money<price?red:gold);
     } else if (offer) {
-        text(271,270,nl?"a voor":"a to check",.73,gold);
-        text(271,301,nl?"prijs":"price",.73,gold);
+        text(271,270,"a to check",.73,gold);
+        text(271,301,"price",.73,gold);
     } else {
         const bool mine=ui.owned[ui.tile];
-        text(271,287,mine?(nl?"in bezit":"owned"):(nl?"te ver":"distant"),.76,ui.warning?red:soft);
+        text(271,287,mine?"owned":"distant",.76,ui.warning?red:soft);
     }
     box(10,355,412,49,gui::Rgb(26,42,63));
     const std::string square={char('a'+ui.tile%side),char('1'+ui.tile/side)};
     if(review && ui.quote.held>0) box(12,348,408*ui.quote.held/60,5,accent);
-    text(18,368,(review?(nl?"houd a koop ":"hold a buy "):(nl?"a bekijk ":"a review "))+square,.82,
+    text(18,368,(review?"hold a buy ":"a review ")+square,.82,
          offer?accent:ui.warning?red:soft);
-    if(party::Owner(owner)<3) text(414,368,nl?"houd y kaart":"hold y map",.8,white,gui::kAlignRight);
+    if(party::Owner(owner)<3) text(414,368,"hold y map",.8,white,gui::kAlignRight);
     const char* message=nullptr;
     switch (ui.notice) {
-    case Notice::Locked: message=nl?"land niet beschikbaar":"land unavailable"; break;
-    case Notice::Funds: message=nl?"te weinig munten":"not enough coins"; break;
-    case Notice::Changed: message=nl?"prijs of kaart gewijzigd":"price or map changed"; break;
-    case Notice::Fallback: message=nl?"houd y om te kopen":"hold y to buy"; break;
-    case Notice::Bought: message=nl?"land gekocht":"land purchased"; break;
-    case Notice::Uncertain: message=nl?"controleer kaart":"check map and coins"; break;
-    case Notice::Failed: message=nl?"koop mislukt":"purchase failed"; break;
+    case Notice::Locked: message="land unavailable"; break;
+    case Notice::Funds: message="not enough coins"; break;
+    case Notice::Changed: message="price or map changed"; break;
+    case Notice::Fallback: message="hold y to buy"; break;
+    case Notice::Bought: message="land purchased"; break;
+    case Notice::Uncertain: message="check map and coins"; break;
+    case Notice::Failed: message="purchase failed"; break;
     default: break;
     }
     if (message) text(18,392,message,.66,ui.notice==Notice::Bought?gold:red);
     else if (review) {
-        if (ui.money<price) text(18,392,nl?"te weinig munten":"not enough coins",.68,red);
-        else text(18,392,(nl?"over ":"left ")+Amount(ui.money-price),.72,gold);
+        if (ui.money<price) text(18,392,"not enough coins",.68,red);
+        else text(18,392,("left ")+Amount(ui.money-price),.72,gold);
     } else text(18,392,Marker(owner)==ui.tile?"r3 clear":"r3 mark",.72,accent);
     // Give a purchase warning the entire line, including long prices.
     if(!message && !review) {
@@ -604,3 +604,23 @@ void Draw(int owner,bool bottom) {
     if (review && offer && s>0) ui.quote.shown=true;
 }
 } // namespace coop::couch_land
+
+namespace coop::couch_land {
+void PhoneRows(companion::Journal& out) {
+#ifdef COUCH_FOUR
+    for(int s=1;s<=4;s++) {
+        if(!party::Joined(s)) continue;
+        const int cur=party::Seat();
+        const auto& ui=s==1?panels[0]:s==cur?panels[1]:
+            std::get<Panel>(couch_landpanelsSeats.stored[(s==2?cur:s)-3]);
+        if(!ui.open) continue;
+        for(int t=0;t<count;t++) {
+            const auto tile=std::string(1,char('a'+t%side))+std::to_string(1+t/side);
+            std::string info=ui.owned[t]?"owned":Adjacent(ui,t)?"adjacent":"distant";
+            if(Adjacent(ui,t) && prices[t].value>=0) info+="   last price "+Amount(prices[t].value)+" C";
+            out.lands.push_back({s,-1,"island "+tile,info,tile});
+        }
+    }
+#endif
+}
+}

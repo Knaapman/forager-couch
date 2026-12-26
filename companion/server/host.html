@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forager Couch · Pair phones</title>
+  <link rel="icon" href="/art/backpack.svg">
+  <link rel="stylesheet" href="/host/main.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand"><img src="/art/backpack.svg" alt=""><b>Forager Couch</b></div>
+      <span id="mode" class="tag">Connecting…</span>
+      <button id="install" class="quiet" hidden>Android app</button>
+      <button id="stop" class="quiet" hidden>Stop sharing</button>
+    </header>
+    <section id="closed" hidden>
+      <img src="/art/island.svg" alt=""><h1 id="stopTitle">Sharing stopped</h1><p id="stopNote">All phones are disconnected. On Player 2’s controller, hold Select (View) + Start for 3 seconds, then press A to start sharing again.</p>
+    </section>
+    <div id="page">
+      <div class="intro">
+        <h1 id="title">Pair phones</h1>
+        <p id="guide"></p>
+      </div>
+      <p id="error" role="alert" hidden></p>
+      <section class="body">
+        <div id="roster"></div>
+        <aside>
+          <div id="empty">
+            <img class="scene" src="/art/landscape.svg" alt="">
+            <h2 id="heading"></h2>
+            <p id="instructions"></p>
+          </div>
+          <div id="invite" hidden>
+            <h2 id="which"></h2>
+            <p id="scope"></p>
+            <img id="qr" alt="QR">
+            <div id="manual">
+              <small id="alternative"></small>
+              <div id="code"></div>
+              <small id="expiry"></small>
+            </div>
+            <a id="copy" href="/" target="_blank" rel="noopener"></a>
+          </div>
+        </aside>
+      </section>
+      <section class="links">
+        <div><small id="network"></small><a id="address" href="/" target="_blank" rel="noopener"></a></div>
+        <div id="connection"><small id="signal">Game connection</small><b id="diagnosis"></b></div>
+        <button id="tips" class="quiet" aria-expanded="false" aria-controls="help">Connection help</button>
+      </section>
+      <section id="help" class="help" hidden>
+        <div><h2 id="phoneLabel">Phone connection</h2><p id="phoneHelp"></p></div>
+        <div><h2 id="gameLabel">Game connection</h2><p id="gameHelp"></p></div>
+      </section>
+      <p id="notice"></p>
+    </div>
+    <dialog aria-labelledby="dialogTitle">
+      <h2 id="dialogTitle"></h2><p id="dialogText"></p>
+      <form method="dialog"><button class="quiet" id="cancel" value="cancel" autofocus>Cancel</button><button id="confirm" value="yes"></button></form>
+    </dialog>
+  </main>
+  <template id="player">
+    <article>
+      <div class="player">
+        <img alt="">
+        <div><h2></h2><span class="presence"></span></div>
+      </div>
+      <div class="activity"></div>
+      <div class="access" role="group">
+        <button type="button" class="view"></button>
+        <button type="button" class="craft"></button>
+      </div>
+      <button type="button" class="primary"></button>
+    </article>
+  </template>
+  <script type="module" src="/host/main.js"></script>
+</body>
+</html>

@@ -30,7 +30,7 @@ struct Settings {
     int bags=1;
 #endif
     int color1=0, color2=1;
-    int friendly=0, difficulty=1, progression=1, hud=1, swap=0, rumble=1, dutch=0, backups=1;
+    int friendly=0, difficulty=1, progression=1, hud=1, swap=0, rumble=1, backups=1;
     balance::Rules combat{};
 #ifdef COUCH_FOUR
     int measure=1; // Experimental party branch uses its own local opt-out.

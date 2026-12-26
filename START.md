@@ -1,17 +1,28 @@
-# Forager Couch · 2.0.0-alpha.10-dev
+# Forager Couch
 
 **Windows · Steam Forager 4.1.9 · Build 6160665 · Two to four XInput controllers**
 
-**Alpha 10 is a playtest preview.** See the [test results](TESTS.md) for verified scenarios.
+**Playtest preview.** One installer includes local co-op and phone menus. Every player can use a controller alone. See the [test results](TESTS.md) for verified scenarios.
 
 ## Start a party
 
 1. Close Forager. Back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if present. Keep the two copies together.
-2. Extract the built ZIP into a new writable folder and run **Install.cmd**. Keep this folder for removal. A GitHub source download needs a [build](COUCH.md#rebuild) first.
+2. Extract **Forager-Couch.zip** into a new writable folder and run **Install.cmd**. Keep this folder for removal. A GitHub source download needs a [build](COUCH.md#rebuild) first.
 3. Start Forager in Steam. If prompted, select **Controller** with Right and A. Press Start on the lead controller at the title screen. Look for **Couch Co-op Ready**. The Workshop counter can say **0 mods**.
 4. Choose **Play → + → Classic**. Once P1 can move, press **Start** on the next pad. Let each additional pad rest briefly, then press **Start** to join. Close menus before adding a player. Leave the other pads idle for solo play.
 
-The party keeps the same numbers when someone leaves. Hold **View** and tap **Start** to leave as a guest. Reconnect in the same slot and press **Start** after releasing the buttons. During a rescue, the fallen player's place stays reserved. While P3 or P4 is present the first two controller assignments stay fixed. When the last guest leaves, P1 returns to solo control and keeps pinned goals.
+**Leaving and rejoining.** In open play, any guest can press **Select (View/Back) + B** to leave. Release both buttons and press **Start** on the same controller to rejoin. The party keeps its player numbers. During a rescue, the fallen player's place stays reserved. While P3 or P4 is present the first two controller assignments stay fixed. When the last guest leaves, P1 returns to solo control and keeps pinned goals.
+
+## Put personal menus on a phone
+
+Each player can stick with their controller or add a phone. Story scenes and dialogue stay on the TV. Hearts, stamina and status appear on both screens.
+
+1. Connect the phone and PC to the same trusted home network. During play, have **P2 hold Select (View/Back) + Start for 3 seconds** to open Phones. Press **A** to start sharing.
+2. For the Android app, press **Y** and scan the download QR code. Install the APK, press **Y** again to return and enter the displayed PC address in the app. Skip this step to use a phone browser.
+3. Select a joined player and press **A**. Keep **View only** to browse, or press **Down** for **Use and craft** to allow spending shared supplies. Press **A** to show the player code.
+4. Enter the six digits in the app or scan the player QR code to open the browser. Once connected, press **B** on the player list to return to play. If you opened **Settings → Phones** instead, press **B** twice.
+
+Open a station with **LT + A** on your own controller to see its recipes on the phone. To change access, select a paired player in Phones and press **A**. Use **X** then **A** to unpair that player, **RB** then **A** to stop sharing, or **LB** to open PC controls. [All phone controls](companion/README.md)
 
 ## Keep playing while somebody else browses
 
@@ -28,7 +39,9 @@ The party keeps the same numbers when someone leaves. Hold **View** and tap **St
 | LT + A | Quick crafting at a supported station |
 | LT + R3 | Mark your current spot on the overworld for five seconds. Requires the extra HUD |
 | LT + B | Regroup with P1 as a guest |
-| View on P2 | Co-op settings and controller checks |
+| Tap Select (View/Back) on P2 | Open co-op settings, including Phones and controller checks |
+| Hold Select + Start on P2 for 3 seconds | Open Phones directly |
+| Select + B on any guest controller | Leave the party during open play |
 | Start on P2 with co-op disabled | Open settings. Press Right on **Co-op** to enable it, then B to go back. Press Start again to join. |
 
 **One inventory, separate characters.** Every player sees the same quantities. There is no transfer step. One berry leaves the stack once and affects the eater. Health, energy and tool choice belong to each player. Skills, unlocks, the map and coins belong to the party.

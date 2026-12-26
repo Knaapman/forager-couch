@@ -1,0 +1,15 @@
+import { readFileSync as read, writeFileSync, readdirSync, mkdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+process.chdir(fileURLToPath(new URL('.',import.meta.url)))
+const source=name=>read('public/'+name,'utf8')
+const data=(name,mime)=>'data:'+mime+';base64,'+read('public/'+name).toString('base64')
+const art=Object.fromEntries(readdirSync('public/art').filter(f=>f.endsWith('.svg')).map(f=>[f.slice(0,-4),data('art/'+f,'image/svg+xml')]))
+const css=source('style.css').replace(/fonts\/[\w-]+\.woff2/g,name=>data(name,'font/woff2'))
+const demo=source('demo.js').replace('export function createDemo','function createDemo')
+const script=source('app.js').replace(/^import .*$/gm,'').replace(/src="art\/(\$\{.*?\})\.svg"/,'src="${sprites[id]||sprites.backpack}"')
+const html=source('index.html').replace('art/backpack.svg',art.backpack)
+ .replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+css+'</style>')
+ .replace('<script type="module" src="app.js"></script>',()=>'<script type="module">\nglobalThis.offlinePreview=true;\nconst sprites='+JSON.stringify(art)+';\n'+'const createDemo=(()=>{\n'+demo+'\nreturn createDemo})()\n'+script+'\n</script>')
+if(html.includes('src="art/'))throw Error('Missing sprite substitution')
+mkdirSync('dist',{recursive:true})
+writeFileSync('dist/Companion-Preview.html',html+'\n<!-- Nunito\n'+(source('fonts/OFL.txt')+'\nJersey 10\n'+source('fonts/Jersey-OFL.txt')).replaceAll('--','—')+'\n-->')

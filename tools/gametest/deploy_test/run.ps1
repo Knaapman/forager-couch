@@ -34,6 +34,9 @@ try {
     . (Join-Path $here '..\..\..\Deploy.ps1')
     # Pin the previous development digest before substituting the fixtures.
     $known = Get-CouchHashes
+    Assert-Fixture ($known.PartyAlpha12 -eq 'BF546C0F5B08A83209A9365A8CFC69780CA2ABED35124A89A559266C03AE444A') 'wrong alpha 12 upgrade digest'
+    Assert-Fixture ($known.PartyAlpha11 -eq '975D27C12CB5957D26B51799D323A5D38E55B9FD84A1CF786384D70E333C4BC2') 'wrong alpha 11 upgrade digest'
+    Assert-Fixture ($known.PartyAlpha10 -eq '74AC72B0B88AB164063E1D8E0D7089E3BB5E27C1BC202AD18D2B8783BF565917') 'wrong alpha 10 upgrade digest'
     Assert-Fixture ($known.PartyAlpha9 -eq '472661B1B1E2CA01D385E5BB8C7973A27F7774FB47A357B12EFF4A77EF530866') 'wrong 2.0.0-alpha.9-dev upgrade digest'
     Assert-Fixture ($known.PartyAlpha8 -eq '91AF003F64FE2BC98F26B1F192BE6465342EEE6632E0F49398539B19A3D572F9') 'wrong 2.0.0-alpha.8-dev upgrade digest'
     Assert-Fixture ($known.PartyAlpha7 -eq 'AA71CA6D268ABA5B7BA953873E5E44470EC0CE0DE2E32BD1AD12B48A4D7F06DB') 'wrong 2.0.0-alpha.7-dev upgrade digest'
@@ -86,7 +89,23 @@ try {
     Write-Fixture $installed $prior
     $script:fixtureHashes = @{ Previous = Get-CouchDigest $installed; Exe = Get-CouchDigest $exe; Data = Get-CouchDigest $data }
     $legacy = $script:fixtureHashes.Previous
+    $phoneRoot=Join-Path $mod 'companion'
+    $phoneList=foreach($name in (Get-PhoneComponents)) {
+        $path = Join-Path $phoneRoot $name
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+        Write-Fixture $path ('sample '+$name)
+        $hash = Get-CouchDigest $path
+        if($name -eq 'runtime/node.exe'){$script:fixtureHashes.Runtime=$hash}
+        "$hash  $name"
+    }
+    [IO.File]::WriteAllLines((Join-Path $phoneRoot 'phones.sha256'),[string[]]$phoneList)
+    $phones=Join-Path $game 'ForagerCouch.Phones'
     $devBuilds = [ordered]@{
+        partyAlpha12 = '2.0.0-alpha.12-dev'
+        partyAlpha11 = '2.0.0-alpha.11-dev'
+        partyAlpha10 = '2.0.0-alpha.10-dev'
+        phone03 = '2.0.0-phone.03'
+        phone04 = '2.0.0-phone.04'
         partyAlpha9 = '2.0.0-alpha.9-dev'
         partyAlpha8 = '2.0.0-alpha.8-dev'
         partyAlpha7 = '2.0.0-alpha.7-dev'
@@ -116,6 +135,17 @@ try {
     $normal = Get-CouchDigest $dll
     Write-Fixture "$dll.sha256" $normal
 
+    $incomplete = $phoneList | Where-Object { $_ -notlike '*server/actions.mjs' }
+    [IO.File]::WriteAllLines((Join-Path $phoneRoot 'phones.sha256'),[string[]]$incomplete)
+    Assert-Refused Install 'Missing phone component'
+    Assert-Fixture ((Get-CouchDigest $installed) -eq $legacy) 'truncated host list affected the game'
+    [IO.File]::WriteAllLines((Join-Path $phoneRoot 'phones.sha256'),[string[]]$phoneList)
+    $hostScript = Join-Path $phoneRoot 'server\start.mjs'
+    Write-Fixture $hostScript 'changed'
+    Assert-Refused Install 'Missing or changed phone component'
+    Write-Fixture $hostScript 'sample server/start.mjs'
+    Assert-Fixture (!(Test-Path -LiteralPath $backup)) 'phone checks staged a backup'
+    Write-Output 'PASS incomplete phone host refused before changing the game'
     $discovered = Find-CouchGame $libraries
     Assert-Fixture ($discovered.Path -eq $game) 'UTF-8 library name or duplicate library path'
     $duplicateGame = Join-Path $libraries 'steamapps\common\Forager'
@@ -158,17 +188,43 @@ try {
         Write-Fixture $dll $production
         Write-Fixture "$dll.sha256" $normal
         Assert-Refused Rollback 'No backup found'
+        if($version -eq 'partyAlpha12'){
+            $oldFolder=Join-Path $game 'ForagerCouch.Phones.12'
+            $oldCopy=Join-Path $mod 'ForagerCouch.Phones.12.rollback'
+            [void][IO.Directory]::CreateDirectory($oldFolder)
+            Write-Fixture (Join-Path $oldFolder 'package.json') 'old'
+            $script:fixtureHashes.Phones12=Get-PhoneInventoryDigest (Read-PhoneInventory $game $oldFolder $null)
+            Write-Fixture (Join-Path $oldFolder 'note.txt') 'keep'
+            Move-PreviousPhones $mod $game $false 3>$null
+            Assert-Fixture (Test-Path -LiteralPath (Join-Path $oldFolder 'note.txt')) 'modified legacy folder moved'
+            Remove-Item -LiteralPath (Join-Path $oldFolder 'note.txt')
+        }
         Invoke-Fixture
         Assert-Installed $normal
+        if($version -eq 'partyAlpha12'){
+            Assert-Fixture ((Test-Path -LiteralPath $oldCopy) -and !(Test-Path -LiteralPath $oldFolder)) 'old phone folder still in game'
+        }
         Assert-Fixture ((Get-CouchDigest $copy) -eq $digest) 'wrong development backup'
+        Assert-Fixture ((Get-CouchDigest (Join-Path $phones 'runtime\node.exe')) -eq $script:fixtureHashes.Runtime) 'missing built-in host'
         Invoke-Fixture
         Assert-Installed $normal
         Write-Fixture $copy $prior
         Assert-Refused Rollback 'verified .* backup'
         Assert-Installed $normal
         Write-Fixture $copy $text
+        if($version -eq 'partyAlpha12') {
+            Write-Fixture (Join-Path $oldCopy 'package.json') 'modified'
+            Assert-Refused Rollback 'Unrecognised phone contents'
+            Assert-Installed $normal
+            Write-Fixture (Join-Path $oldCopy 'package.json') 'old'
+        }
         Invoke-Fixture Rollback
         Assert-Installed $digest
+        if($version -eq 'partyAlpha12'){
+            Assert-Fixture ((Test-Path -LiteralPath $oldFolder) -and !(Test-Path -LiteralPath $oldCopy)) 'old host missing after rollback'
+            Write-Output 'PASS single active phone folder, legacy backup, altered folder preservation and verified rollback'
+        }
+        Assert-Fixture (!(Test-Path -LiteralPath $phones)) 'rollback did not restore the old layout'
         Invoke-Fixture Rollback
         Assert-Installed $digest
         Invoke-Fixture

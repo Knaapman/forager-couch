@@ -132,4 +132,4 @@ Here P2 opened the chest in the Crystal Cave after defeating the Ice Wizard. The
 
 [![The Frozen Seal on the shared reward screen](screenshots/seal.jpg)](screenshots/seal.jpg)
 
-**Taking a break?** On controller 2 hold **View** and press **Start** to leave. Press **Start** to rejoin. Save and exit through Forager as usual.
+**Taking a break?** With menus closed, hold **Select (View/Back)** and press **B** to leave. To open Phones, P2 holds **Select + Start** for three seconds. Press **Start** to rejoin. Save and exit through Forager as usual.

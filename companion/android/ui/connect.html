@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; frame-src 'none'; form-action 'self'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#29263e">
+<title>Forager Couch · Connect</title>
+<style>
+@font-face{font-family:Jersey;src:url('/fonts/jersey.woff2') format('woff2');font-display:swap}
+@font-face{font-family:Nunito;src:url('/fonts/nunito.woff2') format('woff2');font-weight:200 1000;font-display:swap}
+:root{color-scheme:dark;font:750 16px/1.35 Nunito,system-ui,sans-serif;background:#29263e;color:#fffdea;--gold:#ffeb52;--mint:#7ff6ee;--ink:#1d1930;--muted:#d0cce2}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(140deg,#373450,#29263e 62%)}
+main{width:min(100%,1080px);padding:clamp(12px,3vw,40px);display:grid;grid-template-columns:1.04fr 1fr;gap:clamp(20px,4vw,48px);align-items:center}
+section{min-width:0}
+.island{position:relative;margin:0 0 clamp(20px,6vh,32px);border:3px solid #736995;box-shadow:0 4px var(--ink);border-radius:5px}
+.island>img{display:block;width:100%;image-rendering:pixelated}
+.crew{position:absolute;display:flex;bottom:-12%;left:5%;filter:drop-shadow(0 3px #1a1539)}
+.crew img{width:clamp(32px,5.6vw,60px);image-rendering:pixelated}
+h1,h2{font:400 clamp(36px,6.5vw,68px)/.95 Jersey,monospace;text-transform:uppercase;letter-spacing:.015em;text-shadow:0 3px #191529;margin:0}
+h1 span,b{color:var(--gold)}
+h2{font-size:clamp(25px,4.2vw,40px)}
+p{color:#e1dfef;margin:8px 0 0;font-size:clamp(13px,2.1vw,17px)}
+.controls{background:#3c3854;padding:clamp(15px,3vw,32px);border:2px solid #696381;border-radius:8px;box-shadow:0 4px var(--ink)}
+label{display:flex;align-items:center;justify-content:space-between;gap:6px}
+input,button,a{display:block;width:100%;min-width:0;font:inherit;border:0;border-radius:6px;min-height:46px;color:inherit;padding:12px 14px;text-align:center;touch-action:manipulation}
+button,a{cursor:pointer;font-weight:950}
+label{font-size:14px;font-weight:900;color:var(--muted);margin-top:12px}
+#recent{font-size:12px;color:var(--mint)}
+input{background:#242137;outline:2px solid #656080;margin:7px 0 14px;font-weight:800;text-align:left;letter-spacing:.03em}
+input::placeholder{color:#b4afc8}
+:focus-visible,input:focus{outline:2px solid var(--mint);outline-offset:1px}
+.connect{color:#362d46;background:var(--gold);box-shadow:inset 0 2px #fffdbc,inset 0 -3px #ffad38,0 2px var(--ink)}
+a{background:transparent;text-decoration:none;font-weight:850;margin:6px 0 -8px;color:var(--mint);font-size:14px}
+a:active,button:active{filter:brightness(.86);transform:translateY(1px)}
+@media(max-height:360px){
+  main{padding-block:10px}
+  .controls{padding:10px 14px}
+  input,button,a{min-height:44px;padding:10px}
+  input{margin:7px 0 12px}
+  label{margin-top:7px}
+  .island>img{height:min(32vh,116px);object-fit:cover}
+  a{margin-top:4px;padding-inline:0}
+}
+@media(max-width:539px) and (min-height:400px){
+  main{max-width:430px;grid-template-columns:1fr;padding:16px}
+}
+@media(max-width:539px) and (min-height:400px) and (max-height:620px){
+  main{padding-block:10px;gap:12px}
+  .island>img{height:clamp(54px,calc(100vh - 414px),145px);object-fit:cover}
+  .controls{padding-block:10px}
+}
+@media(max-width:539px) and (min-height:400px) and (max-height:475px){
+  .island{display:none}
+}
+@media(max-width:479px) and (max-height:399px){
+  h1{font-size:7vw}
+  .island>img{height:25vh;object-fit:cover}
+  .controls{padding:9px}
+  input,button{padding-inline:6px;font-size:14px}
+  input{letter-spacing:normal}
+  label,a{font-size:13px}
+}
+@media(max-height:255px){
+  .intro,h2{display:none}
+  main{display:block;max-width:720px;padding:8px 16px}
+  .controls{padding:0;border:none;background:none;box-shadow:none}
+  form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
+  label{grid-column:1/-1;font-size:14px;margin:0}
+  input{margin:0}
+  button{font-size:14px}
+}
+@media(max-height:143px){a{display:none}}
+@media(max-height:94px){label{position:absolute;clip-path:inset(50%)}}
+</style></head>
+<body><main>
+<section class="intro">
+<div class="island">
+<img alt="" src="/art/landscape.svg">
+<div class="crew"><img alt="" src="/art/p1.svg"><img alt="" src="/art/p2.svg"><img alt="" src="/art/p3.svg"><img alt="" src="/art/p4.svg"></div>
+</div>
+<h1>Forager <span>Couch</span></h1>
+<p>Join the PC’s Wi-Fi. On P2, hold <b>Select&nbsp;(View)&nbsp;+&nbsp;Start</b> for <b>3&nbsp;seconds</b>. Press <b>A</b> to share, then enter the address shown on TV.</p>
+</section>
+<section class="controls">
+<h2>Join your PC</h2>
+<form action="/choose" method="get">
+<label for="pc">PC address<span id="recent" hidden>Last used</span></label>
+<input id="pc" name="pc" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="44" placeholder="192.168.1.23:4173">
+<button class="connect">Connect to PC</button>
+</form>
+<a id="preview" href="/?demo=1">Try the offline demo</a>
+</section>
+</main><script src="/connect.js"></script></body></html>

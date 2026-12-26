@@ -635,7 +635,7 @@ void Extras(bool eligible, bool guard, bool quiet) {
         const Pad& sample=four.spare[slot];
         if(!sample.connected || slot==secondPhysical.slot || slot==baseDevice.load() || (reserved&bit)) continue;
         // Never allow held Start from the title, a menu, a focus transfer,
-        // an unplug, or a previous leave chord to double as a join.
+        // an unplug, or a previous pairing attempt to double as a join.
         if(!quiet && !(sample.down & system)) four.ready|=bit;
         if(quiet || !eligible || guard || !(armed&bit) || (sample.down & system)!=start) continue;
         for(int seat=3;seat<=4;++seat) {
@@ -2053,7 +2053,7 @@ int main() {
     reports[0]={};
     Poll(false,false);
     reports[0].wButtons=XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_BACK;
-    assert(Poll(false,false).slot==1); // no takeover by leave chord
+    assert(Poll(false,false).slot==1); // no takeover by pairing chord
     reports[0]={};
     Poll(false,false);
     reports[0].wButtons=reports[1].wButtons=XINPUT_GAMEPAD_START;
@@ -2094,7 +2094,7 @@ int main() {
     assert(Poll().slot==1 && Primary().slot==0 && !Primary().down && Neutral(native()));
     puts("PASS: filtering, edges, personal-panel exits, controller tester, sticks, land confirmation, Build tab, handoff, unplug, rejoin, swap, pulse routing/timer/disable, slot recovery, focus guard, title recovery, extra pad selection");
 
-    // A held Start from before the title, a leave chord, an additional
+    // A held Start from before the title, a pairing chord, an additional
     // action or a moving lead never assigns the wrong player.
     reports[0]=reports[1]={};
     reports[1].wButtons=XINPUT_GAMEPAD_START;

@@ -1,6 +1,33 @@
-# Four-player alpha verification
+# Forager Couch verification
 
-Steam Forager 4.1.9, Windows build 6160665. This branch is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md).
+Steam Forager 4.1.9, Windows build 6160665. The current **Forager-Couch.zip** is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md). Earlier results apply to the builds named in each section.
+
+## Integrated menu verification
+
+The packaged Alpha 13 build passed all 23 offline runs on Windows, covering 944 group results across builds. The input replay checked both button orders, early release, the three-second threshold and a direct return to play. The timing tests also interrupted the gesture with a focus change, controller change, disconnect, overlay or pause. Two-, three- and four-player simulations kept guests joined during the pairing shortcut and exercised Select + B separately. A legacy settings file retained the other player preferences.
+
+All 19 host and demo tests passed. The browser replay kept the menus in English with a device set to nl-NL across seven viewport sizes and exercised item use and crafting. The phone fixtures checked 14 menu layouts, permissions, live connections to a local test host, the TV download and host shutdown. The Android package has the same application ID and signing certificate as its predecessor and a higher version code.
+
+The installer fixture passed 38 checks, including 24 upgrade paths, preserving a changed legacy folder and refusing a modified backup on rollback. Physical controller and Android playtesting for this update is still pending.
+
+## Phone menu checks
+
+Run the [offline and phone suites](COUCH.md#rebuild) for this version. The native fixtures use simulated actors and a synthetic panel. Coverage includes 14 personal menus, seat-specific production, stock changes, two concurrent actions, read-only invitations, permission changes, code expiry and shutdown. The APK build tests address parsing and verifies the preview signature. Packaging checks that the launcher and public assets match the signed APK.
+
+For an isolated browser replay, start `companion\runtime\node.exe companion\server\start.mjs --port 4378` from the package root. In another terminal, with Playwright CLI available, open `playwright-cli open http://127.0.0.1:4378/ --browser=msedge`, then run `playwright-cli run-code --filename=companion/tests/mounted-flow.js`. The replay rejects live or LAN hosts. It uses synthetic panels and simulated responses to check English menus across display sizes, search, pins, revoked access, returning to the correct page and recovery from missing frames. Close the test browser and stop the demo afterwards.
+
+### Physical playtest checklist
+
+1. In open play with P2 joined, hold **Select (View/Back) + Start** for **3 seconds**. Check that Phones opens and P2 stays in the party. Press **A** to start sharing and **Y** for the Android APK. Scan the TV code with a real phone and return to the player list with **Y**.
+2. Pair one phone with **View only** and one with **Use and craft**, leaving two players on controllers alone. From the player list, press **B** to resume. Repeat through **Settings → Phones** and verify that **B** twice returns to play.
+3. Check mounted phones, a full backpack, a station on the second page, actual production status and a disconnect during confirmation. A station becoming free does not confirm item collection. Check the TV for vitals, status, dialogue and story.
+4. With menus closed, have each guest leave with **Select + B** and rejoin with **Start**. Check that an earlier phone cannot spend supplies for the new player. Return to the title screen and verify the sharing session ends.
+
+## Alpha 11 built-in Phones
+
+The offline suite simulates controller play and installation. Additional tests use the bundled Windows process over loopback, synthetic actors and generated test frames. They cover player codes, QR rendering, delivery of the signed Android package, session changes, revocation, startup conflicts and shutdown. The menu checks exercise 14 layouts, station ownership, simultaneous actions for two players, changes to stock, stale prices, wrong seats, replay and blocked scenes.
+
+Still pending for this build are a live Steam co-op session and a physical Android controller mount. Check four controllers with zero, one and several phones. Pair from the TV, open a station on just one pad, verify a single spend and disconnect during confirmation. Check that the TV menus remain usable. Rejoin a player, return to title and load another island. Old phone approvals must not carry over to a new player or world. The Steam results below apply to earlier versions.
 
 ## Alpha 10 trading, production and personal menus
 
@@ -91,7 +118,7 @@ The figures measure one-frame displacement in this particular route. An 82-pixel
 
 The wider camera suite now covers **2,976 routes and 1,096,905 frames**. It adds 480 rotated and mirrored partial reunions, including 240 interruptions. It checks the three-to-two, four-to-three and four-to-two transitions. For each merging view, guests pointing at one simulated object must produce exactly one A prompt per receiving camera. The test caught a duplicate prompt when an actor crossed the divider before the view assignment changed.
 
-Separate party tests reproduce the last guest leaving by unplug or View + Start, with and without P1’s backpack open. They check that P1 gets controls back, pinned goals survive, and native menus or rewards keep their camera if P2 stays.
+Separate party tests reproduced the last guest leaving by unplug or the Alpha 5 leave shortcut, with and without P1’s backpack open. They checked that P1 got controls back, pinned goals survived, and native menus or rewards kept their camera if P2 stayed.
 
 These are simulations. The diagnostic renderer draws player markers on a grid. Steam, Forager, physical pads, game audio and final sprite layering remain outside this check.
 
@@ -286,7 +313,7 @@ All **482 simulated groups in 17 offline suites** passed. The Windows installer 
 | Area | Evidence from automated tests |
 | --- | --- |
 | Controller input and spending | Input 18, bags and menus 134, skills 10. Simulated 30, 38, 60 and 120 Hz clocks for one-second confirmations and 1.25-second sigil holds. B tap boundaries, controller reassignment, lost focus and long gaps cancel stale input. |
-| Rescue and hazards | Actor 78, combat 25, buffs 15. View + Start cannot end a rescue. Tests cover disconnects, ice and spike hits, protection, bow changes and Quiver use. |
+| Rescue and hazards | Actor 78, combat 25, buffs 15. The guest leave shortcut could not end a rescue. Tests covered disconnects, ice and spike hits, protection, bow changes and Quiver use. |
 | HUD and personal menus | View 21, craft and build 58, trade 12, placement 11. Includes paired warnings, overlapping badges, plans across reconnects, price refresh, subtotal estimates and active vault pages. Layout checks use synthetic positions. |
 | World state and progression | Saves 29, backups 6, XP 16, digging 10, meals 15, spawns 8 and installer 16. These tests use isolated fixtures. |
 
@@ -311,7 +338,7 @@ The old P2 pick marker still draws over the character in **1.3.1-dev**, and that
 1. Confirm **Couch Co-op Ready** at the title, choose Controller and have P2 join with Start. Tap B on both pads, then sprint with P2 and release B. Only the tap should open P2’s pack.
 2. Open the same station on both pads, pin different recipes, leave and rejoin. Check both pins and the combined list. Repeat after changing rooms. Return to the title and reload to check that the goals clear.
 3. Try buying the same island simultaneously. Check for one payment, correct prices, warning placement and an unchanged wallet after cancelling. Repeat with a shared skill point. Try an entrance and exit with each controller.
-4. Trigger a rescue in both directions. During each rescue try View + Start, interrupt a hold and disconnect briefly. Check the original countdown and continue with a fresh A press. Let the timer expire on a separate run and check native defeat and reload.
+4. Trigger a rescue in both directions. During each rescue try the guest leave shortcut, interrupt a hold and disconnect briefly. Check the original countdown and continue with a fresh A press. Let the timer expire on a separate run and check native defeat and reload.
 5. Check vault locations, market costs and actual transfers in the native screen. Compare frozen hits, electric spikes, bow upgrades, sigil use and boss encounters. Check both layouts during dialogue and item rewards.
 6. Keep both players gathering and switching panels during a longer session, then save and reload. Check health, inventory shares, unlocks and controller assignment.
 

@@ -6,7 +6,7 @@ The pickaxe checks cover movement-only aim, a centered right stick, aiming oppos
 
 The rescue tests simulate 30, 38 and 60 frames per second, interrupted holds, pauses, controller reconnects and joining a reloaded world with zero saved health. They check that the original countdown continues during a disconnect and a fresh join can recover beside a living partner.
 
-Additional cases cover View + Start during rescue, retained goals, a weapon or Quiver change during a shot, electric spike contact and two seconds of freeze after a damaging enemy ice bolt. Dodge and invulnerability should prevent the freeze. These are simulated events.
+Additional cases cover Select + B during rescue, retained goals, a weapon or Quiver change during a shot, electric spike contact and two seconds of freeze after a damaging enemy ice bolt. Dodge and invulnerability should prevent the freeze. These are simulated events.
 
 The synthetic world contains one resource, six enemy slots, water, a bridge and a movable wall. Tests cover 360 attack directions, four-target sword sweeps, high-tier resource harvesting, collision checks for blocked arrows, direct enemy contact, shared heart upgrades, recovery after both players fall and rescue line of sight. They exercise the production contact handler with fake enemy events. They do not execute the hook inside the game.
 

@@ -1,4 +1,4 @@
-# Forager Couch · 2.0.0-alpha.10-dev
+# Forager Couch
 
 One Steam instance, one TV/monitor, up to four local XInput controllers. Windows Steam 4.1.9 build 6160665 only. This is a playtest preview. See the [controller guide](START.md) and [test status](TESTS.md).
 
@@ -6,11 +6,24 @@ Alpha 10 ran at 4K with three virtual controllers in Steam Forager. Earlier prev
 
 ## Install or remove
 
-Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract the archive to a new writable folder and double-click **Install.cmd**. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For earlier releases, run that version’s uninstaller first. During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. An upgrade from the packaged Alpha 9 build creates **Forager-Couch-2.0.0-alpha.9-dev.rollback**. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. The scripts leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract **Forager-Couch.zip** to a new writable folder and double-click **Install.cmd**. This installs couch co-op and phone menus together. Every menu is usable with a controller. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For other releases, run that version’s uninstaller first.
 
-The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the new DLL beside Forager.exe and writes an installation receipt in the package folder. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
+During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. When upgrading from Alpha 11 or 12 on the same drive, it moves matching older phone folders there for rollback. It leaves changed folders in place. Keep the folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. Both leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+
+The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the DLL and the verified `ForagerCouch.Phones` directory beside Forager.exe and writes a receipt in the package folder. Uninstall and rollback remove the matching phone folder and leave unfamiliar files intact. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
 
 Launch Forager normally through Steam. On the main menu, look for green **Couch Co-op Ready** in the top right. **0 mods** is normal because the counter tracks Workshop mods separately. **Couch Co-op Off** means you can load a world and press **Start** on a guest controller to open co-op settings. Start a new Classic world without other mods or load your existing Classic co-op world. Once P1 can walk, let the other controllers rest briefly, then press **Start** on each one to join. Leave them idle for solo play. This design uses a single game license and Steam session.
+
+## Phones on the home network
+
+Everyone can play with controllers alone. Any guest can leave the party with **Select (View/Back) + B** during open play.
+
+1. Connect the phone and PC to the same trusted home network. During play, have **P2 hold Select (View/Back) + Start for 3 seconds**. Press **A** to start sharing. The game starts the bundled helper on demand. No separate PC installation or system service is needed.
+2. Press **Y** for the Android APK download and **Y** again to return. Skip this step to play in a browser.
+3. Select a player and press **A**. Keep **View only** or allow **Use and craft** to spend shared items. Press **A** again to show the player code. Enter the PC address and six digits in the app, or scan the player QR code for the browser.
+4. Once paired, press **B** on the player list to return to play. If you came through **Settings → Phones**, press **B** twice.
+
+On the player list, **LB** opens the PC controls. **X** then **A** disconnects the selected phone. **RB** then **A** stops sharing for the party. See [pairing, item use and crafting](companion/README.md).
 
 ## What runs independently
 
@@ -42,7 +55,7 @@ A distant fallen guest can hold **LT + B for 1.5 seconds** to return to a standi
 - `couch_trade.cpp` rechecks the station, quote, inventory and confirming player before a Vault or Market transfer. Sale proceeds arrive through the game's own coin drops. A changed offer requires a new hold.
 - `couch_craft.cpp` tracks active stations and recipe selections. `party_ping.h` limits markers to the current room and party. `couch_favorites.h` stores item choices separately from the shared item counts.
 - `couch_sample.h` flushes intervals on roster changes. [Local measurements](MEASURE.md) distinguish group sizes and participants without uploading play data.
-- The connection field is preparation for a possible future host with several participants per computer. There is no remote transport, player authentication, replication, prediction or online crossplay in this build. A future host must validate incoming commands and synchronize results. Local actor and camera identifiers must stay local.
+- All characters and controllers stay local to the PC. The phone helper pairs each device with an existing player for menu access over the home network. The game checks item use and crafting against the current player, inventory and station. See the [host protocol](companion/server/README.md).
 
 ## Compatibility
 
@@ -54,11 +67,19 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.10-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.13-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 
-The first command builds `native\build\version.dll`, its checksum and `version.dll.manifest`. The manifest records the build version and checksums for the DLL and its native source files. The next two build the optional standalone controller checker with the .NET Framework x86 compiler and run its self-test. Compiler timestamps can change hashes. Compiling and running the offline checks in TESTS.md do not need game files, a running Steam client or controllers. Use the original installation folder to remove a previously installed custom build before switching to a new custom build.
+The first command builds `native\build\version.dll`, its checksum and `version.dll.manifest`. The manifest records the build version and checksums for the DLL and its native source files. The next two build the standalone controller checker with the .NET Framework x86 compiler and run its self-test. The ZIP packer requires this checker. Direct installation from a built checkout works without it. Compiler timestamps can change hashes. Compiling and running the offline checks in TESTS.md do not need game files, a running Steam client or controllers. Use the original installation folder to remove a previously installed custom build before switching to a new custom build.
+
+A clean checkout also needs the phone runtime and APK, even for controller-only play. The built ZIP already includes both. The fetch script verifies the archive and executable from the [official Node distribution](https://nodejs.org/en/download). For Android SDK and signing instructions see [the Android guide](companion/android/README.md). From a clean source checkout run
+
+    python tools\fetch_phone_runtime.py
+    powershell.exe -NoProfile -File companion\android\build.ps1
+    python tools\phone_files.py
+
+Rerun the APK build after changing Android or public files. Run `python tools\phone_files.py` from the repository root after every APK build and after changing any host, public or runtime files. Keep the approved component list in Deploy.ps1 in sync when adding files. Never include a signing key.
 
 Run the offline suites and Python 3.9+ checks from the same directory. The audit134 folder contains regression tests for problems found in 1.3.4-dev. Run these on the new build too.
 
@@ -68,6 +89,10 @@ Run the offline suites and Python 3.9+ checks from the same directory. The audit
     python -B tools\catalogue\test_audit.py
     python -B tools\audit134\run.py
     python -B tools\gametest\deploy_test\package_test.py
+    .\companion\runtime\node.exe --test companion\server\server.test.mjs companion\tests\demo.test.mjs
+    powershell.exe -NoProfile -File companion\native-tests\actions.ps1
+    powershell.exe -NoProfile -File companion\native-tests\smoke.ps1
+    powershell.exe -NoProfile -File companion\native-tests\phone-host.ps1
 
 The optional [silent controller replay](tools/gametest/couch_hidden_test/README.md) runs separately. It checks controller routing, movement and camera framing using fake pads and a hidden software renderer.
 
@@ -75,7 +100,7 @@ The optional [silent controller replay](tools/gametest/couch_hidden_test/README.
 
 For a read-only check of your installed game’s object IDs, event numbers and parent objects, follow the [object catalogue instructions](tools/catalogue/README.md). This separate check needs the supported Windows game files.
 
-To make a fresh ZIP after both builds, run `python tools\pack_couch.py path-to-new-package.zip`. The script checks the DLL and native source files against the build manifest, then verifies each archived file. If you change a native source file, rerun the native build before packaging. The ZIP includes the build sources, controller checker, scripts and tests. Existing archives are preserved. Lab binaries, installation receipts, screenshots and game data stay outside the package.
+To make a fresh ZIP after building all components, run `python tools\pack_couch.py Forager-Couch.zip`. The script checks the DLL and native source files against the build manifest, then verifies each archived file. If you change a native source file, rerun the native build before packaging. The ZIP includes the build sources, controller checker, bundled host, Android APK, runtime notices, scripts and tests. Existing archives are preserved. Lab binaries, installation receipts, screenshots and game data stay outside the package.
 
 ## Diagnostic startup
 

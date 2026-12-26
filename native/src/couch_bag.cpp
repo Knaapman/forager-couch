@@ -1,6 +1,7 @@
 // All seats read the same native inventory. Only Forager owns and saves
 // stacks. Companion records can hold old share counts, never extra items.
 #include "couch_items.h"
+#include "couch_companion.h"
 #include "couch_shares.h"
 #ifdef COUCH_FOUR
 #include "party_rules.h"
@@ -747,6 +748,36 @@ bool GivePotion(CInstance* first,int sender,int target) {
     if(!Snapshot(first,stock)) return false;
     return AidUse(first,sender,target,88,Amount(stock,88),boss);
 }
+
+// The phone supplies an item identity and a reviewed count, never an effect,
+// seat transfer or quantity to spend. Keep specials and double-confirmation
+// actions on their native paths, even when a client asks for them directly.
+int PhoneUseKind(CInstance* first,int item) {
+    MealEffect effect;
+    return AidEffect(first,item,effect)?(item==88?2:1):0;
+}
+std::string PhoneUse(CInstance* first,int seat,int item,int expectedCount) {
+    if(!party::Valid(seat) || !AidWorld(first,seat,false) || home::SettingsOpen() ||
+       couch_input::SharedMenu() || NativeUI(first)) return "Continue on TV.";
+    const unsigned roster=party::revision;
+    party::Scope scope(seat);
+    const int lane=party::Lane(seat);
+    if(PackFor(lane).aid.item>=0 || couch_trade::Active(lane) || couch_place::Active(lane))
+        return "Finish the current action on TV.";
+    MealEffect effect;
+    if(!AidEffect(first,item,effect)) return "Use this item on TV.";
+    const auto row=Recipient(first,seat,item,effect);
+    if(row.reason) return row.reason;
+    Counts counts;
+    if(expectedCount<1 || !Snapshot(first,counts) || Amount(counts,item)!=expectedCount)
+        return "That stack changed. Check the backpack.";
+    if(roster!=party::revision || !AidWorld(first,seat,false)) return "Player changed. Check the TV.";
+    // Both paths reread current vitals, apply the running game's food effect,
+    // and charge one serving through the existing guarded RemoveItem call.
+    const char* result=seat==1?HostMeal(first,item):EatSelected(first,item);
+    if(result && (!std::strcmp(result,"ate food") || !std::strcmp(result,"healed"))) return {};
+    return "Check the backpack and your health on TV.";
+}
 #endif
 bool ConsumeArrow(CInstance* first) { return Consume(first,{84}); }
 
@@ -1457,20 +1488,20 @@ void DrawSide(CInstance* first,double s,int owner) {
             label(78,name.substr(cut+1),.66,gui::kWhite);
         } else label(71,name,.7,gui::kWhite);
         label(94,"x "+std::to_string(it->second),.72,gold);
-        label(112,c.dutch?"b dicht":"b back",.65,gui::kWhite);
+        label(112,"b back",.65,gui::kWhite);
         return;
     }
 #endif
     gui::Fill({left*s,y,right*s,y+(open?(empty?78:324):52)*s},background,.95);
     if(!open) {
-        label(15,who+(c.dutch?" op":" up"),.78,tint);
-        label(37,c.dutch?"tas":"pack",.76,gui::kWhite);
+        label(15,who+" up",.78,tint);
+        label(37,"pack",.76,gui::kWhite);
         return;
     }
-    label(15,who+(c.dutch?" tas":" pack"),.76,tint);
-    label(empty?62:307,c.dutch?"b dicht":"b back",.71,gui::kWhite);
-    if(empty) {label(39,c.dutch?"leeg":"empty",.74,gui::kWhite);return;}
-    label(41,c.dutch?"op/neer":"up/down",.7,tint);
+    label(15,who+" pack",.76,tint);
+    label(empty?62:307,"b back",.71,gui::kWhite);
+    if(empty) {label(39,"empty",.74,gui::kWhite);return;}
+    label(41,"up/down",.7,tint);
     label(61,std::to_string(1+std::distance(side.rows.begin(),it))+"/"+std::to_string(side.rows.size()),.75,gui::kWhite);
     DrawIcon(first,it->first,center*s,y+94*s,36*s);
     const auto name=Label(first,it->first);
@@ -1479,7 +1510,7 @@ void DrawSide(CInstance* first,double s,int owner) {
     for(size_t n=cut;n!=std::string::npos;n=name.find(' ',n+1)) {
         if((std::max)(n,name.size()-n)<(std::max)(cut,name.size()-cut)) cut=n;
     }
-    const double font=c.dutch?.43:.77;
+    const double font=.77;
     if(cut!=std::string::npos && name.size()>6) {
         label(128,name.substr(0,cut),font,gui::kWhite);
         label(148,name.substr(cut+1),font,gui::kWhite);
@@ -1491,11 +1522,11 @@ void DrawSide(CInstance* first,double s,int owner) {
         label(187,std::to_string(pair.host),.78,gui::kWhite);
         label(205,"p"+std::to_string(pair.seat),.72,home::Color(party::ColorIndex(pair.seat,c.color1,c.color2)));
         label(223,std::to_string(pair.guest),.78,gui::kWhite);
-        label(243,c.dutch?"l/r een":"l/r one",.7,gold);
-        label(262,c.dutch?"x geef":"x give",.72,gold);
-        label(282,c.dutch?"rt deel":"rt split",.7,gold);
+        label(243,"l/r one",.7,gold);
+        label(262,"x give",.72,gold);
+        label(282,"rt split",.7,gold);
     } else {
-        label(185,c.dutch?"samen":"total",.76,tint);
+        label(185,"total",.76,tint);
         label(213,std::to_string(it->second),.8,gui::kWhite);
     }
 }
@@ -1657,7 +1688,6 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
     }
     text(18,27,tips?(owner==1?"p1 help":"p2 help"):(owner==1?"p1 backpack":"p2 backpack"),.95,aqua);
     const char* help=tips?"r3 pack  b close":"r3 help  b close";
-    if(home::Config().dutch) help=tips?"r3 tas  b dicht":"r3 hulp  b dicht";
     text(408,27,help,.66,white,gui::kAlignRight);
     if(tips) {
         const char* quick1[]={"b or up   personal pack","x tool   a interact","down eat   right build","left skills   lt+a craft","hold a 1.5s   revive p2","hold y in pack   full menu","rb to flag   save and exit"};
@@ -1677,7 +1707,7 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
             "x   max or one   a craft","start   recipe book","in book   lb rb recipes"};
         if(extended){
             quick1[4]=quick2[2]="hold a nearby   revive";
-            if(extra) quick2[6]="view + start   leave";
+            if(extra) quick2[6]="select + b   leave";
         }
         const char** rows=tips==4?craftHelp:tips==3?buildHelp:tips==2?packHelp:owner==1?quick1:quick2;
 #ifdef COUCH_FOUR
@@ -1797,3 +1827,47 @@ void DrawBag(CInstance* world,bool bottom,int owner) {
 #endif
 }
 }  // namespace coop::couch_items
+
+namespace coop::companion {
+Journal ReadJournal(yyc::CInstance* first) {
+    Journal result;
+    for(const auto& req:couch_requests::Nearby(first)) {
+        const auto place=couch_requests::Island(req.tile);
+        result.requests.push_back({0,req.item,couch_items::Label(first,req.item),
+            "island "+place+"   need "+std::to_string(req.need),std::to_string(req.need)});
+    }
+    std::vector<int> slots;
+    couch_tools::Read(first,false,&slots);
+    for(int item:slots) if(item>=0) result.gear.emplace_back(item,couch_items::Label(first,item));
+    const auto tree=couch_skills::Read(first);
+    for(int id=0;id<64;++id) if(tree.Revealed(id)) result.skills.emplace_back(id,tree.states[id]==2);
+    const auto progress=couch_feats::Read(first);
+    if(progress.valid) for(int id=0;id<couch_feats::kCount;++id) {
+        const auto& entry=progress.entries[id];
+        result.feats.push_back({id,entry.unlocked?100:int(entry.progress*100.),entry.unlocked});
+    }
+    return result;
+}
+std::pair<std::string,std::string> SkillText(int id) {
+    const auto& text=couch_skills::SkillLabels().at(id);
+    std::string description;
+    for(const auto& line:text.lines) {
+        if(!description.empty()) description+=' ';
+        description+=line;
+    }
+    return {text.name,description};
+}
+std::pair<std::string,std::string> FeatText(int id) {
+    // Localized file parsing only. Never invoke the engine's GetFeatData off-thread.
+    static const auto labels=[] {
+        const auto data=couch_items::LocalText();
+        std::array<std::pair<std::string,std::string>,couch_feats::kCount> table;
+        for(int i=0;i<couch_feats::kCount;++i) {
+            const auto key=std::to_string(i);
+            table[i]={couch_skills::Field(data,"featName"+key),couch_skills::Field(data,"featDesc"+key)};
+        }
+        return table;
+    }();
+    return labels.at(id);
+}
+}

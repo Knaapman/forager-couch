@@ -6,26 +6,34 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.10"><strong>Download the Windows playtest preview</strong></a><br>
-  <a href="#quick-start">Quick start</a> · <a href="START.md">Controller guide</a> · <a href="#help-playtest">Help playtest</a> · <a href="TESTS.md">Test results</a>
+  <strong>Alpha 13 · Windows playtest source</strong><br>
+  <a href="COUCH.md#rebuild">Build Alpha 13</a> · <a href="#quick-start">Quick start</a> · <a href="START.md">Controller guide</a> · <a href="#help-playtest">Help playtest</a> · <a href="TESTS.md">Test results</a>
 </p>
 
 [![Four players explore in separate views. Small colored arrows point to teammates.](docs/screenshots/party-arrows.png)](docs/screenshots/party-arrows.png)
 
 Play together on one camera and split into as many as four views when you spread out. Each player gets their own controller, hearts, stamina, tool selection and personal menus. The party shares the island, inventory, coins, XP and unlocks.
 
-**Four-player playtest preview.** Our family has played with three physical controllers. We also exercised four players at 4K in an advanced world in Forager using virtual Xbox controllers. Alpha 10 adds private Vault and Market transactions, personal favorites, team objectives and a fixed camera option for parties of three or four. [What we tested and what remains](TESTS.md)
+**Phone menus are built into Forager Couch.** Browse the shared backpack, search item descriptions, pin recipes and follow a crafting station on your phone. The rest of the party can keep using the TV menus. Everyone's health, stamina and status stay visible on the TV. Dialogue and story stay there too. [Phone controls](companion/README.md)
+
+**Playtest status.** Alpha 13 on `main` passed offline checks. The new phone menus and controller shortcuts still need a live session with physical controllers and Android. Earlier builds were tested with three physical controllers and four virtual Xbox controllers at 4K. The [earlier Alpha 10 Windows download](https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.10) predates phone support. [What we tested and what remains](TESTS.md)
 
 ## Quick start
+
+**Starting from GitHub source?** [Build the full mod on Windows](COUCH.md#rebuild) to create **Forager-Couch.zip**. The source download excludes the compiled DLL, Android app and phone runtime. If you have the built ZIP, follow the steps below.
 
 You'll need **Steam Forager 4.1.9** (build **6160665**) on Windows and **2 to 4 XInput controllers**.
 
 1. With Forager closed, back up your world and co-op profiles. [Save and recovery guide](tools/gametest/couch_save_test/README.md)
-2. Extract the preview ZIP into a new folder and run **Install.cmd**. Keep the folder for **Uninstall.cmd** and **Rollback.cmd**. [Windows preview](https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.10) · [Install and rebuild guide](COUCH.md)
+2. Extract **Forager-Couch.zip** into a new folder and run **Install.cmd**. Keep the folder for **Uninstall.cmd** and **Rollback.cmd**. [Install guide](COUCH.md)
 3. Launch through Steam, choose **Controller** if asked and load or create a Classic island. Look for **Couch Co-op Ready** at the title screen.
 4. Once P1 can walk, press **Start** on each guest controller. Leave guest pads idle for solo play.
 
-If co-op is off, press **Start** on a guest pad in the world. Press **Right** on **Co-op** to enable it, then **B** and **Start** to join. [Full controls](START.md)
+If co-op is off, press **Start** on a guest pad in the world. Press **Right** on **Co-op** to enable it, then **B** and **Start** to join. In open play, any guest can press **Select (View/Back) + B** to leave. [Full controls](START.md)
+
+**Pair a phone.** Connect the phone and PC to the same trusted home network. During play, have **P2 hold Select (View/Back) + Start for 3 seconds**. Press **A** to start sharing. Press **Y** for the Android download and **Y** again to return, or go straight to the player list for browser play.
+
+Select a player and press **A**. Keep **View only** or allow **Use and craft** to spend shared supplies. Press **A** again. Enter the PC address and six-digit code in the app, or scan the player QR code for the browser. After pairing, press **B** on the player list to resume. If you came through **Settings → Phones**, press **B** twice.
 
 ## On the couch
 
@@ -55,7 +63,7 @@ The default shared XP pace is **5/9** of normal for eligible manual awards, equi
 
 ## Help playtest
 
-Two-, three- and four-player reports are welcome. Tell us how it felt to play and what you expected when something got in your way. For a bug, include the mod and Steam builds, party size, controller models, resolution, affected player and steps to reproduce it. For trading issues, include what you moved, the quantity before and after, and whether someone else was at that station. For missing recipes, include the station, item name and tab. [Report an issue or share playtest feedback](https://github.com/Knaapman/forager-couch/issues/new)
+Two-, three- and four-player reports are welcome. Tell us how it felt to play and what you expected when something got in your way. For a bug, include the mod and Steam builds, party size, controller models, resolution, affected player and steps to reproduce it. For phone issues, include the Android or browser version, which player was paired and whether you enabled item use and crafting. Keep pairing codes and network addresses private. For trading issues, include what you moved, the quantity before and after, and whether someone else was at that station. For missing recipes, include the station, item name and tab. [Report an issue or share playtest feedback](https://github.com/Knaapman/forager-couch/issues/new)
 
 If you'd like to help tune balance, open **View** on P2's controller and use **LB / RB** to find **Measure play** on page three. Leave it enabled during your session. Measurement stays on your PC. Save and return to the title to finish the sample. If you choose to share it, review the summary and paste it into your issue. Keep raw logs, saves and account details private. [Generate a local play report](MEASURE.md)
 

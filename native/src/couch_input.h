@@ -16,6 +16,12 @@ struct Pad {
     unsigned down = 0, pressed = 0, released = 0;
 };
 
+constexpr unsigned kPhoneButtons=XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_START;
+inline bool LeavePressed(const Pad& pad) {
+    return pad.down==(XINPUT_GAMEPAD_BACK|XINPUT_GAMEPAD_B) &&
+           (pad.pressed & XINPUT_GAMEPAD_B) && !(pad.released & XINPUT_GAMEPAD_START);
+}
+
 bool Install();  // after MH_Initialize and before MH_EnableHook
 void Title();    // once per title tick, game thread
 // Pass the guest panel/menu state at the beginning of each game tick.

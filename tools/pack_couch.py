@@ -3,10 +3,11 @@ import hashlib
 import re
 from pathlib import Path
 import sys
+import runpy
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-version = 'couch-2.0.0-alpha.10-dev'
+version = 'couch-2.0.0-alpha.13-dev'
 names = set("""
 COUCH.md START.md TESTS.md Deploy.ps1 Install.cmd Uninstall.cmd Rollback.cmd LICENSE
 tools/gametest/deploy_test/run.ps1 tools/gametest/deploy_test/README.md tools/gametest/deploy_test/package_test.py
@@ -14,6 +15,16 @@ tools/gametest/couch_save_test/Recover.ps1
 native/build.ps1 native/build/version.dll native/build/version.dll.sha256 native/build/version.dll.manifest
 native/third_party/minhook/LICENSE.txt tools/pack_couch.py
 tools/gametest/offline.ps1
+tools/phone_files.py tools/fetch_phone_runtime.py tools/gametest/phone_fixture.h
+companion/README.md companion/server/README.md companion/server/server.test.mjs
+companion/tests/demo.test.mjs companion/tests/mounted-flow.js companion/standalone.mjs
+companion/android/AndroidManifest.xml companion/android/build.ps1 companion/android/Companion.java
+companion/android/HomeAddress.java companion/android/HomeAddressTest.java
+companion/android/README.md companion/android/ui/connect.html companion/android/ui/connect.js companion/android/.gitignore
+companion/native-tests/actions.ps1 companion/native-tests/bridge.mjs companion/native-tests/export.cpp
+companion/native-tests/phone-craft.cpp companion/native-tests/phone-host.cpp companion/native-tests/phone-host.mjs
+companion/native-tests/phone-host.ps1 companion/native-tests/phone-rows.cpp companion/native-tests/phone-use.cpp
+companion/native-tests/smoke.ps1
 tools/gametest/couch_craft_test/tabs.inc tools/gametest/couch_input_test/four.inc
 tools/gametest/couch_meals_test/party.inc tools/gametest/couch_meals_test/parity.inc tools/gametest/couch_place_test/four.inc
 tools/gametest/couch_save_test/party.inc tools/gametest/couch_view_test/party.inc
@@ -33,6 +44,10 @@ tools/balance_report/report.py tools/balance_report/test_report.py tools/balance
 tools/GamepadCheck/ControllerCheck.cs tools/GamepadCheck/ControllerCheck.exe
 tools/GamepadCheck/Build.cmd tools/GamepadCheck/README.md
 """.split())
+mobile = runpy.run_path(str(root / 'tools/phone_files.py'))
+phone_files = mobile['runtime_files'](root)
+names.update(phone_files)
+names.add(mobile['manifest'])
 names.add('Quick start.html')
 # The repository front page links to screenshots and the published build.
 # Make the offline guide the package entry point, even when repacking a ZIP.
@@ -88,6 +103,10 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest().upper()
 
 def verify_build(contents):
+    phone_data = {name:contents[name] for name in phone_files}
+    if mobile['inventory'](phone_data) != contents[mobile['manifest']]:
+        raise ValueError('stale phone build, run tools/phone_files.py')
+    mobile['validate'](phone_data)
     dll = 'native/build/version.dll'
     binary = contents[dll]
     digest = sha256(binary)
@@ -139,4 +158,4 @@ def pack(output):
     print('ZIP SHA256',sha256(output.read_bytes()))
 
 if __name__ == '__main__':
-    pack(Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch-2.0.0-alpha.10-dev.zip')
+    pack(Path(sys.argv[1]) if len(sys.argv)>1 else root.parent / 'Forager-Couch.zip')

@@ -17,3 +17,13 @@ installed.sha256
 *.dll
 *.pdb
 __pycache__/
+/companion/dist/
+/companion/runtime/
+/companion/phones.sha256
+/companion/server/output/
+/companion/android/out/
+*.p12
+*.jks
+*.keystore
+*.apk
+*.apk.idsig
