@@ -259,6 +259,20 @@ struct SwingHits {
         list[i]=t;
     }
 };
+// Test the native boss mask toward the tip of the swing. A wall behind
+// the contact point can obstruct the boss's origin without blocking a hit.
+bool MeleeContact(CInstance* actor,CInstance* target,int id,int object,
+                  double x,double y,double tx,double ty,double& cx,double& cy) {
+    if(!Boss(object)) return true;
+    const auto left=GetBuiltinReal(target,va::YYVar_bbox_left);
+    const auto right=GetBuiltinReal(target,va::YYVar_bbox_right);
+    const auto top=GetBuiltinReal(target,va::YYVar_bbox_top);
+    const auto bottom=GetBuiltinReal(target,va::YYVar_bbox_bottom);
+    if(!(left<=right && top<=bottom)) return false;
+    const double u=std::clamp(tx,left,right),v=std::clamp(ty,top,bottom);
+    if(CallReal(actor,"collision_line",{x,y,u,v,double(object),1,1})==id) {cx=u;cy=v;}
+    return true;
+}
 SwingHits MeleeTargets(CInstance* p2, float x, float y, float ax, float ay) {
     const bool sword=current.kind==Sword;
     // sync_hits.cpp documents objSwordCollision hitting plants and rocks
@@ -284,21 +298,9 @@ SwingHits MeleeTargets(CInstance* p2, float x, float y, float ax, float ay) {
             object == obj::parStructure ||
             CallReal(p2,"object_is_ancestor",{object,obj::parStructure})) return;
         const double ox=GetBuiltinReal(target,va::YYVar_x),oy=GetBuiltinReal(target,va::YYVar_y);
-        double dx=ox-x,dy=oy-y;
-        if(Boss(int(object))) {
-            // A large boss's origin can be a whole swing beyond its
-            // near edge. Confirm the contact against its current mask.
-            const auto left=GetBuiltinReal(target,va::YYVar_bbox_left);
-            const auto right=GetBuiltinReal(target,va::YYVar_bbox_right);
-            const auto top=GetBuiltinReal(target,va::YYVar_bbox_top);
-            const auto bottom=GetBuiltinReal(target,va::YYVar_bbox_bottom);
-            if(!(left<=right && top<=bottom)) return;
-            const double cx=std::clamp(tx,left,right),cy=std::clamp(ty-2,top,bottom);
-            if(CallReal(p2,"collision_line",{x,y-2,cx,cy,object,1,1})==id) {
-                dx=cx-x;
-                dy=cy-(y-2);
-            }
-        }
+        double cx=ox,cy=oy-2;
+        if(!MeleeContact(p2,target,id,int(object),x,y-2,tx,ty-2,cx,cy)) return;
+        const double dx=cx-x,dy=cy-(y-2);
         const double score=std::hypot(dx-16*ax,dy-16*ay);
         const double distance=std::hypot(dx,dy);
         if(!(distance<=reach) || Health(id)<=0) return;
@@ -978,15 +980,19 @@ void Strike(CInstance* p1, CInstance* p2, float x, float y, float ax, float ay) 
     const auto room=GetBuiltinReal(p2,va::YYVar_room);
     auto active=[&]{
         return FindInstance(hostId)==p1 && !IsDeactivated(p1) &&
+            GetBuiltinReal(p1,va::YYVar_room)==room &&
             puppet::Instance(couch::GuestPeer())==p2 && GetBuiltinReal(p2,va::YYVar_room)==room &&
-            home::Data().hp>0 && !couch_items::NativeUI(p1);
+            home::Data().hp>0 && !couch_items::NativeUI(p1) && !couch::NativeScreenCovered(p1);
     };
     auto apply=[&](const SwingTarget& t) {
         // A previous hit can move a target or remove it entirely.
         auto* target=FindInstance(t.id);
         if(!target || IsDeactivated(target) || GetBuiltinReal(target,va::YYVar_object_index)!=t.object ||
-            GetBuiltinReal(target,va::YYVar_x)!=t.x || GetBuiltinReal(target,va::YYVar_y)!=t.y ||
-            !Clear(p2,x,y-(ranged?5:2),t.x,t.y-(ranged?5:2),t.id,ranged)) return;
+            GetBuiltinReal(target,va::YYVar_x)!=t.x || GetBuiltinReal(target,va::YYVar_y)!=t.y) return;
+        const double fromY=y-(ranged?5:2);
+        double cx=t.x,cy=t.y-(ranged?5:2);
+        if(!ranged && !MeleeContact(p2,target,t.id,t.object,x,fromY,x+16.*ax,fromY+16.*ay,cx,cy)) return;
+        if(!Clear(p2,x,fromY,cx,cy,t.id,ranged)) return;
         if(!t.puzzle && (Health(t.id)<=0 || !Attackable(target,t.object))) return;
         if(rod) Element(p2,t);
         if(!t.puzzle) Damage(p2,t.id,damage,perks.renewal,!ranged);

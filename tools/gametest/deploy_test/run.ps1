@@ -34,7 +34,9 @@ try {
     . (Join-Path $here '..\..\..\Deploy.ps1')
     # Pin the previous development digest before substituting the fixtures.
     $known = Get-CouchHashes
+    Assert-Fixture ($known.PartyAlpha18 -eq 'FD74170EA6DAB66089710D4C52F3943B0ABBB5748E38556A9DCD0921E500D059') 'wrong alpha 18 upgrade digest'
     Assert-Fixture ($known.PartyAlpha17 -eq 'C9B17E93251058898ACDED187E38868320E28EFF34C9970AA4CD8FD4632331FC') 'wrong alpha 17 upgrade digest'
+    Assert-Fixture ($known.Phones18 -eq 'C4B4C81AC8DC72B4EC93333954BE9A4A1FBB6463BC734FBDD879435D24B60676') 'wrong alpha 18 phone digest'
     Assert-Fixture ($known.Phones17 -eq '18754F323CDECAAD0F9AB7352B479B273CE5E677E921AE667558CBF1A9B68D52') 'wrong alpha 17 phone digest'
     Assert-Fixture ($known.PartyAlpha16 -eq 'D85D13AE9946D6A06070CDF3E522140A4032F15CA722BE4D5CDB7533E0DAA17A') 'wrong alpha 16 upgrade digest'
     Assert-Fixture ($known.Phones16 -eq '53C682C41FEF03F84D5F41C41EF0456936DC1727306707998D86C32104A07035') 'wrong alpha 16 phone digest'
@@ -111,6 +113,7 @@ try {
     [IO.File]::WriteAllLines((Join-Path $phoneRoot 'phones.sha256'),[string[]]$phoneList)
     $phones=Join-Path $game 'ForagerCouch.Phones'
     $devBuilds = [ordered]@{
+        partyAlpha18 = '2.0.0-alpha.18-dev'
         partyAlpha17 = '2.0.0-alpha.17-dev'
         partyAlpha16 = '2.0.0-alpha.16-dev'
         partyAlpha15 = '2.0.0-alpha.15-dev'
@@ -203,7 +206,7 @@ try {
         Write-Fixture $dll $production
         Write-Fixture "$dll.sha256" $normal
         Assert-Refused Rollback 'No backup found'
-        $stable = $version -in 'partyAlpha13','partyAlpha14','partyAlpha15','partyAlpha16','partyAlpha17'
+        $stable = $version -in 'partyAlpha13','partyAlpha14','partyAlpha15','partyAlpha16','partyAlpha17','partyAlpha18'
         $phoneVersion = $version -replace '^partyAlpha','Phones'
         if($stable) {
             # Alpha 13 and later share the same live directory.

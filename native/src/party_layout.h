@@ -311,6 +311,25 @@ struct Tracker {
         }
         return true;
     }
+    // Every reduction in pane count must put at least two people from
+    // different panes together. Even the full screen cannot fit a pair
+    // outside this bound. Check the six possible pairs before measuring
+    // alternate HUD layouts for four explorers on distant islands.
+    bool CanMeet(const Solver& s,double limit) const {
+        const auto span=s.Span({});
+        for(int i=0;i<4;++i) {
+            const unsigned bit=1u<<i;
+            if(!(s.frame.active&bit) || (s.frame.solo&bit)) continue;
+            unsigned across=s.frame.active&~s.frame.solo;
+            for(int k=0;k<current.Count();++k)
+                if(current.members[k]&bit) across&=~current.members[k];
+            for(int j=i+1;j<4;++j) if(across&(1u<<j)) {
+                const auto& g=s.group[bit|(1u<<j)];
+                if((g.r-g.l)/span.x<=limit && (g.b-g.t)/span.y<=limit) return true;
+            }
+        }
+        return false;
+    }
     Plan Update(Solver& s) {
         const auto& f=s.frame;
         const double dt=f.seconds>0 && std::isfinite(f.seconds)?(std::min)(f.seconds,.10):1./60.;
@@ -359,6 +378,7 @@ struct Tracker {
         // A safe layout can only merge. Skip the more expensive
         // permutations of the same or a larger number of panes.
         s.lockOrientation=(prior.panel<=1. || s.actorBounds) && current.Count()<s.capacity;
+        if(safe && !CanMeet(s,.76)) return keep();
         if(safe) s.Solve(.76,current.Count()-1);
         else s.Solve(1.);
         if(!s.found || s.best==current) return keep();

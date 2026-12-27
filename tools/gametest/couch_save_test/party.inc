@@ -128,11 +128,13 @@ CHECK(!home::dirty && readBytes(home::Previous())==partyFirst);
 home::BeforeJoin();
 CHECK(!home::backupWarned);
 int captured=0;
+fs::path savedPair;
 for(const auto& item:fs::directory_iterator(archives)) {
     const auto copy=item.path()/"Profiles"/partyPath.filename();
     if(!fs::exists(copy)) continue;
     CHECK(readBytes(copy)==readBytes(partyPath));
     CHECK(readBytes(item.path()/"saveData7"/"Data.cin")==readBytes(native));
+    savedPair=item.path();
     ++captured;
 }
 CHECK(captured==1);
@@ -230,7 +232,9 @@ std::cout<<"PASS external party edits are preserved, failed final writes rescued
 
 // No guest is dirty, but the game changed the slot while a profile writer
 // held the lock. A lost world association must be recoverable too.
+home::Config().progression=0;
 home::BeginFrame(nullptr);
+CHECK(home::Data(3).level==third.personalLevel && home::Data(3).level!=third.level);
 put(native,worldBytes("new solo save"));
 {
     home::ProfileLock competing;
@@ -246,13 +250,199 @@ for(const auto& item:fs::directory_iterator(recovery)){
     home::Guests copy{};
     uint64_t bound=1;
     CHECK(home::ParseRecord(readBytes(item.path()),copy,true,&bound) && !bound);
-    if(copy[0].items==p2.items && copy[1].items==third.items && copy[2].items==p4.items)
+    if(copy[0].items==p2.items && copy[1].items==third.items && copy[2].items==p4.items) {
+        verify(copy[0],p2);verify(copy[1],third);verify(copy[2],p4);
         ++matchingRescues;
+    }
 }
 CHECK(matchingRescues==1);
 put(native,worldBytes("party solo save"));
+home::Config().progression=1;
 home::BeginFrame(nullptr);
 checkSeat(3,third);
 CHECK(home::path==partyPath && !home::blocked);
 home::EndSession();
-std::cout<<"PASS failed solo world stamp update preserves all three guest records for recovery\n";
+std::cout<<"PASS failed solo world stamp update recovers exact stored stats and both XP tracks for all three guests\n";
+
+const auto tmp=fs::path(partyPath).concat(L".tmp-interrupted-1");
+const auto interrupted=validParty.substr(0,validParty.size()/2);
+put(tmp,interrupted);
+{
+    home::ReadHandle exclusive;
+    exclusive.handle=CreateFileW(partyPath.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
+    CHECK(exclusive.handle!=INVALID_HANDLE_VALUE);
+    home::BeginFrame(nullptr);
+    CHECK(home::path.empty() && !home::blocked && home::profileBusy);
+    CHECK(!home::BeforeJoin() && !home::dirty && !home::blocked);
+    CHECK(lastNotice=="P2 save busy - try Start again");
+    for(int seat:{2,3,4}) checkSeat(seat,{});
+}
+CHECK(home::BeforeJoin());
+CHECK(home::path==partyPath && !home::blocked);
+checkSeat(2,p2);checkSeat(3,third);checkSeat(4,p4);
+auto changedThird=third;
+changedThird.items[54]+=4;
+changedThird.tool=166;
+changedThird.personalXP=29;
+home::Data(3)=changedThird;
+home::Dirty(3);
+const auto staleStamp=home::WorldStamp(true);
+const auto earlier=readBytes(home::Previous());
+put(native,worldBytes("party revision two"));
+CHECK(!home::Commit(home::Serialize(staleStamp)) && home::dirty);
+CHECK(readBytes(partyPath)==validParty && readBytes(home::Previous())==earlier);
+home::Flush();
+CHECK(!home::dirty && readBytes(tmp)==interrupted);
+const auto latestParty=readBytes(partyPath);
+CHECK(readBytes(home::Previous())==validParty && latestParty!=validParty);
+home::EndSession();
+home::BeginFrame(nullptr);
+checkSeat(2,p2);checkSeat(3,changedThird);checkSeat(4,p4);
+std::cout<<"PASS interrupted party staging ignored, exclusive lock retries before join and stale staged world cannot publish\n";
+
+const auto earlierRecoveries=state(recovery);
+auto changedFourth=p4;
+changedFourth.hp=0;
+changedFourth.energy=31;
+changedFourth.tool=170;
+changedFourth.items[54]+=5;
+changedFourth.personalXP=38;
+home::Data(4)=changedFourth;
+home::Dirty(4);
+put(native,worldBytes("party solo save"));
+home::Flush();
+CHECK(home::blocked && home::worldChanged && home::dirty);
+CHECK(readBytes(partyPath)==latestParty && readBytes(home::Previous())==validParty);
+home::EndSession();
+int rollbackRecovery=0;
+for(const auto& item:state(recovery)) {
+    if(earlierRecoveries.count(item.first)) continue;
+    home::Guests rescuedGuests{};
+    uint64_t bound=1;
+    CHECK(home::ParseRecord(item.second.first,rescuedGuests,true,&bound) && !bound);
+    verify(rescuedGuests[0],p2);
+    verify(rescuedGuests[1],changedThird);
+    verify(rescuedGuests[2],changedFourth);
+    ++rollbackRecovery;
+}
+CHECK(rollbackRecovery==1 && readBytes(tmp)==interrupted);
+
+put(native,worldBytes("party revision two"));
+home::BeginFrame(nullptr);
+checkSeat(2,p2);checkSeat(3,changedThird);checkSeat(4,p4);
+const auto siblingBytes=readBytes(partyB);
+put(native,worldBytes("party B"));
+put(partyB,"incomplete sibling");
+home::Flush();
+CHECK(!home::blocked && home::stampPending && home::issue==home::WorldIssue::ProfileUnavailable);
+CHECK(lastNotice=="Party save pending - check profile copies" && readBytes(partyPath)==latestParty);
+put(partyB,siblingBytes);
+{
+    home::ReadHandle siblingLock;
+    siblingLock.handle=CreateFileW(partyB.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
+    CHECK(siblingLock.handle!=INVALID_HANDLE_VALUE);
+    home::Flush();
+    CHECK(!home::blocked && home::stampPending && readBytes(partyPath)==latestParty);
+}
+home::Flush();
+CHECK(home::blocked && home::worldChanged && !home::dirty && !home::stampPending);
+home::EndSession();
+CHECK(readBytes(partyPath)==latestParty && readBytes(partyB)==siblingBytes);
+home::BeginFrame(nullptr);
+CHECK(home::path==partyB);
+checkSeat(2,{});checkSeat(3,{});checkSeat(4,p2);
+// A filesystem enumeration error cannot prove that the slot has no
+// conflicting siblings. Use a regular file as a directory to force it.
+const auto siblingBase=home::basePath;
+home::basePath=tmp/"player2-synthetic.txt";
+CHECK(home::OtherWorld(UINT64_MAX)==home::WorldMatch::Unavailable);
+home::basePath=siblingBase;
+home::EndSession();
+std::cout<<"PASS in-session rollback and sibling world replacement preserve original pairs and isolate exact three-seat recovery\n";
+
+// Restore the verified snapshot by copying the synthetic native and party
+// files together. No stage or recovery file should be picked up on reload.
+put(native,readBytes(savedPair/"saveData7"/"Data.cin"));
+put(partyPath,readBytes(savedPair/"Profiles"/partyPath.filename()));
+home::Config().progression=0;
+home::BeginFrame(nullptr);
+auto usePersonal=[](home::Partner p){p.level=p.personalLevel;p.xp=p.personalXP;return p;};
+CHECK(home::path==partyPath && !home::blocked);
+checkSeat(2,usePersonal(p2));checkSeat(3,usePersonal(p3));checkSeat(4,usePersonal(dead));
+home::EndSession();
+home::Config().progression=1;
+home::BeginFrame(nullptr);
+checkSeat(2,p2);checkSeat(3,p3);checkSeat(4,dead);
+home::EndSession();
+CHECK(readBytes(tmp)==interrupted);
+std::cout<<"PASS verified native and party snapshot restore each guest's inventory, equipment, vitals and both XP tracks\n";
+
+home::BeginFrame(nullptr);
+const auto restoredParty=readBytes(partyPath);
+put(native,worldBytes("ordinary save with a busy sibling"));
+home::Data(3).energy=32;
+home::Dirty(3);
+{
+    home::ReadHandle siblingLock;
+    siblingLock.handle=CreateFileW(partyB.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
+    CHECK(siblingLock.handle!=INVALID_HANDLE_VALUE);
+    home::Flush();
+    CHECK(!home::blocked && home::dirty && readBytes(partyPath)==restoredParty);
+}
+home::Flush();
+CHECK(!home::blocked && !home::dirty && readBytes(partyPath)!=restoredParty);
+home::EndSession();
+home::BeginFrame(nullptr);
+auto drained=p3;
+drained.energy=32;
+checkSeat(2,p2);checkSeat(3,drained);checkSeat(4,dead);
+home::EndSession();
+std::cout<<"PASS normal native save commits and reloads all guest progress after the sibling lock clears\n";
+
+// Another writer published a party record after we found only a legacy
+// guest file. Even a P2-only flush must leave the preferred party intact.
+slotNumber=8;
+const auto legacySite=root/"Forager"/"saveData8";
+CHECK(fs::create_directories(legacySite));
+put(legacySite/"Data.cin",worldBytes("legacy race"));
+home::BeginFrame(nullptr);
+finishWith(p2);
+home::BeginFrame(nullptr);
+const auto legacyPrimary=home::path, newParty=home::partyPath;
+const auto legacyRecord=readBytes(legacyPrimary);
+checkSeat(2,p2);
+const auto newcomer=home::stamp;
+auto externalParty=latestParty;
+externalParty.replace(externalParty.rfind("world "),std::string::npos,"world "+std::to_string(newcomer)+"\nend\n");
+put(newParty,externalParty);
+home::Data(2)=p4;
+home::Dirty(2);
+home::Flush();
+CHECK(home::blocked && home::dirty);
+home::EndSession();
+CHECK(readBytes(newParty)==externalParty && readBytes(legacyPrimary)==legacyRecord);
+home::BeginFrame(nullptr);
+CHECK(home::path==newParty && home::expanded);
+checkSeat(2,p2);checkSeat(3,changedThird);checkSeat(4,p4);
+home::EndSession();
+std::cout<<"PASS late preferred party publication cannot strand a new P2-only save behind the party file\n";
+
+home::BeginFrame(nullptr);
+const auto beforeAccountSwitch=state(recovery);
+home::Data(3)=p4;
+home::Dirty(3);
+account=222;
+put(marker,vdf(222));
+home::BeforeJoin();
+CHECK(home::ownerChanged);
+account=111;
+put(marker,vdf(111));
+home::Flush();
+CHECK(home::dirty && readBytes(newParty)==externalParty);
+home::EndSession();
+CHECK(state(recovery)==beforeAccountSwitch);
+home::BeginFrame(nullptr);
+CHECK(!home::ownerChanged && home::path==newParty);
+checkSeat(2,p2);checkSeat(3,changedThird);checkSeat(4,p4);
+home::EndSession();
+std::cout<<"PASS returning to the original Steam account requires reopening the world before writing guest data\n";

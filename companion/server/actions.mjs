@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const no = message => ({ok:false,message});
 const changed = 'The party or selection changed. Review it and try again.';
-const unsure = 'No confirmation. Check the game before issuing another command.';
+const unsure = {...no('No confirmation. Check the game before issuing another command.'),uncertain:true};
 const fields = ['type','id','quantity','expected','revision','requestId'];
 
 function parse(input) {
@@ -65,7 +65,7 @@ export function createActions({enabled,directory,owner,now,current,refresh,ownsF
     try {
       if (!await ownsFlag() || !valid()) return no(changed);
       // The matching ID should only appear after publication, even on restart.
-      if ((await smallText(ack))?.startsWith('1 '+generation+' '+input.requestId+' ')) return no(unsure);
+      if ((await smallText(ack))?.startsWith('1 '+generation+' '+input.requestId+' ')) return unsure;
       await writeFile(tmp, command, {flag:'wx',encoding:'ascii'});
       if (!await ownsFlag() || !valid()) return no(changed);
       await rename(tmp,req);
@@ -75,16 +75,17 @@ export function createActions({enabled,directory,owner,now,current,refresh,ownsF
         const response = await smallText(ack);
         const result = response && /^1 (\d+) ([0-9a-f]{32}) ([01]) ([^\r\n\x00]{1,512})(?:\r?\n)?$/.exec(response);
         if (result && result[1] === String(generation) && result[2] === input.requestId) {
-          if (!await ownsFlag() || !currentSeat()) return no(unsure);
+          if (!await ownsFlag() || !currentSeat()) return unsure;
           if (await smallText(ack) === response) await unlink(ack).catch(() => {});
-          await refresh();
+          // A refresh already in flight could have opened the previous export.
+          try { await refresh(); await refresh(); } catch { /* The acknowledgement is authoritative. */ }
           return {ok:result[3] === '1',message:result[4]};
         }
         await sleep(45);
       }
-      return no(unsure);
+      return unsure;
     } catch {
-      return no(published ? unsure : 'Could not send this action to the game.');
+      return published ? unsure : no('Could not send this action to the game.');
     } finally {
       if (!published) await unlink(tmp).catch(() => {});
       else {
@@ -95,17 +96,17 @@ export function createActions({enabled,directory,owner,now,current,refresh,ownsF
     }
   }
 
-  function act(seat,input,{generation,authorized,allow=enabled}={}) {
+  function act(seat,input,{generation,authorized,current:paired=authorized,allow=enabled}={}) {
     if (allow !== true) return no('Live view is read-only. Use your controller on the TV.');
     const item = parse(input);
     if (item === null || ![1,2,3,4].includes(seat) || !Number.isInteger(generation) ||
         generation < 0 || generation > 0xffffffff || !authorized?.()) return no('Invalid action.');
     const running = {cancelled:false};
-    const currentSeat = () => !running.cancelled && authorized() &&
+    const currentSeat = () => !running.cancelled && paired() &&
       current()?.players.some(p => p.seat === seat && p.generation === generation);
     const valid = () => {
       const earlier = history.get(input.revision);
-      return earlier && now()-earlier.time < 1800 && currentSeat() &&
+      return earlier && now()-earlier.time < 1800 && authorized() && currentSeat() &&
         allowed(earlier.data,seat,generation,input) && allowed(current(),seat,generation,input);
     };
     if (!valid()) return no(changed);

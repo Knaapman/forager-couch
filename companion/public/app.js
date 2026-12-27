@@ -74,6 +74,8 @@ const me=()=>state.players.find(p=>p.seat===state.seat)
 const get=(k)=>{try{return sessionStorage.getItem(k)}catch{return null}}
 const save=(k,v)=>{try{if(v==null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch{}}
 let state,local,seat=1,token=get('session'),offline=false,busy=false,polling=false,epoch=0
+let pendingAction=token?get('pendingAction'):null, activeAction=null, unconfirmed=token&&get('unconfirmed')==='1'
+const checkGame='No confirmation. Check the game before issuing another command.'
 let view='bag',filter='All',selected='berry',page=0,search=false,term='',list=false,modal=null,qty=1,hold=null,notice,stamp='',section='buy'
 let panel=null
 const panelMenus={bag:0,craft:1,build:2,skills:3,gear:4,feats:5,team:6,goals:7,more:8,settings:9,requests:10,vault:11,market:12,lands:13}
@@ -85,6 +87,9 @@ if(token&&Object.hasOwn(panelMenus,get('liveTab')))view=get('liveTab')
 function resetSession(){
  closePanel();clearBooks();positions.clear()
  identity=follow=null;fallback=preferences=false;noticeJob=''
+ if(activeAction){activeAction.abort();busy=false}
+ pendingAction=activeAction=null;unconfirmed=false
+ save('pendingAction',null);save('unconfirmed',null)
  save('session',null);save('viewMode',null);save('liveTab',null)
 }
 function preferGame(){
@@ -145,10 +150,10 @@ function welcome(error=''){
  <div class="actions">${androidShell?'<a class="home-link" href="https://preview.invalid/connect.html">Change PC</a>':''}${button('demo','Try the offline demo','clear mint')}</div></div>`
  main.scrollTop=0;window.scrollTo(0,0)
 }
-async function request(path,data,auth=token,timeout=2400){
+async function request(path,data,auth=token,signal=AbortSignal.timeout(2400)){
  const headers=auth?{Authorization:'Bearer '+auth}:{}
  if(data)headers['Content-Type']='application/json'
- const res=await fetch('/api/'+path,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(timeout)})
+ const res=await fetch('/api/'+path,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,cache:'no-store',redirect:'error',signal})
  const json=await res.json()
  if(!res.ok&&!json.state)throw Object.assign(new Error(json.message||'Unable to connect.'),{status:res.status})
  return json
@@ -179,7 +184,12 @@ async function disconnect(){
  }
 }
 function lost(e){
- if(e.status===401){token=null;save('session',null);welcome('Pair again to reconnect to this seat.');return}
+ if(e.status===401){
+  const check=pendingAction||unconfirmed
+  token=null
+  welcome((check?checkGame+' ':'')+'Pair again to reconnect to this seat.')
+  return
+ }
  if(offline)return
  closePanel()
  offline=true;dismiss();display(head,'');display(nav,'')
@@ -191,10 +201,15 @@ async function poll(){
  const id=epoch
  const read=polling=Symbol()
  try{
-  const next=local?local.snapshot(seat):await request('state')
+  const receipt=pendingAction
+  const next=local?local.snapshot(seat):await request(receipt?'state?receipt='+encodeURIComponent(receipt):'state')
   if(id!==epoch||polling!==read||document.hidden)return
   const wasOffline=offline
   offline=false;state=prepareLive(next);followStation();updateWork();render(wasOffline)
+  if(receipt&&receipt===pendingAction){
+   const result=next.actionReceipt?.id===receipt?next.actionReceipt:null
+   if(!result?.pending)finishLiveAction(result)
+  }
  }catch(e){if(id===epoch&&polling===read){if(local||!e.status&&e instanceof ReferenceError)throw e;lost(e)}}
  finally{if(polling===read)polling=false}
 }
@@ -300,6 +315,13 @@ function liveIntent(type,id){
  return {type,id,label,expected,signature,row,stock}
 }
 function askLive(type,id){
+ if(pendingAction)return toast('Waiting for confirmation from the game.')
+ if(unconfirmed){
+  modal={type:'checkAction'}
+  sheet()
+  if(!dialog.open)dialog.showModal()
+  return
+ }
  const intent=liveIntent(type,id)
  if(!intent)return toast('This action is no longer available.')
  modal={type:'liveAction',intent}
@@ -330,26 +352,43 @@ function cancelStale(){
  dismiss()
  toast('The selection changed. Review it again.')
 }
+function finishLiveAction(result){
+ pendingAction=null
+ save('pendingAction',null)
+ unconfirmed=!result||result.uncertain===true
+ save('unconfirmed',unconfirmed?'1':null)
+ toast(unconfirmed?checkGame:result.message||(result.ok?'Action confirmed.':'Action not completed.'),5500)
+}
 async function commitLive(){
- if(!liveStillValid()||busy||document.hidden)return cancelStale()
+ if(busy||pendingAction||unconfirmed)return
+ if(!liveStillValid()||document.hidden)return cancelStale()
  const {type,id,expected}=modal.intent
  const requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
  const action={type,id,revision:state.revision,quantity:1,requestId,expected}
  const seq=++epoch
+ polling=false
+ const controller=activeAction=new AbortController()
+ const timeout=setTimeout(()=>controller.abort(),5500)
+ pendingAction=requestId
+ save('pendingAction',requestId)
  busy=true;dismiss();pausePanel()
  toast('Waiting for the game…',5600)
  try{
-  const result=await request('action',action,token,5500)
+  const result=await request('action',action,token,controller.signal)
   if(seq!==epoch)return
   if(result.state?.live)state=prepareLive(result.state)
-  toast(result.message||(result.ok?'Action confirmed.':'Action not completed.'))
+  finishLiveAction(result)
  }catch(error){
   if(seq!==epoch)return
   if(error.status===401)return lost(error)
-  toast(error.status?error.message:'No confirmation. Check the game before trying again.',5500)
+  if(error.status>=400&&error.status<500)finishLiveAction({message:error.message})
+  else lost(error)
  }finally{
-  busy=false
-  if(seq===epoch){render(true);poll()}
+  clearTimeout(timeout)
+  if(activeAction===controller){
+   activeAction=null;busy=false
+   if(seq===epoch){render(true);poll()}
+  }
  }
 }
 function detail(i){
@@ -795,7 +834,7 @@ function render(force=false){
  }
  if(state.live&&!state.blocked&&(!follow||follow.manual)&&get('liveTab')!==view)save('liveTab',view)
  if(modal?.intent&&!liveStillValid())cancelStale()
- if(modal&&(modal.revision!==state.revision&&!state.live||state.blocked&&!['unpair','history'].includes(modal.type))){dismiss();toast('Party updated. Review your selection.')}
+ if(modal&&(modal.revision!==state.revision&&!state.live||state.blocked&&!['unpair','history','checkAction'].includes(modal.type))){dismiss();toast('Party updated. Review your selection.')}
  if(modal?.type==='finder')refreshFinder()
  if(panel&&modal?.type==='status')sheet()
  if(panel&&modal&&['craft','build','readItem','editPins'].includes(modal.type)){
@@ -867,6 +906,12 @@ function sheet(){
   if(type==='readItem'&&!picked)return dismiss()
   dialog.dataset.type=type
   dialog.innerHTML=`<div class="title"><h2 id="modalName">${picked?'Shared supplies':'Shopping list'}</h2>${square('dismiss','close','Back to menu')}</div>${picked?detail(picked):goals()}`
+  return
+ }
+ if(type==='checkAction'){
+  dialog.dataset.type=type
+  dialog.innerHTML=`<div class="title"><h2 id="modalName">Check the game</h2>${square('dismiss','close','Close')}</div>
+   <p>${checkGame}</p><div class="actions">${button('dismiss','Cancel')}${button('checkedAction','I checked the TV','primary')}</div>`
   return
  }
  if(type==='liveAction'||type==='clearPins'||type==='unpair'||type==='history'){
@@ -954,6 +999,9 @@ dialog.addEventListener('click',e=>{if(e.target===dialog&&e.clientY<dialog.getBo
 function suspendLive(){
  if(!token||local)return
  polling=false
+ if(activeAction){
+  activeAction.abort();activeAction=null;busy=false;epoch++
+ }
  lost({})
 }
 window.addEventListener('offline',suspendLive)
@@ -998,6 +1046,8 @@ document.addEventListener('click',e=>{
   case 'demo':return startDemo()
   case 'disconnect':return disconnect()
   case 'dismiss':return dismiss()
+  case 'checkedAction':
+   unconfirmed=false;save('unconfirmed',null);return dismiss()
   case 'go':return change(id)
   case 'switch':seat=Number(id);state=local.snapshot(seat);return change('bag')
   case 'mode':view='bag';return send('mode',null,{mode:id})

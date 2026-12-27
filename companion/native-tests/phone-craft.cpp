@@ -115,6 +115,45 @@ static void VaultCrafts() {
     std::puts("PASS P1-P4 Forge uses Vault totals off-page, rejects stale funds/costs and pays Vault-only Coin or mixed Key once");
 }
 
+static void QueuedForge() {
+    using namespace sim;
+    using namespace coop;
+    using namespace coop::couch_craft;
+    party::Clear();party::game={};party::game.online=3;
+    party::Bind(1,0);party::Bind(2,1);
+    Ready();Reset();
+    structureType=station.kind=110;
+    exposeCatalog=true;rowSize=13;
+    stationOffers=stationOutputs={111};
+    cost={25,1};
+    bag={{25,1}};
+    p2.x=0;
+    CHECK(Inspect(&p1,&station,1));
+    const auto offers=VisibleRecipes(&p1);
+    CHECK(offers.size()==1 && offers.front().stations[1]==station.id);
+    const auto& coin=offers.front();
+
+    party::As(2,[&] {
+        Busy(station,2);
+        Press(2,XINPUT_GAMEPAD_A);Press(2,XINPUT_GAMEPAD_A);
+        CHECK(ForOwner(2).phase==Phase::Waiting);
+        Press(2,XINPUT_GAMEPAD_B);
+    });
+    const auto queued=PhoneJobs(&p1);
+    CHECK(queued.size()==1 && queued.front().seat==2 && queued.front().queued && !debits);
+    CHECK(!PhoneCraft(&p1,1,coin.item,station.id,coin.needs).empty() && !debits);
+    station.runs=1;
+    party::As(2,[] {Advance(2);});
+    Finish(station);
+    CHECK(!PhoneCraft(&p1,1,coin.item,station.id,coin.needs).empty() && !debits);
+    party::As(2,[] {Advance(2);Advance(2);});
+    const auto running=PhoneJobs(&p1);
+    CHECK(running.size()==1 && running.front().seat==2 && !running.front().queued);
+    CHECK(station.item==111 && station.runs==1 && !bag.count(25) && debits==1);
+    CHECK(!PhoneCraft(&p1,1,coin.item,station.id,coin.needs).empty() && debits==1);
+    std::puts("PASS a detached controller Forge queue keeps its reservation against a stale phone confirmation and pays once");
+}
+
 int main() {
     using namespace sim;
     using namespace coop;
@@ -177,4 +216,5 @@ int main() {
     std::puts("PASS P1-P4 single craft, merged station IDs, stale price, locked row, movement, native overlay, catalogue change and replay");
     LastGold();
     VaultCrafts();
+    QueuedForge();
 }

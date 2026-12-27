@@ -592,7 +592,55 @@ static void ExtendedReunions() {
     puts("PASS 192 extended reunions needing the long arm of a T, then full-width or full-height pair and trio panes");
 }
 
+static void IslandCorners() {
+    // All seats wait at separate corners, then follow a dogleg around
+    // a building. Direction changes and running into a wall must not
+    // trade panes or leave a stale reunion timer behind.
+    int order[]={0,1,2,3};
+    do {
+        for(int hz:{30,60,120}) {
+            Measure meter;
+            Frame f{15};
+            f.seconds=1./hz;
+            f.pressure=Measure::Check;f.context=&meter;
+            Tracker t;
+            for(int k=0;k<4;++k)
+                f.actor[order[k]]={k&1?200.:-200.,k&2?175.:-175.};
+            const auto grid=Step(t,f);
+            CHECK(grid.Count()==4);
+            for(int k=0;k<hz;++k) {
+                f.actor[order[1]].x=200.+(k%2?1.:-1.);
+                meter.calls=0;
+                CHECK(Step(t,f)==grid && meter.calls==4);
+            }
+            auto& scout=f.actor[order[1]];
+            // Briefly beside a teammate at a tree, then diverted around it.
+            scout={-155.,-175.};
+            for(int k=0;k<hz/4;++k) CHECK(Step(t,f)==grid);
+            scout.y=-55.;
+            CHECK(Step(t,f)==grid && t.age==0.);
+            scout={-155.,-175.};
+            for(int k=0;k<hz/4;++k) CHECK(Step(t,f)==grid);
+            for(int k=0;k<hz;++k) Step(t,f);
+            CHECK(t.current.Count()==3 && Group(t.current,order[0])==Group(t.current,order[1]));
+            for(int k=0;k<4;++k) f.actor[k]={20.*(k%2),22.*(k/2)};
+            for(int k=0;k<hz;++k) Step(t,f);
+            CHECK(t.current.Count()==1);
+            // On a tiny island, repeated bumps near the split threshold
+            // remain a single view. A genuine departure still splits.
+            for(int k=0;k<hz;++k) {
+                scout.x=k%2?147.:144.;
+                CHECK(Step(t,f).Count()==1);
+            }
+            scout.x=210.;
+            CHECK(Step(t,f).Count()==2);
+        }
+    } while(std::next_permutation(order,order+4));
+    puts("PASS 72 island detours, stopped approaches and distant four-pane measurement bounds");
+}
+
 int main() {
+    IslandCorners();
     Rosters();Crossings();Clocks();Families();Partners();Ratio();Panels();Resume();
     Departures();Branches();Transfers();Staggered();Joins();Shuffled();Scarcity();ExtendedReunions();
 }

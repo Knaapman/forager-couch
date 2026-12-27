@@ -13,6 +13,8 @@ const apk = resolve(here, '../dist/CouchCompanion.apk');
 const loopback = '127.0.0.1';
 const seats = [1, 2, 3, 4];
 const secret = () => randomBytes(24).toString('base64url');
+const validActionId = id => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id);
+const noReceipt = {ok:false, uncertain:true, message:'No confirmation. Check the game before issuing another command.'};
 const types = {
   '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8',
   '.js':'text/javascript; charset=utf-8', '.mjs':'text/javascript; charset=utf-8',
@@ -182,7 +184,7 @@ export async function start({ game, port = 4173, lan = false, address, now = Dat
     if (!game.live && game.snapshot(seat).mode === 'tv')
       game.act(seat, {type:'mode',mode:'phone',revision:game.snapshot(seat).revision});
     sessions.set(seat, {token, last:now(), paired:now(), online:true, generation, world,
-      pairId:secret(), actions:allow, permission:0});
+      pairId:secret(), actions:allow, permission:0, receipts:new Map()});
     notify();
     return { seat, token };
   }
@@ -310,7 +312,16 @@ export async function start({ game, port = 4173, lan = false, address, now = Dat
       const value = method === 'POST' && path === '/api/action' ? await body(req) : null;
       sweep();
       const seat = identify(req);
-      if (get && path === '/api/state') return json(res, game.snapshot(seat,sessions.get(seat).actions));
+      if (get && path === '/api/state') {
+        const session = sessions.get(seat);
+        const state = game.snapshot(seat,session.actions);
+        const id = new URL(req.url,'http://localhost').searchParams.get('receipt');
+        if (game.live && validActionId(id)) {
+          const entry = session.receipts.get(id);
+          state.actionReceipt = {id,...(entry ? entry.result ?? {pending:true} : noReceipt)};
+        }
+        return json(res, state);
+      }
       if (get && path === '/api/panel') {
         const selection = panelSelection(req.url);
         const session = sessions.get(seat);
@@ -335,19 +346,42 @@ export async function start({ game, port = 4173, lan = false, address, now = Dat
         if (typeof value.type !== 'string' || !Number.isSafeInteger(value.revision))
           fail(400, 'Expected a menu action and revision.');
         const session = sessions.get(seat);
-        const authorized = () => sessions.get(seat) === session && session.online && !res.destroyed;
+        const paired = () => sessions.get(seat) === session && session.online;
+        const authorized = () => paired() && !res.destroyed;
         const permission = session.permission;
-        const outcome = game.act(seat, value, {generation:session.generation, allow:session.actions,
-          authorized:() => authorized() && session.permission === permission});
-        if (game.live && outcome?.then) session.actionUntil = now()+4000;
-        const result = await outcome;
-        if (game.live && outcome?.then) {
-          session.actionUntil = 0;
-          if (authorized()) session.last = now();
+        const permitted = () => paired() && session.permission === permission;
+        let result;
+        if (game.live && validActionId(value.requestId)) {
+          if (session.receipts.has(value.requestId)) {
+            result = {ok:false,message:'Already sent. Check the original result.'};
+          } else {
+            const outcome = game.act(seat, value, {generation:session.generation, allow:session.actions,
+              authorized:() => authorized() && permitted(), current:permitted});
+            const entry = {result:outcome};
+            if (outcome?.then) {
+              entry.result = null;
+              session.receipts.set(value.requestId,entry);
+              if (session.receipts.size > 32) session.receipts.delete(session.receipts.keys().next().value);
+              session.actionUntil = now()+4000;
+              try {
+                entry.result = await outcome;
+              } catch {
+                entry.result = noReceipt;
+              } finally {
+                session.actionUntil = 0;
+                if (authorized()) session.last = now();
+              }
+            }
+            result = entry.result;
+          }
+        } else {
+          result = await game.act(seat, value, {generation:session.generation, allow:session.actions,
+            authorized:() => authorized() && permitted()});
         }
         sweep();
+        if (res.destroyed) return;
         if (!authorized()) fail(401, 'Pair this phone again on the PC.');
-        return json(res, {ok:result.ok, message:result.message, state:game.snapshot(seat,session.actions)});
+        return json(res, {...result, state:game.snapshot(seat,session.actions)});
       }
       fail(404, 'Not found.');
     }

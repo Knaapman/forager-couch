@@ -14,6 +14,7 @@ constexpr bool IsInterior(int room) { return room>=22 && room<=24; }
 constexpr bool IsPartyRoom(int room) { return room==yyc::kRoomGame || IsDungeon(room) || IsInterior(room); }
 bool InstallViews();
 bool DiscoveryCard(yyc::CInstance* world);
+bool NativeScreenCovered(yyc::CInstance* world);
 void SetViews(yyc::CInstance*,yyc::CInstance*,bool toggle);
 bool SplitRequested();
 bool ViewLimits(float& dx, float& dy);

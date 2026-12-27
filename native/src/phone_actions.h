@@ -25,7 +25,7 @@ struct Snapshot {
 struct Command {
     int seat=0,kind=0,item=-1,expected=0;
     unsigned generation=0;
-    ULONGLONG revision=0,expires=0,epoch=0;
+    ULONGLONG revision=0,expires=0,epoch=0,appliedAt=0;
     int world=-1,player=-1,room=-1;
     std::string id,owner;
     std::vector<std::pair<int,int>> needs;
@@ -147,7 +147,9 @@ template<class Frame> void Exchange(const std::wstring& dir,const Frame& data) {
     for(int s=1;s<=4;s++) {
         const auto stem=dir+L"action-"+std::to_wstring(s);
         if(auto done=std::atomic_exchange(&results[s],Job{})) {
-            if(done->owner==owner && !Reply(stem,*done)) std::atomic_store(&results[s],done);
+            // An acknowledgement must not expose inventory captured before the transaction.
+            if(done->owner==owner && (data.revision<=done->appliedAt || !Reply(stem,*done)))
+                std::atomic_store(&results[s],done);
             continue;
         }
         if(std::atomic_load(&inbox[s])) continue;
@@ -194,6 +196,7 @@ inline void Apply(yyc::CInstance* first,bool blocked,int world,int room,int play
             else
                 order->error=couch_craft::PhoneCraft(first,s,order->item,order->expected,order->needs);
         } catch(...) {order->error="Check the result in game before trying again.";}
+        order->appliedAt=GetTickCount64();
         std::atomic_store(&results[s],std::move(order));
     }
 }

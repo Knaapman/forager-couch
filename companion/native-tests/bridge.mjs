@@ -14,9 +14,9 @@ const directory=join(folder,'ForagerCouch','Companion')
 const proc=spawn(resolve(process.argv[2]),[folder,'--simulate'],{windowsHide:true,stdio:'inherit'})
 const exit=once(proc,'exit')
 let host,game
-async function send(path,body,token){
+async function send(path,body,token,signal){
  const res=await fetch(host.url+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',
-   ...token&&{Authorization:'Bearer '+token}},body:body?JSON.stringify(body):undefined})
+   ...token&&{Authorization:'Bearer '+token}},body:body?JSON.stringify(body):undefined,signal})
  assert.equal(res.status,200,path)
  return res.json()
 }
@@ -65,8 +65,22 @@ try{
  const craft={type:'craft',quantity:1,expected:3001,requestId:'b'.repeat(32),id:'item-23',revision:(await state(a)).revision}
  const act=(t,cmd)=>send('/api/action',cmd,t)
  assert.equal((await act(b,craft)).ok,false)
- const results=await Promise.all([act(b,use),act(a,craft)])
- for(const result of results) assert.equal(result.ok,true,result.message)
+ const stopped=new AbortController()
+ const submitted=send('/api/action',use,b,stopped.signal)
+ const dropped=assert.rejects(submitted,{name:'AbortError'})
+ const crafting=act(a,craft)
+ await until(async()=> (await readFile(join(directory,'action-4.req'),'ascii').catch(()=>'')).includes(use.requestId))
+ stopped.abort()
+ await dropped
+ const craftResult=await crafting
+ assert.equal(craftResult.ok,true,craftResult.message)
+ let recovered
+ await until(async()=>{
+  recovered=await send('/api/state?receipt='+use.requestId,null,b)
+  return !recovered.actionReceipt?.pending
+ })
+ assert.equal(recovered.actionReceipt.ok,true,recovered.actionReceipt.message)
+ assert.equal(recovered.items.find(i=>i.id==='item-54').count,23)
  assert.equal((await act(b,use)).ok,false)
  assert.equal((await act(a,craft)).ok,false)
  const current=await state(b)
@@ -74,7 +88,7 @@ try{
  assert.equal(current.items.find(i=>i.id==='item-4').count,3)
  assert.equal(current.recipes[0].stations[1],0)
  assert.deepEqual(current.recipes[0].stock,{'item-4':82,'item-1':930})
- console.log('PASS concurrent P4 meal and P1 craft, wrong seat and replay rejection')
+ console.log('PASS concurrent P4 meal and P1 craft, receipt after disconnect, wrong seat and replay rejection')
 }finally{
  await host?.close()
  await game?.close()

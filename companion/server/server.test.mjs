@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, stat, writeFile, utimes } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile, utimes } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { matrix } from './pair-qr.mjs';
@@ -31,11 +32,11 @@ async function setup(t, game = createDemo()) {
   let time = Date.now();
   const host = await start({game,port:0,now:() => time});
   cleanup(t, () => host.close());
-  function request(path, data, token, headers = {}) {
+  function request(path, data, token, headers = {}, signal) {
     return fetch(host.url + path, {
       method:data === undefined ? 'GET' : 'POST',
       headers:{'Content-Type':'application/json',...token && {Authorization:'Bearer ' + token},...headers},
-      body:JSON.stringify(data)
+      body:JSON.stringify(data), signal
     });
   }
   async function get(path, data, token) {
@@ -376,8 +377,6 @@ test('panel cleanup follows view inactivity per seat and cannot remove a newer h
 });
 
 test('live commands require host opt-in and native support, validate recent rows and relay a single matching ack',async t=>{
-  const {readFile} = await import('node:fs/promises');
-  const {setTimeout:sleep} = await import('node:timers/promises');
   const directory = await mkdtemp(join(tmpdir(),'couch-command-test-'));
   cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
   let time = Date.now();
@@ -475,6 +474,61 @@ test('live commands require host opt-in and native support, validate recent rows
   await get('/host/revoke',{seat:2});
   assert.equal((await cancelled).status,401);
   await assert.rejects(stat(req),{code:'ENOENT'});
+});
+
+test('a lost action response can be read by the same pairing without writing the command again', async t => {
+  const directory = await mkdtemp(join(tmpdir(),'couch-receipt-test-'));
+  cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
+  const game = await createLive({directory,autoPoll:false,actions:true});
+  cleanup(t, () => game.close());
+  const players = [1,4].map(seat => ({seat,generation:seat+40,hp:3,maxHp:5,energy:40,maxEnergy:90,effects:[]}));
+  const item = {id:'item-54',name:'Fruit',count:1,useKind:1};
+  const publish = async (revision, count) => {
+    await writeFile(join(directory,'state.json'),JSON.stringify({
+      revision,actions:1,players,items:[{...item,count}],recipes:[]
+    }));
+    await game.refresh();
+  };
+  await publish(1,1);
+  const {get,pair,request} = await setup(t,game);
+  const [phone,other] = [await pair(1),await pair(4)];
+  const use = {type:'use',quantity:1,expected:1,id:item.id,revision:1,requestId:'a'.repeat(32)};
+  const receipt = '/api/state?receipt='+use.requestId;
+  const stopped = new AbortController();
+  const submitted = request('/api/action',use,phone,{},stopped.signal);
+  const disconnected = assert.rejects(submitted,{name:'AbortError'});
+  const req = join(directory,'action-1.req');
+  let command;
+  for (let i=0;i<100&&!command;i++) {
+    await sleep(10);
+    command = await readFile(req,'ascii').catch(()=>null);
+  }
+  assert.ok(command?.includes(use.requestId));
+  assert.deepEqual((await get(receipt,undefined,phone)).actionReceipt,{id:use.requestId,pending:true});
+  assert.equal((await get(receipt,undefined,other)).actionReceipt.uncertain,true);
+  assert.equal((await get('/api/action',use,phone)).ok,false);
+  assert.equal(await readFile(req,'ascii'),command);
+
+  stopped.abort();
+  await disconnected;
+  // The game commits and exports the new count after the response socket is lost.
+  await publish(2,0);
+  await writeFile(join(directory,'action-1.ack'),'1 41 '+use.requestId+' 1 Fruit used.');
+  let state;
+  for (let i=0;i<100;i++) {
+    state = await get(receipt,undefined,phone);
+    if (!state.actionReceipt.pending) break;
+    await sleep(10);
+  }
+  assert.deepEqual(state.actionReceipt,{id:use.requestId,ok:true,message:'Fruit used.'});
+  assert.equal(state.items[0].count,0);
+  assert.equal((await get('/api/action',{...use,revision:2},phone)).ok,false);
+  await assert.rejects(stat(req),{code:'ENOENT'});
+  await assert.rejects(stat(join(directory,'action-4.req')),{code:'ENOENT'});
+  assert.equal((await get(receipt,undefined,other)).actionReceipt.uncertain,true);
+  await get('/host/revoke',{seat:1});
+  assert.equal((await request(receipt,undefined,phone)).status,401);
+  assert.equal((await get(receipt,undefined,await pair(1))).actionReceipt.uncertain,true);
 });
 
 test('embedded host answers the game pipe, detects only its parent, exits on EOF or PC stop', {timeout:14000}, async t=>{

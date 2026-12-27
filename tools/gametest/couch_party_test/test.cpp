@@ -38,6 +38,84 @@ static void WanderTests(){
         }
     };
     {
+        fresh(4);
+        party::game.vote={party::revision,party::Bit(1),1,237,900000,true};
+        couch_input::BlockConfirm(true);
+        offlineClock+=kSecond;
+        guestPad[3].down=revive;guestPad[4].down=XINPUT_GAMEPAD_B;
+        const int before=hostSteps;
+        step(1,revive,0,0,true,0,0,revive);
+        CHECK(!party::Voting() && !protectedA && hostSteps==before);
+        for(int s=2;s<=4;++s) CHECK(!(guestPressed[s] & (revive|XINPUT_GAMEPAD_B)));
+        guestPad[3].down=guestPad[4].down=0;step();
+        puts("PASS a vote cancelled after a missed step consumes fresh A and B instead of routing them into play");
+    }
+    {
+        fresh(4);
+        auto spread=[&](int s,float dx){
+            party::As(s,[&]{g.x=home::Data().x=float(one.x)+dx;});
+        };
+        spread(2,180);spread(3,-180);spread(4,240);step();
+        CHECK(two.x==one.x+180 && third.x==one.x-180 && fourth.x==one.x+240);
+        home::Config().hud=1;hostBag=bag=settings=true;
+        const int before=hostSteps,oldHits=hits,oldStops=stopped;
+        party::game.vote={party::revision,party::Mask(),1,237,900000,true};
+        coverKind=287;step();
+        CHECK(!party::Voting() && !hostBag && !bag && hostSteps==before);
+        room=16;one.x+=90;one.y-=60;coverKind=324;step();
+        CHECK(stopped>oldStops && !live && !created[3] && !created[4]);
+        coverKind=0;
+        constexpr unsigned chord=revive|couch_input::kRT;
+        guestPad[3].down=guestPad[4].down=chord;
+        const auto energy=home::Data(3).energy;
+        step(1,chord,1,0,true,0,0,chord);
+        CHECK(party::Mask()==15 && live && created[3] && created[4]);
+        CHECK(!hostBag && !bag && !settings && hostSteps==before && hits==oldHits);
+        CHECK(home::Data(3).energy==energy && !protectedA);
+        for(int s=2;s<=4;++s) {
+            auto* p=actorAt(s);
+            CHECK(std::hypot(p->x-one.x,p->y-one.y)<=26);
+            for(int j=2;j<s;++j) CHECK(std::hypot(p->x-actorAt(j)->x,p->y-actorAt(j)->y)>=14);
+        }
+        guestPad[3].down=guestPad[4].down=0;step();
+        room=yyc::kRoomGame;one.x-=160;step();
+        guestPad[4].connected=false;step();CHECK(party::Mask()==7 && !created[4]);
+        guestPad[4]={true,3,0,0,0,0,start};step();guestPad[4].down=0;
+        CHECK(party::Mask()==15 && created[4] && std::hypot(fourth.x-one.x,fourth.y-one.y)<=26);
+        puts("PASS a spread four-seat party clears old room panels, input and positions on dungeon entry, returns and rejoins");
+    }
+    {
+        fresh(4);room=16;activeBoss=24;step();
+        for(int s=2;s<=4;++s) party::As(s,[&]{
+            home::Data().tool=121;actor::Equip(&one,0);
+        });
+        target=true;mobKind=36;mob.x=one.x+5;mob.y=one.y;mob.hp=1;rewardOnVictory=true;
+        extras[0]={5,one.x-13,one.y,20};extraCount=1;
+        const auto swing=actor::MeleeTargets(&two,float(two.x),float(two.y),-1.f,0.f);
+        CHECK(swing.count==2 && swing.list[0].id==mob.id);
+        const int before=hits,oldHarvest=harvested,p3Turns=steps[3],p4Turns=steps[4];
+        guestPad[3].down=guestPad[4].down=couch_input::kRT;
+        step(1,couch_input::kRT,0,0,true,-1,0);
+        CHECK(mob.hp<=0 && extras[0].hp==20 && hits==before+1 && harvested==oldHarvest+1);
+        CHECK(rewardSeen==100900 && steps[3]==p3Turns && steps[4]==p4Turns);
+        step(20,couch_input::kRT,0,0,true,-1,0);
+        CHECK(rewardSeen==100900 && hits==before+1 && harvested==oldHarvest+1);
+        rewardOnVictory=false;rewardId=0;target=false;extraCount=0;
+        guestPad[3].down=guestPad[4].down=0;step();
+        CHECK(!rewardSeen && !combatLock && party::Mask()==15);
+        puts("PASS a dungeon victory ends the swing, stops later guest turns and publishes one native reward");
+
+        activeBoss=24;step();
+        const int beforeWipe=stopped;
+        one.hp=0;for(int s=2;s<=4;++s) home::Data(s).hp=0;
+        step();CHECK(party::game.failed && one.hp==0 && stopped==beforeWipe+1);
+        step(8);CHECK(party::game.failed && stopped==beforeWipe+1);
+        one.hp=1;activeBoss=0;step(2);
+        CHECK(!party::game.failed && party::Mask()==15 && one.hp==1);
+        for(int s=2;s<=4;++s) CHECK(home::Data(s).hp==1);
+        puts("PASS simultaneous dungeon defeat hands off once, waits for the native host and restores all guest seats");
+    }
+    {
         constexpr unsigned lb=XINPUT_GAMEPAD_LEFT_SHOULDER,rb=XINPUT_GAMEPAD_RIGHT_SHOULDER;
         constexpr unsigned x=XINPUT_GAMEPAD_X,rt=couch_input::kRT;
         quickBar={118,54,88,54,88,63,89,80,237};

@@ -112,8 +112,7 @@ static auto partner(int seed) {
     p.items = {{1, 21 * seed}, {54, seed}};
     return p;
 }
-static void verify(const home::Partner& p) {
-    const auto& d = home::Data();
+static void verify(const home::Partner& d, const home::Partner& p) {
     CHECK(d.hp == p.hp && d.hpMax == p.hpMax);
     CHECK(d.energy == p.energy && d.energyMax == p.energyMax);
     CHECK(d.x == p.x && d.y == p.y && d.tool == p.tool);
@@ -121,6 +120,7 @@ static void verify(const home::Partner& p) {
     CHECK(d.personalLevel == p.personalLevel && d.personalXP == p.personalXP);
     CHECK(d.items == p.items);
 }
+static void verify(const home::Partner& p) { verify(home::Data(),p); }
 static void finishWith(const home::Partner& p) {
     home::Data() = p;
     home::Dirty();
@@ -179,8 +179,9 @@ static void run(const fs::path& root) {
     auto initialLock=CreateFileW(worldFile.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
     CHECK(initialLock!=INVALID_HANDLE_VALUE);
     home::BeginFrame(nullptr);CHECK(home::path.empty() && home::account==111);verify({});
+    CHECK(!home::BeforeJoin() && !home::dirty && lastNotice=="P2 save busy - try Start again");
     CHECK(CloseHandle(initialLock));
-    home::BeforeJoin();verify(a);home::EndSession();
+    CHECK(home::BeforeJoin());verify(a);home::EndSession();
     std::cout << "PASS first-frame world read lock clears before join without losing the saved partner\n";
     // Never import a new account over an earlier observed login, or a
     // verified record over changes made while ownership was unknown.
@@ -359,16 +360,16 @@ static void run(const fs::path& root) {
     auto replacement=CreateFileW(world.c_str(),FILE_WRITE_ATTRIBUTES,0,nullptr,OPEN_EXISTING,
                                  FILE_FLAG_BACKUP_SEMANTICS,nullptr);
     CHECK(replacement!=INVALID_HANDLE_VALUE);
-    auto changedTime=attrs.ftCreationTime;
-    changedTime.dwHighDateTime-=1;
-    CHECK(SetFileTime(replacement,&changedTime,nullptr,nullptr));
+    CHECK(SetFileTime(replacement,&attrs.ftCreationTime,nullptr,nullptr));
     CHECK(CloseHandle(replacement));
+    put(worldFile,worldBytes("replacement directory with original creation time"));
     CHECK(home::Identity(3)!=first);
     finishWith(a);
     CHECK(state(profiles)==current);
+    CHECK(fs::remove(worldFile));
     CHECK(fs::remove(world));
     fs::rename(parked,world);
-    std::cout << "PASS invalid slot numbers and changed world identity cannot redirect writes\n";
+    std::cout << "PASS invalid slot numbers and replaced directories with identical creation times cannot redirect writes\n";
 
     put(previous,"broken older file");
     home::BeginFrame(nullptr);
@@ -641,7 +642,7 @@ static void run(const fs::path& root) {
     notices=0;
     home::BeginFrame(nullptr);
     CHECK(home::path.empty());
-    home::BeforeJoin();
+    CHECK(home::BeforeJoin());
     CHECK(notices==1);
     home::Data()=a;
     home::Dirty();

@@ -2,13 +2,13 @@
 
 One Steam instance, one TV/monitor, up to four local XInput controllers. Windows Steam 4.1.9 build 6160665 only. This is a playtest preview. See the [controller guide](START.md) and [test status](TESTS.md).
 
-In Alpha 18, the game checks which controller is pressing Start before it assigns a new guest. Everyone can still join together. Closing a queued order with B keeps it waiting. The station stays reserved while the next batch starts. You can check the queue on your phone. See [what each player can do](START.md#what-each-player-can-do) and the [family playtest](START.md#ten-minute-family-playtest). The family playtest used up to three physical controllers. A session with four physical controllers is still pending.
+In Alpha 19, a guest whose saved profile is temporarily busy can press Start again after the file is available. If a world changes to a known earlier revision while you play, the mod pauses profile updates to protect your saved party. Close Forager before restoring files. The game checks which controller is pressing Start before assigning a new guest. Everyone can still join together. Closing a queued order with B keeps it waiting. The station stays reserved while the next batch starts. You can check the queue on your phone. See [what each player can do](START.md#what-each-player-can-do) and the [family playtest](START.md#ten-minute-family-playtest). The family playtest used up to three physical controllers. A session with four physical controllers is still pending.
 
 ## Install or remove
 
 Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract **Forager-Couch.zip** to a new writable folder and double-click **Install.cmd**. This installs couch co-op and phone menus together. Every menu is usable with a controller. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For other releases, run that version’s uninstaller first.
 
-During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. When upgrading from Alpha 11 or 12 on the same drive, it moves matching older phone folders there for rollback. It leaves changed folders in place. Starting with Alpha 13 the host uses a single folder. An upgrade from Alpha 13 through 17 verifies and archives that folder alongside the DLL. Changed files stop the upgrade. Keep the extracted folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. Both leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. When upgrading from Alpha 11 or 12 on the same drive, it moves matching older phone folders there for rollback. It leaves changed folders in place. Starting with Alpha 13 the host uses a single folder. An upgrade from Alpha 13 through 18 verifies and archives that folder alongside the DLL. Changed files stop the upgrade. Keep the extracted folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. Both leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
 
 The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the DLL and the verified `ForagerCouch.Phones` directory beside Forager.exe and writes a receipt in the package folder. Uninstall and rollback remove the matching phone folder and leave unfamiliar files intact. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
 
@@ -67,7 +67,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.18-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.19-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 

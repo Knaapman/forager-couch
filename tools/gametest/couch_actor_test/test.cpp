@@ -68,6 +68,7 @@ yyc::CInstance third{31,0,0,3},fourth{41,0,0,3};
 bool created[5]{};
 bool protectedA=false,combatLock=false;
 int activeBoss=0;
+bool rewardOnVictory=false;
 unsigned focusEpoch=0,held[5]{};
 bool trackHeld=false;
 int gives=0,giver=0,recipient=0,previewFor=0,notes=0;
@@ -78,6 +79,7 @@ void edges(couch_input::Pad& pad,int seat){
     held[seat]=pad.connected?pad.down:0;
 }
 int hostSteps=0,steps[5]{},privateSeat=0;
+unsigned guestPressed[5]{};
 yyc::CInstance* actorAt(int seat){return seat==3?&third:seat==4?&fourth:&two;}
 #endif
 double leadEnergy=72;
@@ -324,6 +326,9 @@ void PerformEvent(CInstance* p,CInstance* other,int k,int number) {
     CHECK(p==&mob || p==&rock || p->id>=5);
     if(p==&mob && immune)return;
     p->hp-=damage;++hits;
+#ifdef COUCH_FOUR
+    if(p==&mob && rewardOnVictory && p->hp<=0) {activeBoss=0;rewardId=100900;}
+#endif
     if(interruptHit==1) hostAlive=false;
     if(interruptHit==2) menu=true;
     if(interruptHit==3) live=false;
@@ -426,7 +431,7 @@ void Notify(const std::string& msg,int owner){
 void Dirty(){++sim::dirty;}
 int Color(int){return 0;}
 void Joined(){++sim::folks;}
-void BeforeJoin(){}
+bool BeforeJoin(){return true;}
 void Alert(int){}
 bool Handle(yyc::CInstance*,const couch_input::Pad&){return sim::settings;}
 bool SettingsOpen(){return sim::settings;}
@@ -468,16 +473,19 @@ bool BagOpen(int n){
 void CloseBag(int){sim::bag=false;}
 void ClosePersonal(){sim::bag=sim::hostBag=false;}
 bool pinned=false;
-void Reset(bool keepGoals){sim::bag=sim::captured=false;if(!keepGoals)pinned=false;}
+void Reset(bool keepGoals){sim::bag=sim::hostBag=sim::captured=false;if(!keepGoals)pinned=false;}
 void HostStep(yyc::CInstance*){
 #ifdef COUCH_FOUR
     ++sim::hostSteps;
 #endif
     if(sim::removeActor==1) sim::hostAlive=false;}
-bool Tick(yyc::CInstance*,yyc::CInstance*,const couch_input::Pad&){
+bool Tick(yyc::CInstance*,yyc::CInstance*,const couch_input::Pad& pad){
     CHECK(sim::hostAlive);
 #ifdef COUCH_FOUR
     ++sim::steps[party::Seat()];
+    sim::guestPressed[party::Seat()]=pad.pressed;
+#else
+    (void)pad;
 #endif
     if(sim::removeActor==2) {sim::live=false;return true;}
     return BagOpen(2)||sim::menu||sim::holdingAction;
@@ -1323,6 +1331,13 @@ int main(){
         place(mob,-49,12);strike();CHECK(mob.hp==20 && hits==1);
     }
     puts("PASS seven boss classes use live melee contact mask and respect aim, visibility, range and dungeon walls");
+    mobKind=36;place(mob,49,12);hits=0;
+    barrier=two.x+38;
+    strike();CHECK(mob.hp==17 && hits==1);
+    barrier=two.x+15;
+    strike();CHECK(mob.hp==17 && hits==1);
+    barrier=0;
+    puts("PASS a dungeon sword can hit the boss mask when a wall blocks only the boss's origin");
     mobKind=36;place(mob,51,9);
     balance::fight.Begin(balance::presets[2],room,true);
     balance::meter.Step(true,true,2,balance::presets[2]);

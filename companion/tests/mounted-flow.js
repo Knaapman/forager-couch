@@ -14,9 +14,9 @@ async page=>{
  await mock.setContent('<style>body{background:#2d2843;color:white;font:21px monospace}b{position:absolute;background:#5b576f;display:grid;place-items:center;box-sizing:border-box;border:3px solid #6a6383}aside{position:absolute;left:534px;top:62px;width:346px;height:322px;background:#433d59}</style>Panel test • simulated objects'+Array.from({length:15},(_,i)=>'<b style="left:'+(24+100*(i%5))+'px;top:'+(62+100*Math.floor(i/5))+'px;width:92px;height:92px">'+(i+1)+'</b>').join('')+'<aside>Details</aside>')
  const png=await mock.screenshot();await mock.close()
  let blocked=null,disabled=false,actions=true,count=18,station=0,rev=12,last=null,requests=[],writes=[],errors=[],jobs=[]
- let stored=8242,recipesOpen=true
+ let stored=8242,recipesOpen=true,recovered=null,receiptReads=0
  page.on('pageerror',e=>errors.push(String(e)))
- await page.route('**/api/state',async route=>{
+ await page.route('**/api/state*',async route=>{
   const response=await route.fetch()
   const data=await response.json()
   Object.assign(data,{live:true,panels:true,blocked,revision:++rev,actions,jobs,worldSession:'1'.repeat(32)})
@@ -32,6 +32,12 @@ async page=>{
   data.buildings=[{id:'structure-3',name:'Furnace',description:'Use heat',needs:{'item-55':3,'item-54':2}}]
   for(let key of ['gear','feats','requests','vault','lands','market'])data[key]=[{name:'Visible '+key,description:'Sample text',icon:'brick'}]
   data.skills=[]
+  const receipt=new URL(route.request().url()).searchParams.get('receipt')
+  if(receipt){
+   ++receiptReads
+   data.actionReceipt=receipt===recovered?{id:receipt,ok:true,message:'Fruit used once.'}:
+    {id:receipt,uncertain:true,message:'No confirmation.'}
+  }
   last=data
   await route.fulfill({response,json:data})
  })
@@ -89,7 +95,41 @@ async page=>{
  release()
  await page.waitForTimeout(200)
  if(await page.locator('#pair,dialog[open]').count()||writes.length)throw Error('Stale read invalidated reconnection')
- await click('Eat × 1');await click('Cancel');await click('Eat × 1');await click('Confirm eat × 1');await visible()
+ await click('Eat × 1');await click('Cancel');await click('Eat × 1')
+ let releaseAction,startAction
+ const actionHeld=new Promise(resolve=>{releaseAction=resolve})
+ const actionSent=new Promise(resolve=>{startAction=resolve})
+ await page.route('**/api/action',async route=>{
+  writes.push(route.request().postDataJSON())
+  recovered=writes.at(-1).requestId
+  count--
+  startAction()
+  await actionHeld
+  await route.fulfill({status:401,json:{message:'Retired action response'}})
+ },{times:1})
+ // Simulate a response already queued for delivery when the old fetch is aborted.
+ await page.evaluate(()=>{
+  const fetchRequest=window.fetch
+  window.fetch=(url,options)=>{
+   if(url!=='/api/action')return fetchRequest(url,options)
+   window.fetch=fetchRequest
+   return fetchRequest(url,{...options,signal:undefined})
+  }
+ })
+ await page.locator('[data-act="commitLive"]').evaluate(button=>{button.click();button.click()})
+ await actionSent
+ await page.evaluate(()=>{
+  Object.defineProperty(document,'hidden',{value:true,configurable:true})
+  document.dispatchEvent(new Event('visibilitychange'))
+ })
+ if(await page.locator('dialog[open]').count())throw Error('Confirm survived phone sleep')
+ await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))})
+ await page.getByText('Fruit used once.',{exact:true}).waitFor({timeout:2600})
+ await visible()
+ releaseAction()
+ await page.waitForTimeout(200)
+ if(await page.locator('#pair,dialog[open]').count()||writes.length!==1||receiptReads!==1)
+  throw Error('Late action response interrupted recovery or resent the confirmation')
  await act('findRows');await page.locator('#findTerm').fill('Sample 23');await act('findRow:item-77')
  await visible()
  if(!requests.at(-1).includes('page=1&item=77'))throw Error('wrong item '+requests.at(-1))
@@ -106,7 +146,7 @@ async page=>{
     !await page.locator('[data-act="findRow:item-142"]').getByText('1 Potion',{exact:true}).count())throw Error('Missing filter ignored inclusive stock or explicit zero')
  // A recipe with no stock field still uses bag counts from an older host.
  await act('findRow:item-141');await visible();await act('craft:item-141')
- if(!await page.getByText('Missing 5',{exact:true}).count())throw Error('missing deficit')
+ if(!await page.getByText('Missing 6',{exact:true}).count())throw Error('missing deficit after recovered use')
  await shot('shortage');await act('dismiss');await act('panelItem:19');await act('pin:item-142')
  await act('panelItem:17');await act('craft:item-140')
  const sheet=page.locator('dialog[open]')
@@ -192,7 +232,17 @@ async page=>{
  await act('filter:Ready');await act('craft:item-140')
  if(!await sheet.getByText('8,243 / 2',{exact:true}).count()||!await sheet.getByText('Craft × 1',{exact:true}).count())throw Error('Compact view dropped vault-only craft')
  await act('dismiss')
+ await page.route('**/api/action',async route=>{
+  writes.push(route.request().postDataJSON())
+  await route.abort('failed')
+ },{times:1})
+ await act('craft:item-140');await click('Craft × 1');await click('Confirm craft × 1')
+ await page.getByText('No confirmation. Check the game before issuing another command.',{exact:true}).waitFor({timeout:3800})
+ await act('craft:item-140');await click('Craft × 1')
+ await sheet.getByText('Check the game',{exact:true}).waitFor({timeout:2000})
+ await click('I checked the TV')
+ if(await page.locator('dialog[open]').count()||writes.length!==3)throw Error('Acknowledging an uncertain outcome sent another action')
  if(issues.length)throw Error('Layout overflow or small tap target '+JSON.stringify(issues))
- if(writes.length!==2||errors.length)throw Error(JSON.stringify({writes,errors}))
+ if(writes.length!==3||errors.length)throw Error(JSON.stringify({writes,errors}))
  return {issues,requests:requests.length,writes:writes.map(x=>x.type),errors}
 }

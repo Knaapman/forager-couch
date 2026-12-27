@@ -339,16 +339,20 @@ CHECK(sigils::calls==1 && debits==1 && grid[0].amount==2 && shares::Held(4,237)=
 for(int seat:{2,3,4}) CHECK(home::Data(seat).items.at(237)==1);
 std::puts("PASS P1 can request a shared sigil, P4 waits at 74 until all four players agree and gather, then spends exactly one");
 
-for(bool cancel:{false,true}){
+for(int interruption:{0,1,2,3}){
     home::Data(3)={};home::Data(4)={};
     sigils::Prepare(237,2,1);
     party::game={};
     sigils::Inspect(1);
     sigils::Hold(1,75);
     CHECK(party::Voting() && !debits);
-    party::VoteStep(15,15,14,cancel,cancel?1000:900000);
+    // Cancel with B, expire, unplug before roster processing, or lose
+    // both extra seats while P1 is still holding for all four votes.
+    if(interruption==3){party::Leave(3);party::Leave(4);}
+    party::VoteStep(15,interruption==2?7u:15u,14,interruption==0,interruption==1?900000:1000);
     sigils::Hold(1,80,false);
     CHECK(!party::Voting() && !debits && !sigils::calls && !ci::PackFor(1).detail.summon);
+    if(interruption==3){party::Bind(3,2);party::Bind(4,3);}
     sigils::Step(1);
     sigils::Hold(1,75);
     CHECK(party::Voting() && !debits);
@@ -356,7 +360,7 @@ for(bool cancel:{false,true}){
     sigils::Hold(1,1,false);
     CHECK(debits==1 && sigils::calls==1 && !party::Voting());
 }
-std::puts("PASS a cancelled or expired vote requires a new A hold before another boss request");
+std::puts("PASS cancelled, expired and disconnected votes never debit, even when four seats shrink to two during the hold");
 
 {
     constexpr auto up=XINPUT_GAMEPAD_DPAD_UP,down=XINPUT_GAMEPAD_DPAD_DOWN;

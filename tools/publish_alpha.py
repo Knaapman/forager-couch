@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 import zipfile
@@ -23,10 +24,26 @@ def require(ok, message):
         raise SystemExit(message)
 
 
+def verify_android(content):
+    # Reject a locally generated preview key before distributing an APK
+    # that existing installs would be unable to install as an update.
+    java = Path(os.environ.get('JAVA_HOME', r'C:\Program Files\Android\Android Studio\jbr')) / 'bin/java.exe'
+    sdk = Path(os.environ.get('ANDROID_HOME') or Path(os.environ['LOCALAPPDATA']) / 'Android/Sdk')
+    signer = sdk / 'build-tools/36.0.0/lib/apksigner.jar'
+    with tempfile.TemporaryDirectory() as work:
+        apk = Path(work) / 'CouchCompanion.apk'
+        apk.write_bytes(content)
+        output = subprocess.check_output([java, '-jar', signer, 'verify', '--print-certs', apk], text=True)
+    certificates = [line.split(': ')[-1] for line in output.splitlines() if 'certificate SHA-256 digest:' in line]
+    require(certificates == ['d20d8c434ab237bfd4a9bacb220bc076bb56996768bc81b7625bca7dd5f2522e'],
+            'Wrong APK signer. Rebuild with the release preview key using -PreviewKey.')
+
+
 def verify_bundle(path, tag, sha):
     require(path.name == ASSET, 'Expected ' + ASSET)
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
+        verify_android(z.read('companion/dist/CouchCompanion.apk'))
         require(len(names) == len(set(names)) and not z.testzip(), 'Invalid archive')
         require(json.loads(z.read('companion/package.json'))['version'] == tag[1:],
                 'Wrong companion version')

@@ -49,7 +49,7 @@ struct Partner {
 Settings& Config(); // view 0 dynamic, 1 shared, 2 vertical, 3 horizontal. difficulty 0 easy/1 normal/2 hard
 Partner& Data(); // main thread. Mod-owned share of the authoritative vanilla bag
 std::string Translate(const std::string& msg);
-void BeforeJoin();
+bool BeforeJoin(); // false while an existing save may still be read after a transient lock
 void Joined();
 void Alert(int player);
 void Dirty(); // mark current guest state changed

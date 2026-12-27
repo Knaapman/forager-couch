@@ -2,6 +2,34 @@
 
 Steam Forager 4.1.9, Windows build 6160665. The current **Forager-Couch.zip** is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md). Earlier results apply to the builds named in each section.
 
+## Alpha 19 verification
+
+**Save continuity.** Disposable Windows fixtures simulate interrupted staging, locked guest files, a competing save in the same slot, directory replacement, a Steam account change and rollback to a known revision. A busy profile defers joining. After the lock clears, the test reloads three guests and checks inventory, equipment, health, energy and both XP tracks. The profile format is unchanged. Forager can still write an unfamiliar revision that looks like a normal autosave. Close the game before restoring or syncing files. A hard exit can lose unsaved progress.
+
+**Combat and rooms.** The offline party fixtures enter and leave an interior with separate cameras, release private panels and rejoin after an exit. They interrupt sigil votes, simulate a wipe and stop an attack when the native reward opens. The second target and other guests cannot continue that attack through the reward card. Live dungeon transitions, boss rewards, revivals under pressure and a full-party defeat still need a campaign playtest.
+
+**Phones and the Forge.** The mounted browser test interrupts a confirmation and checks that late responses cannot replace a newer session. The native bridge loses the HTTP response after P4's meal reaches the game fixture while P1 crafts. Checking the receipt recovers the outcome without a second order. Other tests cover the last berry, the last supply for a craft and a controller's reserved next batch. A physical phone on intermittent Wi-Fi and four physical controllers are still outstanding.
+
+**Camera.** Across 72 simulated island routes, players stop at a corner, turn around an obstacle and meet again. While all six pairs are too far apart to reunite, only the four displayed panes need HUD measurements. The fixtures cover all seat orders at 30, 60 and 120 Hz.
+
+**Build checks.** All 23 offline suites passed 990 groups including 50 deployment checks. The installer fixture verifies upgrade and rollback from Alpha 18. All 22 companion tests, native phone tests and package checks passed. Android version code 13 has the same signing certificate as Alpha 18.
+
+**Steam Forge queue.** On a disposable level 65 island, four virtual Xbox controllers joined. P2 started two Coin runs, queued one Key and closed the panel with B. After the Coins, the same Forge started the Key exactly once and charged four iron and two gold ingots. The shared backpack showed 13 Keys during production and 14 after completion. This was an in-session controller test. The test world files were unchanged after closing the game.
+
+**Steam save and restart.** On a separate disposable level 2 island, all four packs showed five stacks. P2 disconnected and rejoined, the players split and reunited, and P4 left and returned. P1 saved and exited through the game menu. A new Steam process restored all three guest positions and all four packs still showed five stacks. The guest profile, including health, stamina, tool, level and XP, matched the saved bytes on disk. The test did not compare every shared item quantity. Files outside each test island matched the pre-test backups.
+
+**Android.** An API 36 emulator installed Alpha 18 and then updated to Alpha 19 in place. The 2400 × 1080 landscape demo resumed on the same backpack screen after sleep. The drop during a real HTTP confirmation was tested separately against the native fixture.
+
+**Steam performance.** Three 60-second samples per view and build on the same level 65 island at 1920 × 1080. The table shows the median of each run's p95 time between game presents, measured using PresentMon. Each build recorded 32,339 intervals. None exceeded 50 ms.
+
+| View | Alpha 18 | Alpha 19 | Alpha 19 median FPS |
+| --- | ---: | ---: | ---: |
+| Solo | 17.32 ms | 17.31 ms | 59.97 |
+| Four players together | 17.50 ms | 17.35 ms | 59.91 |
+| Four fixed views | 17.46 ms | 17.44 ms | 59.90 |
+
+This is a capped, stationary comparison with the players near the same buildings. It measures application frame timing. Hardware display latency, four distant active islands, heavy factory loads and 4K still need separate tests. The Steam installation also passed an upgrade from Alpha 18, rollback and reinstall. Each step verified both the native DLL and the phone files.
+
 ## Alpha 18 verification
 
 **Controller assignment.** In Alpha 17 one press of Start admitted P2 from slot 3, then P3 from slot 2. The same controller subsequently opened P3's backpack. The input fixture now replays this sequence with both a direct move and a one-sample overlap. The mod checks Start on each unassigned controller for 50 ms, or until a short tap ends. A press that moves to another slot settles there. Players already in the game keep immediate control.
