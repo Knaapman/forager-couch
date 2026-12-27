@@ -373,16 +373,22 @@ function followStation(){
  const visible=state.recipes.filter(r=>!r.remembered)
  const index=visible.findIndex(r=>r.stations?.[state.seat]>0)
  const station=visible[index]?.stations?.[state.seat]
+ // B on the controller can retire the station while a phone confirmation
+ // is open. Retire that review before deciding whether the player is busy.
+ if(modal?.intent?.type==='craft'&&modal.intent.expected!==station)cancelStale()
  if(station){
   if(follow?.station===station)return
   const manual=!!modal||view==='settings'||!!follow?.manual
-  follow={station,tab:follow?.tab||view,manual}
+  follow={station,tab:follow?.tab||view,filter:follow?.filter??filter,manual}
   if(manual)return
   closePanel();view='craft';main.scrollTop=0;filter='All'
   positions.set(panelMenus.craft,{page:Math.floor(index/15),item:index,key:visible[index].id})
  }else if(follow){
-  if(!follow.manual&&view==='craft'&&!modal){
-   closePanel();view=follow.tab;main.scrollTop=0
+  if(!follow.manual&&view==='craft'){
+   // Let the player finish reading details or searching. The next poll
+   // restores the tab once the sheet closes, unless they navigate away.
+   if(modal)return
+   closePanel();view=follow.tab;filter=follow.filter;main.scrollTop=0
   }
   follow=null
  }

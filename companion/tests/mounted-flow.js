@@ -124,6 +124,22 @@ async page=>{
  stored--
  await page.locator('dialog').waitFor({state:'hidden',timeout:2500})
  if(writes.length!==1)throw Error('Stock changed but a stale craft was sent')
+ // Closing with B during review must abandon the action AND restore the previous bag page.
+ await click('Craft × 1')
+ await confirmCraft.waitFor({timeout:2000})
+ station=0
+ await sheet.waitFor({state:'hidden',timeout:2500})
+ await page.locator('[data-act="favorite:item-77"]').waitFor({timeout:2500});await visible()
+ if(writes.length!==1)throw Error('Closing a station during review sent an action')
+ station=451
+ await page.locator('[data-act="liveCraft:item-140"]').waitFor({timeout:2500});await visible()
+ await act('findRows')
+ station=0
+ await sheet.locator('[data-act="findRow:item-140"]').getByText('View only',{exact:true}).waitFor({timeout:2500})
+ await act('dismiss')
+ await page.locator('[data-act="favorite:item-77"]').waitFor({timeout:2500});await visible()
+ station=451
+ await page.locator('[data-act="liveCraft:item-140"]').waitFor({timeout:2500});await visible()
  await click('Craft × 1');await click('Confirm craft × 1');await visible()
  if(writes[1]?.type!=='craft'||writes[1].id!=='item-140'||writes[1].expected!==451)throw Error('Vault-only craft did not reach the right station')
  jobs=[

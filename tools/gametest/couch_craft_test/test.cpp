@@ -1700,11 +1700,46 @@ int main() {
             return job.seat==1 && job.stationId==station.id && !job.queued && !job.free && job.quantity==1;
         })==1);
     }
-    p2.x=100;Finish(station);Advance(2);
+    p2.x=100;Finish(station);
+    // A guest's deferred step runs after Observe. Align the last run with
+    // its 20-frame poll so an intermediate idle tick cannot leak an alert.
+    polling=19;note.clear();Observe(&p1,&p2,false);
+    CHECK(note.empty() && PhoneJobs(&p1).empty() && debits==4);
+    Advance(2);
     const auto paidFollowUp=PhoneJobs(&p1);
     CHECK(paidFollowUp.size()==1 && paidFollowUp[0].seat==2 && !paidFollowUp[0].queued &&
           !paidFollowUp[0].free && paidFollowUp[0].quantity==1 && debits==8);
     std::puts("PASS phone jobs distinguish the waiting player's unpaid batch from the other player's paid job");
+
+    for(bool pollFirst:{false,true}) {
+        Teach();coop::party::game.online=coop::party::Mask()|3;
+        CHECK(Inspect(&p1,&station,1));Press(1,A);
+        p2.x=0;CHECK(Inspect(&p1,&station,2));
+        Press(2,XINPUT_GAMEPAD_X);CHECK(Tracking(ForOwner(2),2));
+        Press(2,A);Press(2,A);Press(2,B);
+        CHECK(Pending(2).background && reminders[1].item==40);
+        Finish(station);note.clear();
+        if(pollFirst) { PollOrders(&p1);PollReminders(&p1);CHECK(note.empty()); }
+        Advance(2);CHECK(debits==8 && station.runs==1 && station.item==40);
+        PollReminders(&p1);
+        CHECK(reminders[1].item==-1 && Progress(2).empty());
+        Finish(station);note.clear();PollOrders(&p1);PollReminders(&p1);
+        CHECK(note=="item 40   station free" && recipient==2);
+    }
+    std::puts("PASS a reminder ends at handoff even if the next player repeats the same recipe");
+
+    Teach();coop::party::game.online=coop::party::Mask()|3;
+    CHECK(Inspect(&p1,&station,1));Press(1,A);
+    p2.x=0;CHECK(Inspect(&p1,&station,2));
+    Press(2,A);Press(2,A);Press(2,B);
+    Finish(station);bag[4]=1;note.clear();
+    PollOrders(&p1);CHECK(note.empty());
+    Advance(2);CHECK(note=="next batch cancelled" && recipient==2 && debits==4);
+    PollOrders(&p1);CHECK(note=="item 40   station free" && recipient==1);
+    const auto freed=PhoneJobs(&p1);
+    CHECK(freed.size()==1 && freed.front().seat==1 && freed.front().free);
+    note.clear();PollOrders(&p1);CHECK(note.empty());
+    std::puts("PASS failed follow-up leaves the original player's station free alert intact exactly once");
 
     Teach();coop::party::game.online=coop::party::Mask()|3;
     Queue(other,2);Press(2,B);

@@ -53,9 +53,11 @@ You'll need **Steam Forager 4.1.9** on Windows (build **6160665**) and **one XIn
 
 [Install, upgrade or remove](COUCH.md#install-or-remove) · [Save and exit](START.md#save-or-go-back) · [Build from source](COUCH.md#rebuild)
 
-## In the Alpha 16 source
+## In the Alpha 17 source
 
-A queued batch can keep waiting while you walk away. Press **B** to close the queued card. Reopen that station and press **X** to cancel. Your phone shows which order is waiting and which one is running. Materials are charged when the next batch starts, so other players can still use them in the meantime. [Queue controls](START.md) · [Verification](TESTS.md#alpha-16-verification)
+A queued batch can keep waiting while you walk away. Press **B** to close the queued card. Reopen that station and press **X** to cancel. Your phone shows which order is waiting and which one is running. Materials are charged when the next batch starts, so other players can still use them in the meantime. The first player no longer gets a misleading “station free” alert when a teammate’s queued batch starts. [Queue controls](START.md) · [Verification](TESTS.md#alpha-17-verification)
+
+If you close the station with **B** while reviewing a craft on your phone, the phone cancels the unconfirmed action and returns to your previous tab. Already queued orders keep their place.
 
 The download above is Alpha 15. Its follow-up order requires keeping the panel open.
 

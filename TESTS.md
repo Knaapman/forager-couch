@@ -2,6 +2,16 @@
 
 Steam Forager 4.1.9, Windows build 6160665. The current **Forager-Couch.zip** is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md). Earlier results apply to the builds named in each section.
 
+## Alpha 17 verification
+
+**Forge handoff.** The offline tests make the station appear idle on the exact update between P1 finishing and P2 starting. They check that the phone and controller show no false free alert, that repeating a recipe ends the old reminder, and that the second batch charges once. If a teammate spends the last ingredient first, the unpaid batch cancels and the first player gets a single free alert.
+
+**Offline coverage.** Across the initial run and targeted reruns, all 23 suites passed 970 group checks across builds, including 46 installer checks. The first four-seat sigil test failed once and passed unchanged on retry. Its warning timer now uses simulated time in the fixture. The tests cover 192 pairs of competing summons and verify that a 251 ms stall requires a fresh hold. The game still uses its real clock.
+
+**Phone menus.** All 21 companion tests passed. A browser replay with simulated station responses covered seven viewport sizes. Closing the station during a phone review restored the previous backpack page without submitting the craft. An open recipe search stayed usable until dismissed. The replay submitted only the intended meal and craft. The Android package uses the previous preview signing certificate.
+
+**Still to check.** These are offline checks. The Steam results below are from Alpha 16. Repeat the Forge handoff with physical controllers and Android, including a same-recipe order and a race for the last ingredient. Check closing an unconfirmed phone order, losing Wi-Fi and rejoining during split-screen play. A full overnight session remains outstanding.
+
 ## Alpha 16 verification
 
 **Steam Forge.** On a disposable Classic world using virtual controllers, P2 ordered two Coins, queued one Key, closed the card with B and walked away. The next batch started at the same Forge when the Coins finished. The log showed one debit of four Iron Ingots and two Gold Ingots for the Key. In another run P1 queued a Key behind three Coins, closed the panel, reopened it and pressed X. The game showed cancellation and no second debit occurred. Alpha 15 had cancelled the waiting Key on B.

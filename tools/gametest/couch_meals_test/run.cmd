@@ -12,7 +12,7 @@ set "OUT=build"
 if /i "%~1"=="party" set "MODE=/DCOUCH_FOUR"
 if /i "%~1"=="party" set "OUT=build\party"
 if not exist "%OUT%" mkdir "%OUT%"
-cl /nologo /W4 /EHsc /std:c++17 /DWIN32_LEAN_AND_MEAN %MODE% /I"..\..\..\native\src" /I"..\..\..\native\third_party\minhook\include" /Fo:%OUT%\ /Fe:%OUT%\test.exe test.cpp ..\couch_bag_test\menu.cpp
+cl /nologo /FI"%CD%\decision_time.h" /W4 /EHsc /std:c++17 /DWIN32_LEAN_AND_MEAN %MODE% /I"..\..\..\native\src" /I"..\..\..\native\third_party\minhook\include" /Fo:%OUT%\ /Fe:%OUT%\test.exe test.cpp ..\couch_bag_test\menu.cpp
 if not "%errorlevel%"=="0" goto :failure
 %OUT%\test.exe
 if not "%errorlevel%"=="0" goto :failure

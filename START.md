@@ -91,7 +91,7 @@ Highlight a **Healing Potion** or regular food in the shared backpack and press 
 
 **Vaults and Markets.** Use **LT + A** nearby, then **LB / RB** to switch between the station and the shared pack. Use **Up / Down** for items and **Left / Right** for quantity. On the backpack side, **LT / RT** moves a page at a time. To withdraw a whole Vault stack, press Left at one. Hold **A alone** for one second and release before repeating. The party sees a warning for Market spending. The game pays sales in coin drops near P1, so you may have to collect them. If a teammate changes the offer, check the new stock and confirm again.
 
-**Production.** Press **L3** in a station panel for active jobs, remaining runs and current progress. **Up / Down** selects a machine, **X** pings it. The screen counts loaded crafting stations, up to 256, and identifies the player who started a tracked batch. An alert means the station is free. A cancellation can also free a station. In a running job, **X** toggles its reminder. Reopening a station restores your last visible recipe with a fresh price and quantity of one.
+**Production.** Press **L3** in a station panel for active jobs, remaining runs and current progress. **Up / Down** selects a machine, **X** pings it. The screen counts loaded crafting stations, up to 256, and identifies the player who started a tracked batch. A reminder follows just the batch you marked. If a teammate’s next batch starts immediately, the station stays busy and you won’t get a free alert between batches. A cancellation can also free a station. In a running job, **X** toggles its reminder. Reopening a station restores your last visible recipe with a fresh price and quantity of one.
 
 **Queue a follow-up.** Open a running station with **LT + A**, press **A** to choose a recipe, then press **A** again to queue the selected quantity. Press **B** on the queued card to close it and keep playing. The order pays when the current job finishes and the same station is still active, provided the recipe and supplies still match. Reopen that station and press **X** on the queued card to cancel. You can queue one batch per player and one per station. A shared menu, controller or roster change, or leaving the overworld clears pending orders.
 
@@ -144,9 +144,10 @@ Use a backed-up world. Keep one player on controller alone and mount a phone in 
 
 1. Have everyone join. Give one guest a different tool. Check that each person can find their hearts and stamina on the TV.
 2. While someone explores, browse the phone and open a different backpack on a controller. Try using the last serving from both. Only one player should benefit. Check a station recipe against the remaining stock.
-3. Walk apart until the camera splits. Unplug P2, then have P3 mark an island. Check the name and the view. Reconnect P2 and check who each controller moves.
-4. Turn off Wi-Fi during a phone confirmation. Reconnect and check the counts before choosing again. Nothing should be sent automatically. Keep playing on the controller.
-5. Regroup and follow the save steps below. Restart Forager, load the same world and rejoin. Check tools, supplies and the crafted result together.
+3. Have P1 start a short batch at the Forge. Have P2 queue the same recipe there, press **B** and walk away. Check that the second batch starts once and that P1 gets no early “station free” alert.
+4. Walk apart until the camera splits. Unplug P2, then have P3 mark an island. Check the name and the view. Reconnect P2 and check who each controller moves.
+5. Turn off Wi-Fi during a phone confirmation. Reconnect and check the counts before choosing again. Nothing should be sent automatically. Keep playing on the controller.
+6. Regroup and follow the save steps below. Restart Forager, load the same world and rejoin. Check tools, supplies and the crafted result together.
 
 If something looks wrong, note the player number, button or phone action, and what everyone saw. Ask each player which moment was hardest to follow.
 

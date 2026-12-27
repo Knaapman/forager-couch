@@ -208,6 +208,9 @@ bool OtherQueued(int seat,int id) {
     return false;
 }
 bool PartnerQueued(int owner,int id) { return OtherQueued(party::Owner(owner),id); }
+// Zero excludes no seat. The last native run can finish just before the
+// guest's queued payment, while the station is still reserved.
+bool Reserved(int id) { return OtherQueued(0,id); }
 unsigned polling=0;
 using Counts=std::map<int,int>;
 struct Observation {
@@ -602,6 +605,7 @@ void PollOrders(CInstance* first) {
             if(Running(first,o.target.id,item,runs)) {
                 if(MatchesOrder(o,o.target,item,runs)) {o.runs=runs;++it;continue;}
             } else if(Idle(first,o.target.id)) {
+                if(Reserved(o.target.id)) {++it;continue;}
                 RememberFree(o);
                 const auto& p=StationFor(o.seat);
                 const auto& watch=o.seat==1?reminders[0]:AtSeat(reminders[1],o.seat);
@@ -706,6 +710,7 @@ void PollReminders(CInstance* first) {
             if(part>=0) r.status+="   "+std::to_string(int(part*100))+"%";
             continue;
         }
+        if(Reserved(r.target.id)) continue;
         if(Idle(first,r.target.id)) party::As(who,[&]{
             const auto& local=reminders[party::Lane(who)-1];
             home::Notify(local.label+"   station free",party::Lane(who));
@@ -1429,6 +1434,13 @@ const char* Commit(CInstance* first,CInstance* actor,int owner,const Recipe* pho
         return "Player or station changed. Check the TV.";
     if(ok) {
         const int seat=party::Owner(owner);
+        // A watch belongs to the old run, not to the next player who
+        // happens to make the same item before the next status poll.
+        for(int who=1;who<=LastSeat();++who) {
+            auto& watch=who==1?reminders[0]:AtSeat(reminders[1],who);
+            if(watch.target.id==target.id) watch={};
+            if(recentlyFree[who].order.target.id==target.id) recentlyFree[who]={};
+        }
         lastRecipe[seat][target.object]=recipe.item;
         if(orders.size()<128 || orders.count(target.id))
             orders[target.id]={target,seat,recipe.item,quantity,party::roster[seat].generation,recipe.name,true};
@@ -2371,7 +2383,7 @@ std::vector<companion::Work> PhoneJobs(CInstance* first) {
            !MatchesOrder(order,t,order.item,order.runs)) return;
         int item=0,runs=0,percent=-1;
         if(free) {
-            if(orders.count(t.id) || !Idle(first,t.id)) return;
+            if(orders.count(t.id) || Reserved(t.id) || !Idle(first,t.id)) return;
         } else {
             if(!Running(first,t.id,item,runs) || !MatchesOrder(order,t,item,runs)) return;
             const auto part=JobProgress(t.id);

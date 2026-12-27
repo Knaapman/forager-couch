@@ -34,6 +34,10 @@ try {
     . (Join-Path $here '..\..\..\Deploy.ps1')
     # Pin the previous development digest before substituting the fixtures.
     $known = Get-CouchHashes
+    Assert-Fixture ($known.PartyAlpha16 -eq 'D85D13AE9946D6A06070CDF3E522140A4032F15CA722BE4D5CDB7533E0DAA17A') 'wrong alpha 16 upgrade digest'
+    Assert-Fixture ($known.Phones16 -eq '53C682C41FEF03F84D5F41C41EF0456936DC1727306707998D86C32104A07035') 'wrong alpha 16 phone digest'
+    Assert-Fixture ($known.PartyAlpha15 -eq 'AA8F72BEF8207BB4DD9537346BFA5073DF705A41A6404BE5DD51CD54FCD7F9BE') 'wrong alpha 15 upgrade digest'
+    Assert-Fixture ($known.Phones15 -eq 'BCF21F1B615D77AE6C1278B15D8E36DAF6211018F9640E412624A888D583D3AA') 'wrong alpha 15 phone digest'
     Assert-Fixture ($known.PartyAlpha14 -eq 'C5902482E293F9667D40786938F1CD73E558025C98A67FEBE1F17E7AE3EEDE62') 'wrong alpha 14 upgrade digest'
     Assert-Fixture ($known.Phones14 -eq 'A8EFDC4DC1E11804B7478C50198F6693DB2A0F75831EDF365EA247135740CE54') 'wrong alpha 14 phone digest'
     Assert-Fixture ($known.PartyAlpha13 -eq 'DD6B5E2F4023197EF19869973CDCAE5B8DB015E61C1D49F3B7E78642FB2989A6') 'wrong alpha 13 upgrade digest'
@@ -105,6 +109,8 @@ try {
     [IO.File]::WriteAllLines((Join-Path $phoneRoot 'phones.sha256'),[string[]]$phoneList)
     $phones=Join-Path $game 'ForagerCouch.Phones'
     $devBuilds = [ordered]@{
+        partyAlpha16 = '2.0.0-alpha.16-dev'
+        partyAlpha15 = '2.0.0-alpha.15-dev'
         partyAlpha14 = '2.0.0-alpha.14-dev'
         partyAlpha13 = '2.0.0-alpha.13-dev'
         partyAlpha12 = '2.0.0-alpha.12-dev'
@@ -194,8 +200,8 @@ try {
         Write-Fixture $dll $production
         Write-Fixture "$dll.sha256" $normal
         Assert-Refused Rollback 'No backup found'
-        $stable = $version -in 'partyAlpha13','partyAlpha14'
-        $phoneVersion = if($version -eq 'partyAlpha14'){'Phones14'}else{'Phones13'}
+        $stable = $version -in 'partyAlpha13','partyAlpha14','partyAlpha15','partyAlpha16'
+        $phoneVersion = $version -replace '^partyAlpha','Phones'
         if($stable) {
             # Alpha 13 and later share the same live directory.
             $oldCopy=Join-Path $mod 'ForagerCouch.Phones.rollback'

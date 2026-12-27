@@ -190,11 +190,12 @@ void Test() {
         h::requireDecisionDraw=true;
         h::CancelDecision(owner);
         auto draw=[&](bool card) {
+            h::decisionMillis+=16;
             if(card) DrawBag(host,false,owner);
             // Simulate only the remote warning. DrawBag above must supply
             // an independent receipt for the actual summoner's own card.
             auto& warning=h::decisions[owner-1];
-            if(warning.held) warning.shownAt=GetTickCount64();
+            if(warning.held) warning.shownAt=h::decisionMillis;
             h::BeginDecisionFrame();
         };
         draw(true);
@@ -205,12 +206,21 @@ void Test() {
         }
         Step(owner,a);CHECK(!calls && !debits && !PackFor(owner).detail.summon);
         draw(true);Step(owner,a);CHECK(!calls && !debits && !PackFor(owner).detail.summon);
+        // A drawn warning expires after 250 ms. Holding through a stall
+        // cannot finish the summon or restart it without a fresh press.
+        Step(owner);draw(true);
+        for(int i=1;i<hold;++i) {Step(owner,a,i==1?a:0);draw(true);}
+        CHECK(PackFor(owner).detail.summon==hold-1);
+        h::decisionMillis+=251;
+        Step(owner,a);CHECK(!calls && !debits && !PackFor(owner).detail.summon);
+        draw(true);Step(owner,a);CHECK(!calls && !debits && !PackFor(owner).detail.summon);
         Step(owner);draw(true);
         for(int i=1;i<=hold;++i) {Step(owner,a,i==1?a:0);draw(true);}
         CHECK(calls==1 && debits==1 && grid[0].amount==2);
         h::requireDecisionDraw=false;
     }
     std::puts("PASS a visible partner warning alone cannot authorize an unseen sigil card");
+    std::puts("PASS a stalled sigil confirmation requires release and a new full hold");
 
     for(int invalid=0;invalid<7;++invalid) {
         Prepare();Inspect(2);Hold(2,hold-1);
@@ -289,10 +299,11 @@ void Test() {
             h::CancelDecision(1); h::CancelDecision(2);
             h::requireDecisionDraw=true;
             auto draw=[&] {
+                h::decisionMillis+=16;
                 for(int seat:{1,2}) {
                     if(BagOpen(seat)) DrawBag(host,false,seat);
                     auto& warning=h::decisions[seat-1];
-                    if(warning.held) warning.shownAt=GetTickCount64();
+                    if(warning.held) warning.shownAt=h::decisionMillis;
                 }
                 h::BeginDecisionFrame();
             };
