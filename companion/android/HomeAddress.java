@@ -9,6 +9,16 @@ final class HomeAddress {
         "(?:http://)?([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})(?::([0-9]{1,5}))?/?",
         Pattern.CASE_INSENSITIVE);
 
+    static String invite(String raw) {
+        if (raw == null || raw.length() > 84 || !raw.startsWith("http://")) return null;
+        int split = raw.indexOf("/#pair=");
+        if (split < 0 || !raw.substring(split+7).matches("[A-Za-z0-9_-]{32}")) return null;
+        String host = raw.substring(0,split);
+        String parsed = origin(host);
+        if (parsed == null || !(parsed.equals(host) || (parsed+":80").equals(host))) return null;
+        return parsed + raw.substring(split);
+    }
+
     static String origin(String input) {
         if (input == null || input.length() > 44) return null;
         Matcher match = VALUE.matcher(input.trim());

@@ -17,6 +17,7 @@ enum class Note { None,Retry,Saved,Removed,Expired,Changed };
 Overlay page=Overlay::Seats;
 Note note=Note::None;
 ULONGLONG noteUntil=0;
+bool quickInvite=false;
 bool allow=false,editing=false,initialGrant=false;
 unsigned generation=0;
 struct Pending {
@@ -103,7 +104,18 @@ int Movement(const couch_input::Pad& pad,bool horizontal=false) {
 }
 void Poll(){
     host.Poll();
-    if(!host.Ready()) {pending={};page=Overlay::Seats;return;}
+    if(!host.Ready()) {
+        if(!host.Active()) quickInvite=false;
+        pending={};page=Overlay::Seats;return;
+    }
+    if(quickInvite){
+        quickInvite=false;
+        if(choice==2 && Available(2) && generation==party::roster[2].generation &&
+           !Paired() && !host.display.invitation && pending.task==Task::None){
+            editing=allow=false;
+            Request(Task::Pair);
+        }
+    }
     if(pending.task!=Task::None) CheckReply();
     if(pending.task!=Task::None) return;
     if(page==Overlay::Invite && !Invited()) {
@@ -118,10 +130,18 @@ void Poll(){
         page=Overlay::Seats;Notice(Note::Changed);
     }
 }
-void Leave(){host.Stop();pending={};page=Overlay::Seats;host.Poll();}
-void Enter(){
+void Leave(){quickInvite=false;host.Stop();pending={};page=Overlay::Seats;host.Poll();}
+void Enter(bool quick){
+    quickInvite=false;
     Poll();axis=0;note=Note::None;
-    if(pending.task==Task::None) {choice=2;page=Overlay::Seats;}
+    if(pending.task!=Task::None) return;
+    choice=2;page=Overlay::Seats;
+    if(quick && Available(2)){
+        generation=party::roster[2].generation;
+        if(!host.Active()) Launch();
+        quickInvite=host.Active() && !host.Stopping();
+        Poll();
+    }
 }
 bool Running(){return host.Ready();}
 bool Handle(const couch_input::Pad& pad) {
@@ -129,7 +149,7 @@ bool Handle(const couch_input::Pad& pad) {
     const auto press=pad.pressed;
     if(pending.task!=Task::None) return true;
     if(press&XINPUT_GAMEPAD_B) {
-        if(page==Overlay::Seats) return false;
+        if(page==Overlay::Seats) {quickInvite=false;return false;}
         if(page==Overlay::Invite) Request(Task::Cancel);
         else page=page==Overlay::Install && Invited()?Overlay::Invite:Overlay::Seats;
         return true;
@@ -261,9 +281,9 @@ void Draw(double x,double y,double scale,bool direct) {
         } else {
             left(119,"pair   "+player,tint(choice),1.2);
             left(164,Grant()?use:view,gold);
-            left(219,"scan the code");
+            left(219,"scan in app or camera");
             left(256,"on the same wi-fi",dim);
-            left(308,"or enter in app");
+            left(308,"or type this code");
             left(350,d.code.substr(0,3)+" "+d.code.substr(3),gold,1.46);
             left(406,std::to_string(d.until>now?(d.until-now+999)/1000:0)+"s",accent);
         }

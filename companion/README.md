@@ -6,10 +6,12 @@ The built ZIP contains `companion/dist/CouchCompanion.apk`. If you downloaded th
 
 ## Pair from the couch
 
-1. Connect the phone and PC to the same trusted home network. Join a Classic world with at least two controllers. During play, have **P2 hold Select (View/Back) + Start for 3 seconds** to open Phones. Press **A** to start sharing. If sharing is already running, the player list opens directly.
-2. For Android, press **Y** and scan the download QR code. Install the Android app, then press **Y** again to return. Enter the displayed PC address and tap **Connect to PC**. The app remembers the last working address. Skip this step to use a phone browser.
-3. Choose a joined player with the D-pad and press **A**. Keep **View only** to browse, or press **Down** for **Use and craft** to allow the phone to spend shared supplies. Confirm with **A**.
-4. Type the six digits into the app or scan the player QR code to open the browser. Each code works once and expires after two minutes. After the TV confirms the connection, press **B** on the player list to resume.
+1. Use the same trusted Wi-Fi as the PC. With P2 in the game, hold **Select (View/Back) + Start** on P2’s controller for **3 seconds**. This starts local sharing and shows P2’s view-only QR code.
+2. Tap **Scan QR code** in Couch Companion and point at the TV. Or use your phone’s regular camera to play in a browser without installing anything. Press **B** on the player list to resume.
+
+**Another player?** Press **B** on P2’s code to see the player list. Choose a joined player, press **A**, choose access and confirm with **A**. For an already paired phone, select its player to change access. **Use and craft** lets the phone spend shared supplies.
+
+**Need the Android app?** Press **Y**, scan the download code with your regular camera and install the APK. Press **Y** again to return. For manual pairing, tap **Enter address instead** and use the PC address and six digits on TV. Player codes work once and expire after two minutes.
 
 You can also tap **Select** on P2 to open **Settings**, highlight **Phones** and press **A**. When you enter this way, press **B** twice from the player list to resume.
 

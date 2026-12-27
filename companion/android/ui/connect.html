@@ -74,6 +74,12 @@ a:active,button:active{filter:brightness(.86);transform:translateY(1px)}
 }
 @media(max-height:143px){a{display:none}}
 @media(max-height:94px){label{position:absolute;clip-path:inset(50%)}}
+.controls>a.connect{margin:14px 0 0;font-size:19px;font-weight:950}
+summary{text-align:center;cursor:pointer;font-weight:850;padding:13px 0;color:var(--mint)}
+details{margin-top:5px}
+.controls:has(details[open])>a.connect,.controls:has(details[open])>h2{display:none}
+#preview{margin-top:0;font-size:13px;color:#ddd9ee}
+@media(max-height:255px){.controls:has(details[open]) #preview{display:none}}
 </style></head>
 <body><main>
 <section class="intro">
@@ -82,15 +88,17 @@ a:active,button:active{filter:brightness(.86);transform:translateY(1px)}
 <div class="crew"><img alt="" src="/art/p1.svg"><img alt="" src="/art/p2.svg"><img alt="" src="/art/p3.svg"><img alt="" src="/art/p4.svg"></div>
 </div>
 <h1>Forager <span>Couch</span></h1>
-<p>Join the PC’s Wi-Fi. On P2, hold <b>Select&nbsp;(View)&nbsp;+&nbsp;Start</b> for <b>3&nbsp;seconds</b>. Press <b>A</b> to share, then enter the address shown on TV.</p>
+<p>Use the same Wi-Fi as the PC. On P2’s controller, hold <b>Select + Start</b> for <b>3 seconds</b> to show the code on TV.</p>
 </section>
 <section class="controls">
-<h2>Join your PC</h2>
+<h2>Join the game</h2>
+<a class="connect" href="/scan">Scan QR code</a>
+<details><summary>Enter address instead</summary>
 <form action="/choose" method="get">
 <label for="pc">PC address<span id="recent" hidden>Last used</span></label>
 <input id="pc" name="pc" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="44" placeholder="192.168.1.23:4173">
 <button class="connect">Connect to PC</button>
-</form>
+</form></details>
 <a id="preview" href="/?demo=1">Try the offline demo</a>
 </section>
 </main><script src="/connect.js"></script></body></html>

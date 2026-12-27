@@ -943,7 +943,7 @@ bool Handle(yyc::CInstance* first,const couch_input::Pad& pad) {
         couch_items::CloseBag();
         ui.swap=Config().swap;ui.open=true;ui.axis=0;
         ui.phonesOpen=ui.direct=true;
-        phones::Enter();
+        phones::Enter(true);
         couch_input::Vibrate(2,.35f,100);
     }
     if(release || ui.pairing.latched) {

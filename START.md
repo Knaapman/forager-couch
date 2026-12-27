@@ -19,10 +19,12 @@
 
 Each player can stick with their controller or add a phone. Story scenes and dialogue stay on the TV. Hearts, stamina and status appear on both screens.
 
-1. Connect the phone and PC to the same trusted home network. During play, have **P2 hold Select (View/Back) + Start for 3 seconds** to open Phones. Press **A** to start sharing.
-2. For the Android app, press **Y** and scan the download QR code. Install the APK, press **Y** again to return and enter the displayed PC address in the app. Skip this step to use a phone browser.
-3. Select a joined player and press **A**. Keep **View only** to browse, or press **Down** for **Use and craft** to allow spending shared supplies. Press **A** to show the player code.
-4. Enter the six digits in the app or scan the player QR code to open the browser. Once connected, press **B** on the player list to return to play. If you opened **Settings → Phones** instead, press **B** twice.
+1. Use the same trusted Wi-Fi as the PC. With P2 in the game, hold **Select (View/Back) + Start** on P2’s controller for **3 seconds**. This starts local sharing and shows P2’s view-only QR code.
+2. Tap **Scan QR code** in Couch Companion and point at the TV. Or use your phone’s regular camera to play in a browser without installing anything. Press **B** on the player list to resume.
+
+**Another player?** Press **B** on P2’s code to see the player list. Choose a joined player, press **A**, choose access and confirm with **A**. For an already paired phone, select its player to change access. **Use and craft** lets the phone spend shared supplies.
+
+**Need the Android app?** Press **Y**, scan the download code with your regular camera and install the APK. Press **Y** again to return. For manual pairing, tap **Enter address instead** and use the PC address and six digits on TV. Player codes work once and expire after two minutes.
 
 Open a station with **LT + A** on your own controller to see its recipes on the phone. To change access, select a paired player in Phones and press **A**. Use **X** then **A** to unpair that player, **RB** then **A** to stop sharing, or **LB** to open PC controls. [All phone controls](companion/README.md)
 
@@ -42,7 +44,7 @@ Open a station with **LT + A** on your own controller to see its recipes on the 
 | LT + R3 | Mark your current spot on the overworld for five seconds. Requires the extra HUD |
 | LT + B | Regroup with P1 as a guest |
 | Tap Select (View/Back) on P2 | Open co-op settings, including Phones and controller checks |
-| Hold Select + Start on P2 for 3 seconds | Open Phones directly |
+| Hold Select + Start on P2 for 3 seconds | Start sharing and show P2’s view-only code |
 | Select + B on any guest controller | Leave the party during open play |
 | Start on P2 with co-op disabled | Open settings. Press Right on **Co-op** to enable it, then B to go back. Press Start again to join. |
 

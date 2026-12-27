@@ -2,6 +2,12 @@
 
 Steam Forager 4.1.9, Windows build 6160665. The current **Forager-Couch.zip** is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md). Earlier results apply to the builds named in each section.
 
+## Alpha 21 verification
+
+The Windows host fixture launched directly into a P2 invitation, verified view-only access and cancelled the code. It also checked player selection, permissions, revocation, the signed APK and shutdown. All 22 companion tests and 54 installer groups passed. The Android parser rejected malformed links, public addresses and installer codes. A synthetic 1280 × 720 camera frame with the PC-generated QR matrix decoded correctly in both landscape directions using the APK’s ZXing library and invitation parser.
+
+A live game on a real phone is still needed to check camera focus on a TV, permission denial and retry, interrupted scans, WebView pairing, a second phone joining another seat and controller-only play after dismissing the code. No camera hardware or emulator was used in this round.
+
 ## Alpha 20 verification
 
 All 23 offline suites passed, reporting 1,000 groups across builds including 60 input and 52 installer groups.

@@ -4,7 +4,7 @@
 namespace coop::phones {
 void Poll();
 void Leave();
-void Enter();
+void Enter(bool quick=false);
 bool Running();
 bool Handle(const couch_input::Pad& pad);
 void Draw(double x,double y,double scale,bool direct=false);

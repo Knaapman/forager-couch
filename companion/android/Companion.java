@@ -44,7 +44,7 @@ public final class Companion extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(NAVY);
         WebSettings settings = web.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " CouchCompanion/2.0.0-alpha.20");
+        settings.setUserAgentString(settings.getUserAgentString() + " CouchCompanion/2.0.0-alpha.21");
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setJavaScriptEnabled(true);
@@ -71,6 +71,28 @@ public final class Companion extends Activity {
         origin = address;
         if (!LOCAL.equals(address)) web.postDelayed(timedOut, 8000);
         web.loadUrl(address.equals(LOCAL) ? PREVIEW : address + "/");
+    }
+    private void scan() {
+        if (!choosing || !HOME.equals(web.getUrl())) return;
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != 0)
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 21);
+        else startActivityForResult(new android.content.Intent(this, Scanner.class), 22);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants) {
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if (code!=21) return;
+        if (grants.length==1 && grants[0]==0) scan();
+        else Toast.makeText(this,"Camera off. Use Enter address or scan with your phone camera.",Toast.LENGTH_LONG).show();
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data) {
+        super.onActivityResult(request,result,data);
+        if (request!=22 || result!=RESULT_OK || data==null || !choosing) return;
+        String invite=HomeAddress.invite(data.getStringExtra("invite"));
+        if (invite==null) return;
+        choosing=false;
+        origin=invite.substring(0,invite.indexOf("/#"));
+        web.postDelayed(timedOut,8000);
+        web.loadUrl(invite);
     }
     private void back() {
         if (choosing) { finish(); return; }
@@ -104,6 +126,7 @@ public final class Companion extends Activity {
             String target = req.getUrl().toString();
             if (!choosing && HOME.equals(target)) { choose(); return true; }
             if (choosing && HOME.equals(w.getUrl())) {
+                if (target.equals(LOCAL + "/scan") && req.hasGesture()) { scan(); return true; }
                 if (target.startsWith(LOCAL + "/choose?")) {
                     String address = HomeAddress.origin(req.getUrl().getQueryParameter("pc"));
                     if (address != null) open(address);
@@ -149,6 +172,15 @@ public final class Companion extends Activity {
             }
         }
         @Override public void onPageFinished(WebView w, String url) {
+            if (!choosing && !LOCAL.equals(origin) && w.getUrl()!=null &&
+                    w.getUrl().startsWith(origin+"/") && url.startsWith(origin+"/")) {
+                web.removeCallbacks(timedOut);
+                w.clearHistory();
+                if ("Forager Couch · Companion".equals(w.getTitle()))
+                    getPreferences(MODE_PRIVATE).edit().putString(LAST_PC,
+                        origin + (Uri.parse(origin).getPort()==-1 ? ":80" : "")).apply();
+                return;
+            }
             if (!url.equals(w.getUrl())) return;
             w.clearHistory();
             if (choosing && HOME.equals(url)) {
@@ -161,11 +193,7 @@ public final class Companion extends Activity {
                         + "if(field&&!field.value){field.value='" + pc + "';"
                         + "document.getElementById('recent').hidden=false;}})()", null);
                 }
-            } else if (!choosing && !LOCAL.equals(origin) && url.equals(origin + "/")) {
-                web.removeCallbacks(timedOut);
-                if ("Forager Couch · Companion".equals(w.getTitle()))
-                    getPreferences(MODE_PRIVATE).edit().putString(LAST_PC,
-                        origin + (Uri.parse(origin).getPort() == -1 ? ":80" : "")).apply();
+
             }
         }
     }

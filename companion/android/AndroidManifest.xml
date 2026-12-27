@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.couch.companion" android:versionCode="14" android:versionName="2.0.0-alpha.20">
+    package="local.couch.companion" android:versionCode="15" android:versionName="2.0.0-alpha.21">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <application android:allowBackup="false" android:label="Couch Companion"
         android:icon="@drawable/backpack" android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".Scanner" android:exported="false" android:screenOrientation="sensorLandscape"/>
         <activity android:name=".Companion" android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="screenSize|smallestScreenSize|orientation|keyboardHidden|uiMode"

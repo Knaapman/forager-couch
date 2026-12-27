@@ -10,7 +10,7 @@ A guest whose saved profile is temporarily busy can press Start again after the 
 
 Close Forager and back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if they exist. Extract **Forager-Couch.zip** to a new writable folder and double-click **Install.cmd**. This installs couch co-op and phone menus together. Every menu is usable with a controller. The script accepts a clean installation, the same build, the verified Forager Couch 1.2.0 DLL or specific recognized development builds. For other releases, run that version’s uninstaller first.
 
-During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. When upgrading from Alpha 11 or 12 on the same drive, it moves matching older phone folders there for rollback. It leaves changed folders in place. Starting with Alpha 13 the host uses a single folder. An upgrade from Alpha 13 through 19 verifies and archives that folder alongside the DLL. Changed files stop the upgrade. Keep the extracted folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. Both leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
+During a direct upgrade the installer keeps a verified copy of the previous DLL in the extracted folder. When upgrading from Alpha 11 or 12 on the same drive, it moves matching older phone folders there for rollback. It leaves changed folders in place. Starting with Alpha 13 the host uses a single folder. An upgrade from Alpha 13 through 20 verifies and archives that folder alongside the DLL. Changed files stop the upgrade. Keep the extracted folder intact. Use **Rollback.cmd** there to restore the previous DLL, or **Uninstall.cmd** to remove local co-op. Both leave worlds and partner records in place. See [migration and recovery](tools/gametest/couch_save_test/README.md) before resuming an old island.
 
 The installer locates app 751780 in the configured Steam libraries. It checks build 6160665 and the original Forager.exe and data.win hashes, checks the DLL and refuses an unknown version.dll or Workshop bridge. It stages the DLL and the verified `ForagerCouch.Phones` directory beside Forager.exe and writes a receipt in the package folder. Uninstall and rollback remove the matching phone folder and leave unfamiliar files intact. Uninstall can remove the recognised mod after a Steam update. Keep the exact package used to install it. A rebuild can have a different checksum.
 
@@ -20,10 +20,12 @@ Launch Forager normally through Steam. On the main menu, look for green **Couch 
 
 Everyone can play with controllers alone. Any guest can leave the party with **Select (View/Back) + B** during open play.
 
-1. Connect the phone and PC to the same trusted home network. During play, have **P2 hold Select (View/Back) + Start for 3 seconds**. Press **A** to start sharing. The game starts the bundled helper on demand. No separate PC installation or system service is needed.
-2. Press **Y** for the Android APK download and **Y** again to return. Skip this step to play in a browser.
-3. Select a player and press **A**. Keep **View only** or allow **Use and craft** to spend shared items. Press **A** again to show the player code. Enter the PC address and six digits in the app, or scan the player QR code for the browser.
-4. Once paired, press **B** on the player list to return to play. If you came through **Settings → Phones**, press **B** twice.
+1. Use the same trusted Wi-Fi as the PC. With P2 in the game, hold **Select (View/Back) + Start** on P2’s controller for **3 seconds**. This starts local sharing and shows P2’s view-only QR code.
+2. Tap **Scan QR code** in Couch Companion and point at the TV. Or use your phone’s regular camera to play in a browser without installing anything. Press **B** on the player list to resume.
+
+**Another player?** Press **B** on P2’s code to see the player list. Choose a joined player, press **A**, choose access and confirm with **A**. For an already paired phone, select its player to change access. **Use and craft** lets the phone spend shared supplies.
+
+**Need the Android app?** Press **Y**, scan the download code with your regular camera and install the APK. Press **Y** again to return. For manual pairing, tap **Enter address instead** and use the PC address and six digits on TV. Player codes work once and expire after two minutes.
 
 On the player list, **LB** opens the PC controls. **X** then **A** disconnects the selected phone. **RB** then **A** stops sharing for the party. See [pairing, item use and crafting](companion/README.md).
 
@@ -69,7 +71,7 @@ Based on [melogo5/forager-coop](https://github.com/melogo5/forager-coop/tree/861
 
 Build in a separate copy of the package to keep the installer and rollback files intact. On Windows, install Visual Studio 2019 Build Tools with x86 C++ and Windows SDK 10.0.19041.0 or a compatible later toolchain. Extract to a short local path. In PowerShell from the package root run
 
-    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.20-dev -Jobs 1
+    powershell.exe -NoProfile -File native\build.ps1 -Version couch-2.0.0-alpha.21-dev -Jobs 1
     .\tools\GamepadCheck\Build.cmd
     .\tools\GamepadCheck\ControllerCheck.exe --self-test
 

@@ -7,7 +7,7 @@ import runpy
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-version = 'couch-2.0.0-alpha.20-dev'
+version = 'couch-2.0.0-alpha.21-dev'
 names = set("""
 COUCH.md START.md TESTS.md Deploy.ps1 Install.cmd Uninstall.cmd Rollback.cmd LICENSE
 tools/gametest/deploy_test/run.ps1 tools/gametest/deploy_test/README.md tools/gametest/deploy_test/package_test.py
@@ -19,7 +19,7 @@ tools/phone_files.py tools/fetch_phone_runtime.py tools/gametest/phone_fixture.h
 companion/README.md companion/server/README.md companion/server/server.test.mjs
 companion/tests/demo.test.mjs companion/tests/mounted-flow.js companion/standalone.mjs
 companion/android/AndroidManifest.xml companion/android/build.ps1 companion/android/Companion.java
-companion/android/HomeAddress.java companion/android/HomeAddressTest.java
+companion/android/Scanner.java companion/android/ZXing-LICENSE.txt companion/android/HomeAddress.java companion/android/HomeAddressTest.java
 companion/android/README.md companion/android/ui/connect.html companion/android/ui/connect.js companion/android/.gitignore
 companion/native-tests/actions.ps1 companion/native-tests/bridge.mjs companion/native-tests/export.cpp
 companion/native-tests/phone-craft.cpp companion/native-tests/phone-host.cpp companion/native-tests/phone-host.mjs

@@ -117,11 +117,15 @@ void runTest() {
     draw();check(contains("controller") && !Running() && !host.Active(),"offline controller prompt");
     draw(true);check(contains("phones") && contains("b   play"),"shortcut return hint missing");
     check(!press(XINPUT_GAMEPAD_B) && !host.Active(),"back must not launch host");
-    press(XINPUT_GAMEPAD_A);
+    Enter(true);
     waitFor([]{return Running() || !host.Active();},"host launch timeout");
     const auto& d=host.display;
     check(Running() && d.port==testPort && d.address=="127.0.0.1:"+std::to_string(testPort),
           "child did not report requested loopback endpoint");
+    waitFor([]{return page==Overlay::Invite && Invited();},"shortcut invitation missing");
+    check(choice==2 && !Grant() && !allow,"shortcut granted write access");
+    press(XINPUT_GAMEPAD_B);
+    waitFor([]{return !Invited() && pending.task==Task::None;},"quick cancellation failed");
     check(!host.Start(directory.wstring()),"second child launched");
     press(XINPUT_GAMEPAD_LEFT_SHOULDER);
     check(browser==L"http://127.0.0.1:"+std::to_wstring(testPort)+L"/host","unexpected PC link");
@@ -195,7 +199,7 @@ void runTest() {
     check(!Running() && d.pair.empty() && d.apk.empty(),"stop retained QR");
     waitFor([]{return !host.Active();},"child did not exit after pipe EOF");
     handshake("stopped");
-    press(XINPUT_GAMEPAD_A);
+    Enter(true);
     waitFor([]{return Running();},"host did not restart");
     check(d.seats=="0000" && d.pair.empty() && d.apk.empty(),"restart retained pairings");
     Leave();
