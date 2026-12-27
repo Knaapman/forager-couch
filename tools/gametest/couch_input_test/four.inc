@@ -32,6 +32,71 @@
         assert(pad.connected && pad.pressed==XINPUT_GAMEPAD_START && pad.down==pad.pressed);
         coop::party::Bind(seat,pad.slot);
     };
+    // One guest pressed Start. The first report was on an idle spare,
+    // the next on the controller that actually kept sending input.
+    for(bool overlap:{false,true}) {
+        prepare();
+        reports[3].wButtons=start;
+        auto initial=Poll(false,false);
+        assert(!(initial.pressed&start) && !Extra(3).connected);
+        consentClock+=31;
+        reports[2].wButtons=start;
+        if(overlap) {
+            assert(!(Poll(false,false).pressed&start) && !Extra(3).connected);
+            consentClock+=15;
+        }
+        reports[3]={};
+        auto moving=Poll(false,false);
+        assert(!(moving.pressed&start) && !Extra(3).connected);
+        consentClock+=64;
+        auto guest=Poll(false,false);
+        assert(guest.slot==2 && guest.pressed==start && !Extra(3).connected);
+        party::Bind(2,2);
+        for(int i=0;i<15;++i) {
+            assert(!(Poll().pressed&start) && !Extra(3).connected && !Extra(4).connected);
+        }
+        clear(); Poll();
+        reports[2].wButtons=XINPUT_GAMEPAD_DPAD_UP;
+        assert(Poll().pressed==XINPUT_GAMEPAD_DPAD_UP && !Extra(3).connected);
+    }
+    puts("PASS one Start moving from spare 3 to 2 with or without overlap binds only the final controller");
+
+    // Test the windows with a deterministic clock at different sampling
+    // rates. A second held pad has its own edge even one poll later.
+    for(unsigned interval:{8u,16u,33u}) {
+        JoinStarts taps;
+        assert(!taps.Sample(0,14,true,100));
+        assert(!taps.Sample(2,12,true,110));
+        assert(taps.Sample(0,14,true,110+interval)==2);
+        assert(!taps.Sample(0,14,true,150));
+        assert(!taps.Sample(6,8,true,160));
+        assert(taps.Sample(0,14,true,160+interval)==6);
+        assert(!taps.Sample(8,6,true,200));
+        assert(!taps.Sample(12,2,true,200+interval));
+        assert(taps.Sample(12,2,true,250)==8);
+        assert(taps.Sample(12,2,true,250+interval)==12);
+    }
+    puts("PASS one-sample taps, simultaneous taps and independently timed guest starts at 30, 60 and 120 Hz");
+
+    for(int interrupt:{0,1,2,3}) {
+        prepare();
+        reports[2].wButtons=start;
+        assert(!(Poll(false,false).pressed&start));
+        if(interrupt==0) resetEdges=true;
+        if(interrupt==1) reports[2].wButtons=start|back;
+        if(interrupt==2) consentClock+=300;
+        if(interrupt==3) plugged[2]=false;
+        assert(!(Poll(false,false).pressed&start) && !Extra(3).connected);
+        plugged[2]=true; four.scan=0; reports[2].wButtons=start;
+        consentClock+=100;
+        assert(!(Poll(false,false).pressed&start) && !Extra(3).connected);
+        clear(); Poll(false,false);
+        reports[2].wButtons=start;
+        auto retry=guestStart();
+        assert(retry.slot==2 && retry.pressed==start && !Extra(3).connected);
+    }
+    puts("PASS pending guest Start cancels on focus reset, pairing chord, stall and unplug until a fresh press");
+
     prepare();
     reports[2].wButtons=start;
     assert(Poll(true,false,true).slot==1 && !Extra(3).connected);
@@ -43,7 +108,7 @@
     reports[2].bRightTrigger=200;
     reports[2].sThumbRX=32000;
     reports[3].wButtons=start;
-    auto p2=Poll(false,false);
+    auto p2=guestStart();
     assert(p2.slot==1 && p2.pressed==start);
     party::Bind(2,p2.slot);
     connect(3);
@@ -195,7 +260,7 @@
     clear();
     Poll();
     reports[2].wButtons=start;
-    Poll();
+    guestStart(true);
     connect(3);
     clear();
     Poll();
@@ -212,12 +277,12 @@
     clear();
     Poll();
     reports[2].wButtons=start;
-    Poll();
+    guestStart(true);
     connect(3);
     puts("PASS extra unplug stops rumble, downed seat retains ownership, ordinary unplug and Back+Start require fresh rejoin");
     prepare();
     reports[2].wButtons=reports[3].wButtons=start;
-    p2=Poll(false,false);
+    p2=guestStart();
     assert(p2.slot==2 && p2.pressed==start);
     party::Bind(2,2);
     connect(3);
@@ -238,7 +303,7 @@
     config.swap=1;
     Poll();
     reports[2].wButtons=start;
-    Poll();
+    guestStart(true);
     connect(3);
     clear();
     Poll();
@@ -272,12 +337,14 @@
     constexpr WORD menus=WORD(a|b|y|start|back|kStickClick|XINPUT_GAMEPAD_DPAD_UP|
         XINPUT_GAMEPAD_DPAD_DOWN|XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT);
     constexpr WORD weapon=x|XINPUT_GAMEPAD_RIGHT_SHOULDER|XINPUT_GAMEPAD_LEFT_SHOULDER;
+    reports[2].wButtons=start;
+    Poll();
+    consentClock+=64;
     reports[0].wButtons=menus|weapon;
     reports[0].sThumbLX=19000;
     reports[0].sThumbRY=-28000;
     reports[0].bLeftTrigger=reports[0].bRightTrigger=200;
     reports[1].wButtons=a|XINPUT_GAMEPAD_DPAD_DOWN;
-    reports[2].wButtons=start;
     p2=Poll();
     connect(3);
     assert((Primary().down & menus)==menus && (Primary().pressed & XINPUT_GAMEPAD_DPAD_DOWN));

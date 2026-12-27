@@ -108,7 +108,43 @@ struct GuestSeat {
     unsigned held=0;
     bool guard=false;
 };
+// A newly active controller can be renumbered while Start is down. Resolve
+// that before ClaimGuest and Extras allocate seats. Only unassigned pads
+// participate. Joined players and their menu controls stay immediate.
+struct JoinStarts {
+    unsigned armed=0, pending=0, accepted=0;
+    ULONGLONG since[XUSER_MAX_COUNT]{}, last=0;
+    unsigned Sample(unsigned down,unsigned idle,bool allowed,ULONGLONG now) {
+        const unsigned fresh=down & armed;
+        const unsigned released=pending & idle;
+        armed=idle;
+        if(!allowed || (last && now-last>250)) {
+            pending=accepted=0;
+            last=now;
+            return 0;
+        }
+        last=now;
+        accepted&=down;
+        pending=(pending & down) | fresh;
+        // A short tap is valid on release. If a different unconfirmed slot
+        // still reports Start, follow the continuing press instead. Multiple
+        // held controllers each qualify on their own clock.
+        const unsigned taps=pending?0:released;
+        if(released && pending)
+            coop::Log("couch: guest Start moved from mask %x to %x",released,pending);
+        for(int i=0;i<XUSER_MAX_COUNT;++i) {
+            const unsigned bit=1u<<i;
+            if(fresh & bit) since[i]=now;
+            if((pending & bit) && now-since[i]>=50) {
+                pending&=~bit;
+                accepted|=bit;
+            }
+        }
+        return accepted | taps;
+    }
+};
 struct FourInputs {
+    JoinStarts joins;
     GuestSeat extra[2];
     unsigned ready=0;
     ULONGLONG scan=0;
@@ -591,6 +627,34 @@ void Spares() {
     }
 }
 
+void ResolveJoins(bool joined,bool allowed,bool enabled) {
+    constexpr unsigned start=XINPUT_GAMEPAD_START, back=XINPUT_GAMEPAD_BACK;
+    Pad* candidates[XUSER_MAX_COUNT]{};
+    unsigned down=0,idle=0;
+    for(int i=0;i<XUSER_MAX_COUNT;++i) {
+        if(i==baseDevice.load() || i==four.pair) continue;
+        const bool second=i==secondPhysical.slot;
+        Pad& pad=second?secondPhysical:four.spare[i];
+        if(!pad.connected || (pad.down & back)) continue;
+        // A released device can become spare later in this very poll.
+        if(!(pad.down & start)) idle|=1u<<i;
+        if((second && joined) || ExtraDevice(i)) continue;
+        candidates[i]=&pad;
+        if(pad.down & start) down|=1u<<i;
+    }
+#ifdef COUCH_INPUT_SELFTEST
+    const auto now=consentClock;
+#else
+    const auto now=GetTickCount64();
+#endif
+    const unsigned confirmed=four.joins.Sample(down,idle,allowed && enabled,now);
+    if(!enabled) return;
+    for(int i=0;i<XUSER_MAX_COUNT;++i) if(auto* pad=candidates[i]) {
+        if(confirmed & (1u<<i)) pad->down|=start;
+        else pad->down&=~start;
+    }
+}
+
 void Extras(bool eligible, bool guard, bool quiet) {
     constexpr unsigned start=XINPUT_GAMEPAD_START, system=start|XINPUT_GAMEPAD_BACK;
     unsigned reserved=0;
@@ -1005,6 +1069,8 @@ Pad Poll(bool guestPanelOpen,bool guestJoined,bool nativeMenu) {
     auto& config = coop::home::Config();
 #ifdef COUCH_FOUR
     Spares();
+    ResolveJoins(guestJoined,active && base.connected && !guestPanelOpen && !nativeMenu &&
+        !SharedMenu() && !inspecting.load() && !resetEdges.load() && !blockConfirm.load(),config.enabled!=0);
 #endif
     const bool claimed=ClaimGuest(
 #ifdef COUCH_FOUR
@@ -2057,13 +2123,21 @@ int main() {
     reports[0]={};
     Poll(false,false);
     reports[0].wButtons=reports[1].wButtons=XINPUT_GAMEPAD_START;
-    auto concurrent=Poll(false,false);
+    auto guestStart=[](bool alreadyJoined=false) {
+#ifdef COUCH_FOUR
+        const auto initial=Poll(false,alreadyJoined);
+        assert(!(initial.pressed & XINPUT_GAMEPAD_START) && !Extra(3).pressed && !Extra(4).pressed);
+        consentClock+=64;
+#endif
+        return Poll(false,alreadyJoined);
+    };
+    auto concurrent=guestStart();
     assert(concurrent.slot==1 && concurrent.pressed==XINPUT_GAMEPAD_START);
     reports[0]=reports[1]={};
     Poll(false,false);
     reports[0].wButtons=XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_X;
     reports[0].bRightTrigger=200;
-    auto joined=Poll(false,false);
+    auto joined=guestStart();
     assert(joined.slot==0 && joined.pressed==XINPUT_GAMEPAD_START && joined.down==XINPUT_GAMEPAD_START);
     assert(Primary().slot==3 && Neutral(native()));
     assert(!Poll(false,false).pressed);
@@ -2074,7 +2148,7 @@ int main() {
     reports[1]={};
     Poll(false,false);
     reports[1].wButtons=XINPUT_GAMEPAD_START;
-    assert(Poll(false,false).slot==1);
+    assert(guestStart().slot==1);
     reports[1]={};
     reports[1].wButtons=WORD(kLT|kRT);
     assert(!Poll().down); // reserved system bits are not trigger presses
@@ -2126,7 +2200,7 @@ int main() {
     auto other=Poll(false,false);
     assert(other.connected && other.slot==0 && Primary().slot==1);
     reports[0].wButtons=XINPUT_GAMEPAD_START;
-    assert(Poll(false,false).pressed==XINPUT_GAMEPAD_START && baseDevice==1);
+    assert(guestStart().pressed==XINPUT_GAMEPAD_START && baseDevice==1);
     reports[0]={};
     Poll();
     puts("PASS title Start selects P1 past an idle slot and leaves the other pad free to join");
@@ -2219,7 +2293,7 @@ int main() {
     Poll(false,false);
     coop::home::Config().enabled=1;
     reports[2].wButtons=XINPUT_GAMEPAD_START;
-    assert(Poll(false,false).pressed==XINPUT_GAMEPAD_START);
+    assert(guestStart().pressed==XINPUT_GAMEPAD_START);
     puts("PASS View or Start on a spare can reach settings while co-op is disabled, without a chord takeover");
 
     reports[2]={};
@@ -2237,7 +2311,7 @@ int main() {
     Poll(false,false);
     assert(Neutral(native()));
     reports[2].wButtons=XINPUT_GAMEPAD_START;
-    assert(Poll(false,false).pressed==XINPUT_GAMEPAD_START);
+    assert(guestStart().pressed==XINPUT_GAMEPAD_START);
     assert(Poll().connected && Primary().slot==2 && Neutral(native()));
     puts("PASS swapped lead stays playable when original controller unplugged, normal solo and rejoin after reconnect");
 

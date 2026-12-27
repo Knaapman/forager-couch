@@ -8,6 +8,8 @@ function Get-CouchHashes {
         Phones11 = '697BEB3B3B77515C0BEE228104B2420B1F219DBC5A7E6FE26AABCE7B4E106B84'
         Phones12 = '2DB75B2FE2CD3E649E1CD7CA717ABE7ADFDD74B1127E54445AC04DA538958F25'
         Phones14 = 'A8EFDC4DC1E11804B7478C50198F6693DB2A0F75831EDF365EA247135740CE54'
+        PartyAlpha17 = 'C9B17E93251058898ACDED187E38868320E28EFF34C9970AA4CD8FD4632331FC'
+        Phones17 = '18754F323CDECAAD0F9AB7352B479B273CE5E677E921AE667558CBF1A9B68D52'
         PartyAlpha16 = 'D85D13AE9946D6A06070CDF3E522140A4032F15CA722BE4D5CDB7533E0DAA17A'
         Phones16 = '53C682C41FEF03F84D5F41C41EF0456936DC1727306707998D86C32104A07035'
         PartyAlpha15 = 'AA8F72BEF8207BB4DD9537346BFA5073DF705A41A6404BE5DD51CD54FCD7F9BE'
@@ -385,6 +387,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     # releases can share a version string, so identify them only by digest.
     $builds = @(
         @{ Digest=$hashes.Previous; Label='1.2.0'; File='Forager-Couch-1.2.0.rollback' }
+        @{ Digest=$hashes.PartyAlpha17; Label='2.0.0-alpha.17-dev'; File='Forager-Couch-2.0.0-alpha.17-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha16; Label='2.0.0-alpha.16-dev'; File='Forager-Couch-2.0.0-alpha.16-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha15; Label='2.0.0-alpha.15-dev'; File='Forager-Couch-2.0.0-alpha.15-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha14; Label='2.0.0-alpha.14-dev'; File='Forager-Couch-2.0.0-alpha.14-dev.rollback' }
@@ -527,7 +530,8 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
         $activeHost = Join-Path $game 'ForagerCouch.Phones'
         $savedHost = Join-Path $Root 'ForagerCouch.Phones.rollback'
         $priorDigest = if($Action -eq 'Install') { $old } else { $desired }
-        $priorPhones = if($priorDigest -eq $hashes.PartyAlpha16) { $hashes.Phones16 }
+        $priorPhones = if($priorDigest -eq $hashes.PartyAlpha17) { $hashes.Phones17 }
+                       elseif($priorDigest -eq $hashes.PartyAlpha16) { $hashes.Phones16 }
                        elseif($priorDigest -eq $hashes.PartyAlpha15) { $hashes.Phones15 }
                        elseif($priorDigest -eq $hashes.PartyAlpha14) { $hashes.Phones14 }
                        elseif($priorDigest -eq $hashes.PartyAlpha13) { $hashes.Phones13 }

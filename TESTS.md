@@ -2,6 +2,18 @@
 
 Steam Forager 4.1.9, Windows build 6160665. The current **Forager-Couch.zip** is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md). Earlier results apply to the builds named in each section.
 
+## Alpha 18 verification
+
+**Controller assignment.** In Alpha 17 one press of Start admitted P2 from slot 3, then P3 from slot 2. The same controller subsequently opened P3's backpack. The input fixture now replays this sequence with both a direct move and a one-sample overlap. The mod checks Start on each unassigned controller for 50 ms, or until a short tap ends. A press that moves to another slot settles there. Players already in the game keep immediate control.
+
+**Separate inputs.** Tests cover short taps, simultaneous Start, staggered presses, a change of focus, an interrupted sample, reconnects and Select + Start. Holding a button through an interruption cannot create a new player. Physical controllers and Steam Input configurations can differ. Check the first join, open each player's pack, then reconnect one controller while the others play.
+
+**Steam verification.** Using four virtual Xbox controllers on a disposable Classic island, the first press of Start without any preparatory guest input admitted only P2. In a separate replay, the controller rig moved Start between two virtual pads mid-press. The game recorded the slot change, admitted one player and let the continuing controller open P2's backpack. Two other controllers then joined on the same tick, opened distinct backpacks and left P2 in control. For simultaneous joins the game uses the controller order it receives from Steam.
+
+**Full replay.** One attempt ended with the players too close to trigger a split. The repeat used a longer path and verified a two-by-two split, regrouping, a P2 unplug and reconnect, and P4 leaving and rejoining. Each connected player saw five stacks. Original saves and profiles outside the test world matched the backups.
+
+**Automated checks.** All 23 offline suites passed 976 group checks, including 52 input groups and 48 installer groups. All 21 phone tests passed. The package checks passed and Android version code 12 uses the preceding signing certificate.
+
 ## Alpha 17 verification
 
 **Forge handoff.** The offline tests make the station appear idle on the exact update between P1 finishing and P2 starting. They check that the phone and controller show no false free alert, that repeating a recipe ends the old reminder, and that the second batch charges once. If a teammate spends the last ingredient first, the unpaid batch cancels and the first player gets a single free alert.
@@ -12,7 +24,7 @@ Steam Forager 4.1.9, Windows build 6160665. The current **Forager-Couch.zip** is
 
 **Steam with four virtual Xbox controllers.** On a disposable Classic island the four players opened separate backpack panels with five stacks each. P1 and P4 browsed backpacks while P2 opened Build and P3 opened Team Skills. Removing P2's controller left the other three players able to browse. P2 rejoined, the camera split during movement and merged after regrouping, and P4 left and rejoined. A save through the native menu and a full Steam restart restored all three guest positions and the five stacks on each panel. The party profile file matched byte for byte after reload. Original saves and profiles outside the test world were unchanged.
 
-**Controller issue under investigation.** One Start press from a virtual controller produced both P2 and P3 join events on the first attempt. Leaving and rejoining restored separate controls. A second full run after exercising each guest stick before joining passed without intervention. This does not establish a fix for the initial duplicate join. Check the first join with physical controllers and watch for an extra guest.
+**Controller issue addressed in [Alpha 18](#alpha-18-verification).** One Start press from a virtual controller produced both P2 and P3 join events on the first attempt. Leaving and rejoining restored separate controls. A second full run after exercising each guest stick before joining passed without intervention. The Alpha 18 tests above reproduce the change of slots during a press.
 
 **Additional regression tests.** Two or three guests can strike one resource on the same step. Nonlethal hits all count. A final hit produces one harvest callback, even when the buttons stay held. This is a simulated target. The native phone tests also checked that a phone and a controller competing for the last berry or the last crafting material can spend it only once in either order. The companion tests passed with both the system and bundled Node runtimes.
 

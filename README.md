@@ -53,7 +53,9 @@ You'll need **Steam Forager 4.1.9** on Windows (build **6160665**) and **one XIn
 
 [Install, upgrade or remove](COUCH.md#install-or-remove) · [Save and exit](START.md#save-or-go-back) · [Build from source](COUCH.md#rebuild)
 
-## In the Alpha 17 source
+## In the Alpha 18 source
+
+A single press of **Start** could bring in an extra guest if the controller changed slots while joining. The game now checks which slot keeps reporting the press before it assigns a player. You can still press Start together. [Controller tests](TESTS.md#alpha-18-verification)
 
 A queued batch can keep waiting while you walk away. Press **B** to close the queued card. Reopen that station and press **X** to cancel. Your phone shows which order is waiting and which one is running. Materials are charged when the next batch starts, so other players can still use them in the meantime. The first player no longer gets a misleading “station free” alert when a teammate’s queued batch starts. [Queue controls](START.md) · [Verification](TESTS.md#alpha-17-verification)
 
