@@ -23,6 +23,8 @@ inline bool LeavePressed(const Pad& pad) {
 }
 
 bool Install();  // after MH_Initialize and before MH_EnableHook
+// Only at the first startup picker. Returns the runner slot, or -1 for manual choice.
+int StartupPad();
 void Title();    // once per title tick, game thread
 // Pass the guest panel/menu state at the beginning of each game tick.
 // On exit, its last held gestures stay consumed until released. Pass false

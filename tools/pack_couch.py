@@ -7,7 +7,7 @@ import runpy
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-version = 'couch-2.0.0-alpha.19-dev'
+version = 'couch-2.0.0-alpha.20-dev'
 names = set("""
 COUCH.md START.md TESTS.md Deploy.ps1 Install.cmd Uninstall.cmd Rollback.cmd LICENSE
 tools/gametest/deploy_test/run.ps1 tools/gametest/deploy_test/README.md tools/gametest/deploy_test/package_test.py
@@ -25,7 +25,7 @@ companion/native-tests/actions.ps1 companion/native-tests/bridge.mjs companion/n
 companion/native-tests/phone-craft.cpp companion/native-tests/phone-host.cpp companion/native-tests/phone-host.mjs
 companion/native-tests/phone-host.ps1 companion/native-tests/phone-rows.cpp companion/native-tests/phone-use.cpp
 companion/native-tests/smoke.ps1
-tools/gametest/couch_craft_test/tabs.inc tools/gametest/couch_input_test/four.inc
+tools/gametest/couch_craft_test/tabs.inc tools/gametest/couch_input_test/four.inc tools/gametest/couch_input_test/startup.cpp
 tools/gametest/couch_meals_test/decision_time.h tools/gametest/couch_meals_test/party.inc tools/gametest/couch_meals_test/parity.inc tools/gametest/couch_place_test/four.inc
 tools/gametest/couch_save_test/party.inc tools/gametest/couch_view_test/party.inc
 tools/gametest/couch_view_test/routes.inc

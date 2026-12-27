@@ -156,9 +156,7 @@ void ControllerStart(yyc::CInstance* self,bool title) {
     Log("couch: %s selected controller %d",title ? "menu start" : carry ? "world load" : "world start",selected);
 }
 void __cdecl MenuStep(yyc::CInstance* self, yyc::CInstance* other) {
-#ifdef COUCH_INPUT_TEST
-    lab::EndSelection();
-#endif
+    EndIntro();
     if (couch::Active()) {
         couch::StopViews(self);
         for(int i=1;i<=3;++i) puppet::Destroy(self,net::PeerId(i));
@@ -176,9 +174,7 @@ void __cdecl MenuStep(yyc::CInstance* self, yyc::CInstance* other) {
 #endif
 }
 void OnStep(yyc::CInstance* p) {
-#ifdef COUCH_INPUT_TEST
-    lab::EndSelection();
-#endif
+    EndIntro();
     home::BeginFrame(p);
     balance::Frame(p);
     probe::Step(p);

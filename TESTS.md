@@ -2,6 +2,16 @@
 
 Steam Forager 4.1.9, Windows build 6160665. The current **Forager-Couch.zip** is an experimental build. [Reproduce the checks](COUCH.md#rebuild) or [read the controller guide](START.md). Earlier results apply to the builds named in each section.
 
+## Alpha 20 verification
+
+All 23 offline suites passed, reporting 1,000 groups across builds including 60 input and 52 installer groups.
+
+**Startup.** The offline input suite builds the player startup code against a simulated game. It checks both logo callbacks, the first controller choice in each of four logical slots, one-shot disarming, manual keyboard and mouse input, missing devices, an invalid or transitioning picker, rejected option writes and restoration when native completion is unavailable. Separate tests use the real input router with fake XInput reports to check focus, trigger and stick movement, other controllers, and the absence of scripted button presses.
+
+**Package.** The offline installer includes an upgrade from Alpha 19 and rollback of its DLL and phone files. The Windows host and Android app remain bundled. The native host checks covered pairing, permissions, the APK download and shutdown. The 22 companion tests passed.
+
+**Still to playtest.** Confirm a cold Steam launch with a connected pad reaches the main menu without a logo delay, an input prompt or an accidental Play action. Check keyboard fallback without a pad, a late connection, a held key, Steam Input, a controller outside slot zero, first-run setup and P1 control after loading. The startup tests above use simulated game events. The earlier live runs below used earlier builds.
+
 ## Alpha 19 verification
 
 **Save continuity.** Disposable Windows fixtures simulate interrupted staging, locked guest files, a competing save in the same slot, directory replacement, a Steam account change and rollback to a known revision. A busy profile defers joining. After the lock clears, the test reloads three guests and checks inventory, equipment, health, energy and both XP tracks. The profile format is unchanged. Forager can still write an unfamiliar revision that looks like a normal autosave. Close the game before restoring or syncing files. A hard exit can lose unsaved progress.

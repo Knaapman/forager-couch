@@ -943,6 +943,25 @@ bool Install() {
 }
 #endif
 
+int StartupPad() {
+    // Don't infer readiness from capabilities. Require the runner's reserved
+    // slot and an actual neutral report. Respect manual input on ANY pad,
+    // including the unexposed ones behind an idle first controller.
+    const int slot=primary.load(), device=baseDevice.load();
+    if(!readPad || slot<0 || slot>=XUSER_MAX_COUNT || device<0 || device>=XUSER_MAX_COUNT ||
+       !picking.load() || swapped>=0 || shared>=0 || inspecting.load() || !Foreground()) return -1;
+    const auto epoch=focusEpoch.load();
+    for(DWORD i=0;i<XUSER_MAX_COUNT;++i) {
+        XINPUT_STATE state{};
+        const DWORD status=RawState(i,&state);
+        if(status==ERROR_DEVICE_NOT_CONNECTED && int(i)!=device) continue;
+        if(status!=ERROR_SUCCESS || !Neutral(state.Gamepad) ||
+           (waitNeutral.load() & (1u<<i)) || focusSticks[i].load()) return -1;
+    }
+    return picking.load() && primary==slot && baseDevice==device &&
+           inFront.load() && focusEpoch.load()==epoch ? slot : -1;
+}
+
 void Inspect(bool active) {
 #ifdef COUCH_FOUR
     if(active && combatLocked.load()) return;
@@ -1598,6 +1617,43 @@ int main() {
     readPad = FakeRead;
     capabilities = FakeCaps;
     writePad = FakeWrite;
+    {
+        assert(StartupPad()==-1); // no runner slot
+        Reserve(2);
+        assert(StartupPad()==-1); // device absent
+        plugged[2]=true;
+        assert(StartupPad()==2);
+        reports[1].wButtons=XINPUT_GAMEPAD_START;
+        assert(StartupPad()==-1);
+        reports[1]={};
+        reports[2].bLeftTrigger=180;
+        assert(StartupPad()==-1);
+        reports[2]={};
+        reports[2].sThumbRX=26000;
+        assert(StartupPad()==-1);
+        reports[2]={};
+        reports[2].sThumbLX=400; // harmless stick drift
+        assert(StartupPad()==2);
+        reports[2]={};
+        waitNeutral=4;
+        assert(StartupPad()==-1);
+        waitNeutral=0;
+        testForeground=false;
+        assert(StartupPad()==-1);
+        testForeground=true;
+        assert(Foreground());
+        picking=false;
+        assert(StartupPad()==-1);
+        picking=true;
+        XINPUT_STATE report{};
+        assert(GetState(2,&report)==ERROR_SUCCESS && Neutral(report.Gamepad));
+        assert(StartupPad()==2 && GetState(2,&report)==ERROR_SUCCESS && Neutral(report.Gamepad));
+        primary=baseDevice=-1;
+        plugged[2]=false;
+        initial={};knownDevices=0;focusEpoch=0;resetEdges=false;generation=0;
+        for(auto& count:reads) count=0;
+        puts("PASS startup requires a foreground neutral controller, respects other pads and sends no buttons");
+    }
     Reserve(0);
     {
         constexpr WORD right=XINPUT_GAMEPAD_DPAD_RIGHT,start=XINPUT_GAMEPAD_START;

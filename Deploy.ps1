@@ -8,8 +8,10 @@ function Get-CouchHashes {
         Phones11 = '697BEB3B3B77515C0BEE228104B2420B1F219DBC5A7E6FE26AABCE7B4E106B84'
         Phones12 = '2DB75B2FE2CD3E649E1CD7CA717ABE7ADFDD74B1127E54445AC04DA538958F25'
         Phones14 = 'A8EFDC4DC1E11804B7478C50198F6693DB2A0F75831EDF365EA247135740CE54'
+        PartyAlpha19 = '81A9A48A8A779A6C172E45EBCBCDF868B99B26683A2EFFCD1E8E2C082431708F'
         PartyAlpha18 = 'FD74170EA6DAB66089710D4C52F3943B0ABBB5748E38556A9DCD0921E500D059'
         PartyAlpha17 = 'C9B17E93251058898ACDED187E38868320E28EFF34C9970AA4CD8FD4632331FC'
+        Phones19 = 'ABCD3A3C3F5DD17285BFE64290A427FA54F2BF5DEB1475797347D26343E53537'
         Phones18 = 'C4B4C81AC8DC72B4EC93333954BE9A4A1FBB6463BC734FBDD879435D24B60676'
         Phones17 = '18754F323CDECAAD0F9AB7352B479B273CE5E677E921AE667558CBF1A9B68D52'
         PartyAlpha16 = 'D85D13AE9946D6A06070CDF3E522140A4032F15CA722BE4D5CDB7533E0DAA17A'
@@ -389,6 +391,7 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     # releases can share a version string, so identify them only by digest.
     $builds = @(
         @{ Digest=$hashes.Previous; Label='1.2.0'; File='Forager-Couch-1.2.0.rollback' }
+        @{ Digest=$hashes.PartyAlpha19; Label='2.0.0-alpha.19-dev'; File='Forager-Couch-2.0.0-alpha.19-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha18; Label='2.0.0-alpha.18-dev'; File='Forager-Couch-2.0.0-alpha.18-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha17; Label='2.0.0-alpha.17-dev'; File='Forager-Couch-2.0.0-alpha.17-dev.rollback' }
         @{ Digest=$hashes.PartyAlpha16; Label='2.0.0-alpha.16-dev'; File='Forager-Couch-2.0.0-alpha.16-dev.rollback' }
@@ -533,7 +536,8 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
         $activeHost = Join-Path $game 'ForagerCouch.Phones'
         $savedHost = Join-Path $Root 'ForagerCouch.Phones.rollback'
         $priorDigest = if($Action -eq 'Install') { $old } else { $desired }
-        $priorPhones = if($priorDigest -eq $hashes.PartyAlpha18) { $hashes.Phones18 }
+        $priorPhones = if($priorDigest -eq $hashes.PartyAlpha19) { $hashes.Phones19 }
+                       elseif($priorDigest -eq $hashes.PartyAlpha18) { $hashes.Phones18 }
                        elseif($priorDigest -eq $hashes.PartyAlpha17) { $hashes.Phones17 }
                        elseif($priorDigest -eq $hashes.PartyAlpha16) { $hashes.Phones16 }
                        elseif($priorDigest -eq $hashes.PartyAlpha15) { $hashes.Phones15 }
@@ -572,7 +576,8 @@ function Invoke-CouchDeployment([string]$Root, [string]$SteamRoot, [string]$Brid
     elseif($old -eq $desired) { Write-Host 'This release is already installed.' }
     else {
         Write-Host "Installed Forager Couch in $game."
-        Write-Host 'Launch Forager in Steam and choose Controller. Press Start on pad 2 once P1 can walk in a Classic world.'
+        Write-Host 'Connect a controller before launching through Steam. Leave the controls at rest for auto-selection or choose Controller if prompted.'
+        Write-Host 'Press Start on pad 2 once P1 can walk in a Classic world.'
         Write-Host 'For phone menus, hold Select (View/Back) + Start on pad 2 for 3 seconds, then press A. All controllers still work on their own.'
         if($old) { Write-Host "To return to $($previous.Label), keep this folder and use Rollback.cmd." }
     }

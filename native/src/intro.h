@@ -1,8 +1,11 @@
 #pragma once
+namespace coop {
+bool IntroInstall();
+void EndIntro();
+}
 #ifdef COUCH_INPUT_TEST
 #include <atomic>
 namespace coop {
-bool IntroInstall();
 namespace lab {
 // Only the picker advances frames. Only a final runner GetState can
 // acknowledge a button. Capability queries never count as a press.

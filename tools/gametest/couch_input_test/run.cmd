@@ -25,8 +25,12 @@ cl /nologo /W4 /EHsc /std:c++17 /MT /DWIN32_LEAN_AND_MEAN /DCOUCH_INPUT_SELFTEST
 if not "%errorlevel%"=="0" goto :failure
 .\four.exe
 if not "%errorlevel%"=="0" goto :failure
+cl /nologo /W4 /EHsc /std:c++17 /MT /DWIN32_LEAN_AND_MEAN /DCOUCH_FOUR /I"%NATIVE%\third_party\minhook\include" /Fo:startup.obj /Fe:startup.exe "%~dp0startup.cpp"
+if not "%errorlevel%"=="0" goto :failure
+.\startup.exe
+if not "%errorlevel%"=="0" goto :failure
 echo Offline simulation only. No physical controllers, Steam, or Forager involved.
-del /q input.obj input.exe four.obj four.exe
+del /q input.obj input.exe four.obj four.exe startup.obj startup.exe
 popd
 rmdir "%OUT%"
 exit /b 0

@@ -81,9 +81,8 @@ DWORD WINAPI InstallCoop(LPVOID) {
         coop::Log("local hooks incomplete, disabled");
         return 0;
     }
-#ifdef COUCH_INPUT_TEST
-    if(!coop::IntroInstall()) coop::Log("lab: startup hooks incomplete, check picker manually");
-#endif
+    // Optional on the verified build. A failed shortcut leaves normal startup available.
+    if(!coop::IntroInstall()) coop::Log("intro: some startup shortcuts unavailable");
     const MH_STATUS enabled = MH_EnableHook(MH_ALL_HOOKS);
     coop::Log("couch hooks %s", MH_StatusToString(enabled));
     return 0;

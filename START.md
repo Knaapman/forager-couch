@@ -8,7 +8,9 @@
 
 1. Close Forager. Back up `%LOCALAPPDATA%\Forager` and `%LOCALAPPDATA%\ForagerCouch\Profiles` if present. Keep the two copies together.
 2. Extract **Forager-Couch.zip** into a new writable folder and run **Install.cmd**. Keep this folder for removal. A GitHub source download needs a [build](COUCH.md#rebuild) first.
-3. Start Forager in Steam. If prompted, select **Controller** with Right and A. Press Start on the lead controller at the title screen. Look for **Couch Co-op Ready**. The Workshop counter can say **0 mods**.
+3. Connect your controller before launching Forager in Steam and let the controls rest. The mod skips the two logo screens and chooses **Controller** on the way to the main menu. Look for **Couch Co-op Ready**. The Workshop counter can say **0 mods**.
+   - If the input screen appears, select **Controller** with Right and A. For a manual choice, hold Shift as the game starts.
+   - If another pad has the lead, press **Start** on yours at the title screen. Pick **Play** and your save yourself.
 4. Choose **Play → + → Classic**. Once P1 can move, press **Start** on the next pad. Let each additional pad rest briefly, then press **Start** to join. Close menus before adding a player. Leave the other pads idle for solo play.
 
 **Leaving and rejoining.** In open play, any guest can press **Select (View/Back) + B** to leave. Release both buttons and press **Start** on the same controller to rejoin. The party keeps its player numbers. During a rescue, the fallen player's place stays reserved. While P3 or P4 is present the first two controller assignments stay fixed. When the last guest leaves, P1 returns to solo control and keeps pinned goals.
