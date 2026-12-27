@@ -10,7 +10,13 @@ Steam Forager 4.1.9, Windows build 6160665. The current **Forager-Couch.zip** is
 
 **Phone menus.** All 21 companion tests passed. A browser replay with simulated station responses covered seven viewport sizes. Closing the station during a phone review restored the previous backpack page without submitting the craft. An open recipe search stayed usable until dismissed. The replay submitted only the intended meal and craft. The Android package uses the previous preview signing certificate.
 
-**Still to check.** These are offline checks. The Steam results below are from Alpha 16. Repeat the Forge handoff with physical controllers and Android, including a same-recipe order and a race for the last ingredient. Check closing an unconfirmed phone order, losing Wi-Fi and rejoining during split-screen play. A full overnight session remains outstanding.
+**Steam with four virtual Xbox controllers.** On a disposable Classic island the four players opened separate backpack panels with five stacks each. P1 and P4 browsed backpacks while P2 opened Build and P3 opened Team Skills. Removing P2's controller left the other three players able to browse. P2 rejoined, the camera split during movement and merged after regrouping, and P4 left and rejoined. A save through the native menu and a full Steam restart restored all three guest positions and the five stacks on each panel. The party profile file matched byte for byte after reload. Original saves and profiles outside the test world were unchanged.
+
+**Controller issue under investigation.** One Start press from a virtual controller produced both P2 and P3 join events on the first attempt. Leaving and rejoining restored separate controls. A second full run after exercising each guest stick before joining passed without intervention. This does not establish a fix for the initial duplicate join. Check the first join with physical controllers and watch for an extra guest.
+
+**Additional regression tests.** Two or three guests can strike one resource on the same step. Nonlethal hits all count. A final hit produces one harvest callback, even when the buttons stay held. This is a simulated target. The native phone tests also checked that a phone and a controller competing for the last berry or the last crafting material can spend it only once in either order. The companion tests passed with both the system and bundled Node runtimes.
+
+**Still to check.** Repeat the Forge handoff with physical controllers and Android, including a same-recipe order and a race for the last ingredient. Check closing an unconfirmed phone order, losing Wi-Fi, actual drops and XP when harvesting together, and rejoining during split-screen play. A full overnight session remains outstanding.
 
 ## Alpha 16 verification
 

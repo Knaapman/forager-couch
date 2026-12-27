@@ -9,10 +9,28 @@ import { createLive } from './live.mjs';
 import { start } from './server.mjs';
 import { createDemo } from '../public/demo.js';
 
+// Stop the HTTP host, then drain the live bridge before removing the
+// directory. A pending panel release can otherwise race rm on Windows.
+const cleanups = new WeakMap();
+function cleanup(t, task) {
+  if (!cleanups.has(t)) {
+    const stack = [];
+    cleanups.set(t, stack);
+    t.after(async () => {
+      const errors = [];
+      for (const close of stack.reverse()) {
+        try { await close(); } catch (error) { errors.push(error); }
+      }
+      if (errors.length) throw new AggregateError(errors, 'Fixture cleanup failed');
+    });
+  }
+  cleanups.get(t).push(task);
+}
+
 async function setup(t, game = createDemo()) {
   let time = Date.now();
   const host = await start({game,port:0,now:() => time});
-  t.after(() => host.close());
+  cleanup(t, () => host.close());
   function request(path, data, token, headers = {}) {
     return fetch(host.url + path, {
       method:data === undefined ? 'GET' : 'POST',
@@ -108,10 +126,10 @@ test('four phones share one simulation, seat follows credential, stale actions f
 
 test('live mode waits, publishes only fresh seat data, rejects writes, revokes changed seats and cleans its heartbeat', async t => {
   const directory = await mkdtemp(join(tmpdir(),'couch-test-'));
-  t.after(() => rm(directory,{force:true,recursive:true}));
+  cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
   let time = Date.now();
   const game = await createLive({directory,autoPoll:false,now:() => time});
-  t.after(() => game.close());
+  cleanup(t, () => game.close());
   const flag = join(directory,'enabled.flag');
   assert.ok((await stat(flag)).isFile());
   const {get,pair,request} = await setup(t,game);
@@ -166,10 +184,10 @@ test('native panels require a current paired seat, exact frame metadata and a fr
   const {readFile, unlink} = await import('node:fs/promises');
   const {inflateSync, crc32} = await import('node:zlib');
   const directory = await mkdtemp(join(tmpdir(),'couch-panel-test-'));
-  t.after(() => rm(directory,{force:true,recursive:true}));
+  cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
   let time = Date.now();
   const game = await createLive({directory,autoPoll:false,now:() => time});
-  t.after(() => game.close());
+  cleanup(t, () => game.close());
   const {request,get,pair} = await setup(t,game);
   const a = await pair(3), b = await pair(4);
   const query = '/api/panel?page=0&item=54';
@@ -300,11 +318,11 @@ test('demo seats have no native panel and revoking a live seat suppresses a pend
 test('panel cleanup follows view inactivity per seat and cannot remove a newer host’s files', async t => {
   const {readFile} = await import('node:fs/promises');
   const directory = await mkdtemp(join(tmpdir(),'couch-view-test-'));
-  t.after(() => rm(directory,{force:true,recursive:true}));
+  cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
   let time = Date.now();
   const options = {directory,autoPoll:false,now:() => time};
   const game = await createLive(options);
-  t.after(() => game.close());
+  cleanup(t, () => game.close());
   await assert.rejects(createLive(options),/Another live host/);
   const {request,pair,get} = await setup(t,game);
   const tokens = [null,await pair(1),await pair(2)];
@@ -361,7 +379,7 @@ test('live commands require host opt-in and native support, validate recent rows
   const {readFile} = await import('node:fs/promises');
   const {setTimeout:sleep} = await import('node:timers/promises');
   const directory = await mkdtemp(join(tmpdir(),'couch-command-test-'));
-  t.after(() => rm(directory,{force:true,recursive:true}));
+  cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
   let time = Date.now();
   const options = {directory,autoPoll:false,now:() => time};
   const source = join(directory,'state.json');
@@ -394,7 +412,7 @@ test('live commands require host opt-in and native support, validate recent rows
   await readonly.close();
 
   const game=await createLive({...options,actions:true});
-  t.after(() => game.close());
+  cleanup(t, () => game.close());
   const {get,pair,request} = await setup(t,game);
   const token=await pair(2);
   const send=body=>get('/api/action',body,token);
@@ -467,7 +485,7 @@ test('embedded host answers the game pipe, detects only its parent, exits on EOF
   const {once}=await import('node:events');
   for (const browserStop of [false,true]) {
     const directory=await mkdtemp(join(tmpdir(),'couch-parent-test-'));
-    t.after(() => rm(directory,{force:true,recursive:true}));
+    cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
     const listener=createServer();
     listener.listen(0,'127.0.0.1');
     await once(listener,'listening');
@@ -541,10 +559,10 @@ test('embedded host answers the game pipe, detects only its parent, exits on EOF
 
 test('Alpha 11 sessions survive transient loss but reject wrong-process, stale and previous-world data',async t=>{
   const directory=await mkdtemp(join(tmpdir(),'couch-world-test-'));
-  t.after(() => rm(directory,{force:true,recursive:true}));
+  cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
   let time=Date.now();
   const game=await createLive({directory,autoPoll:false,now:()=>time,parentPid:451});
-  t.after(()=>game.close());
+  cleanup(t, () => game.close());
   const {request,get,pair}=await setup(t,game);
   const a=await pair(1);
   const read=()=>get('/api/state',undefined,a);
@@ -605,10 +623,10 @@ test('Alpha 11 sessions survive transient loss but reject wrong-process, stale a
 
 async function rosterFixture(t) {
   const directory=await mkdtemp(join(tmpdir(),'couch-roster-test-'));
-  t.after(()=>rm(directory,{force:true,recursive:true}));
+  cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
   let time=Date.now(), revision=0;
   const game=await createLive({directory,autoPoll:false,actions:true,parentPid:451,now:()=>time});
-  t.after(()=>game.close());
+  cleanup(t, () => game.close());
   const host=await setup(t,game);
   const player=(seat,generation)=>({seat,generation,hp:3,maxHp:5,energy:40,maxEnergy:90,effects:[]});
   async function publish(generation,world='a') {
@@ -695,9 +713,9 @@ test('action invitations wait for the first export and never grant a future occu
 
 test('PC action access is isolated by session, cancellable, and reset on re-pair',async t=>{
   const directory=await mkdtemp(join(tmpdir(),'couch-access-test-'));
-  t.after(() => rm(directory,{force:true,recursive:true}));
+  cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
   const game=await createLive({directory,autoPoll:false});
-  t.after(()=>game.close());
+  cleanup(t, () => game.close());
   const world={
     panels:1,actions:1,worldSession:'d'.repeat(32),producerPid:451,
     revision:1,players:[1,2].map(seat=>({seat,generation:2,hp:3,maxHp:5,energy:40,maxEnergy:90,effects:[]})),
@@ -743,7 +761,7 @@ test('embedded host stops if the player process exits with the control pipe stil
   const {fileURLToPath}=await import('node:url');
   const {once}=await import('node:events');
   const directory=await mkdtemp(join(tmpdir(),'couch-exit-test-'));
-  t.after(() => rm(directory,{force:true,recursive:true}));
+  cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
   const listener=createServer();
   listener.listen(0,'127.0.0.1');
   await once(listener,'listening');
@@ -771,9 +789,9 @@ test('embedded host stops if the player process exits with the control pipe stil
 
 test('invite permissions isolate activity, running work and queued jobs by player',async t=>{
   const directory=await mkdtemp(join(tmpdir(),'couch-12-test-'));
-  t.after(() => rm(directory,{force:true,recursive:true}));
+  cleanup(t, () => rm(directory,{force:true,recursive:true,maxRetries:3,retryDelay:40}));
   const game=await createLive({directory,actions:true,autoPoll:false});
-  t.after(()=>game.close());
+  cleanup(t, () => game.close());
   const world={
     panels:1,actions:1,worldSession:'d'.repeat(32),producerPid:451,
     revision:10,players:[1,2,3].map(seat=>({seat,color:seat===1?'#cc88dd':'#33ffaa',generation:41,hp:3,maxHp:5,energy:40,maxEnergy:90,effects:[]})),

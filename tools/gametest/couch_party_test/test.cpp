@@ -205,6 +205,32 @@ static void WanderTests(){
     }
     puts("PASS all guest seats walk away, browse independently, aim and harvest on a distant island, then walk back");
 
+    // Every guest has the same live target in their preview before the
+    // step. A lethal hit by an earlier seat must invalidate later swings.
+    for(int count:{3,4}) for(bool lethal:{false,true}) {
+        fresh(count);
+        for(int i=2;i<=count;++i) party::As(i,[&]{
+            home::Data().x=g.x=740;
+            home::Data().y=g.y=float(640+4*(i-3));
+        });
+        rock={4,754,640,lethal?1.0:100.0};
+        resource=true;
+        step(2);
+        for(int i=2;i<=count;++i) party::As(i,[&]{CHECK(actor::preview.target==rock.id);});
+        const int before=hits, prior=harvested;
+        for(int i=3;i<=count;++i) guestPad[i]={true,i-1,0,0,0,0,couch_input::kRT};
+        step(1,couch_input::kRT);
+        if(lethal) {
+            CHECK(rock.hp<=0 && hits==before+1 && harvested==prior+1 && depth==0);
+            step(30,couch_input::kRT);
+            CHECK(hits==before+1 && harvested==prior+1 && depth==0);
+        } else {
+            CHECK(rock.hp>0 && hits==before+count-1 && harvested==prior && depth==0);
+        }
+        resource=false;
+    }
+    puts("PASS two or three guests swing at one last resource together and trigger harvest once");
+
     for(int count:{3,4}) for(int seat=2;seat<=count;++seat){
         fresh(count);
         auto& self=*actorAt(seat);

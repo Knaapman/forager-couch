@@ -8,7 +8,7 @@ $original=$worker.PriorityClass
 try {
     $worker.PriorityClass='Idle'
     $total=0
-    $required=@{input=49; bag=170; actor=94; view=61; motion=16; hud=27; craft=171; trade=26; place=32; save=31; backup=6; learn=10; xp=16; dig=10; meals=24; combat=25; buffs=15; spawn=8; party=33; saveParty=41; mealsParty=57}
+    $required=@{input=49; bag=170; actor=94; view=61; motion=16; hud=27; craft=171; trade=26; place=32; save=31; backup=6; learn=10; xp=16; dig=10; meals=24; combat=25; buffs=15; spawn=8; party=34; saveParty=41; mealsParty=57}
     $suites=@('input','bag','actor','view','motion','hud','craft','trade','place','save','backup','learn','xp','dig','meals','combat','buffs','spawn','saveParty','mealsParty','party')
     foreach($part in $suites) {
         $name=$part -creplace 'Party$',''

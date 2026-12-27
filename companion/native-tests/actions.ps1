@@ -13,7 +13,9 @@ try{
     $base='"'+$vars+'" >nul && cl /nologo /W3 /EHsc /std:c++17 /DWIN32_LEAN_AND_MEAN /DCOUCH_FOUR /Gy /I"'+$root+'\src" /I"'+$root+'\third_party\minhook\include" /I"'+$tests+'"'
     foreach ($name in 'rows','use','craft'){
         $line=$base+' /Fe:'+ $name+'.exe "'+$PSScriptRoot+'\phone-'+$name+'.cpp"'
-        if($name -eq 'use') {$line+=' "'+$tests+'\couch_bag_test\menu.cpp"'}
+        if($name -eq 'use') {
+            $line+=' /FI"'+$tests+'\couch_meals_test\decision_time.h" "'+$tests+'\couch_bag_test\menu.cpp"'
+        }
         & cmd.exe /d /c ($line+' /link /OPT:REF')
         if($LASTEXITCODE) {throw 'Compilation failed'}
         & ".\$name.exe"
