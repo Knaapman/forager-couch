@@ -5,11 +5,11 @@
   One Steam copy, one controller each. Bring a phone if you want your own menu screen.
 </p>
 
-<h2 align="center"><a href="https://github.com/Knaapman/forager-couch/releases/download/v2.0.0-alpha.19/Forager-Couch.zip">Download Alpha 19 for Windows</a></h2>
+<h2 align="center"><a href="https://github.com/Knaapman/forager-couch/releases/download/v2.0.0-alpha.20/Forager-Couch.zip">Download Alpha 20 for Windows</a></h2>
 
 <p align="center">
   <strong>Playtest preview</strong> · One ZIP includes the mod and Android app<br>
-  <a href="#quick-start">Quick start</a> · <a href="START.md">Controller guide</a> · <a href="companion/README.md">Phone guide</a> · <a href="https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.19">Release notes and checksum</a>
+  <a href="#quick-start">Quick start</a> · <a href="START.md">Controller guide</a> · <a href="companion/README.md">Phone guide</a> · <a href="https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.20">Release notes and checksum</a>
 </p>
 
 [![Four players explore different corners of an island. Each view has its own hearts, stamina, tool belt and arrows pointing to teammates.](docs/screenshots/party-arrows.png)](docs/screenshots/party-arrows.png)
@@ -45,26 +45,30 @@ Look up an item or plan your next craft while everyone else keeps playing. Use t
 You'll need **Steam Forager 4.1.9** on Windows (build **6160665**) and **one XInput controller per player**.
 
 1. Close Forager. [Back up the world and co-op profiles together](tools/gametest/couch_save_test/README.md).
-2. Extract [Forager-Couch.zip](https://github.com/Knaapman/forager-couch/releases/download/v2.0.0-alpha.19/Forager-Couch.zip) into a new writable folder and run **Install.cmd**. Keep the folder for rollback or removal.
-3. Launch through Steam. Choose **Controller** if prompted and press **Start** at the title screen. Look for **Couch Co-op Ready**.
+2. Extract [Forager-Couch.zip](https://github.com/Knaapman/forager-couch/releases/download/v2.0.0-alpha.20/Forager-Couch.zip) into a new writable folder and run **Install.cmd**. Keep the folder for rollback or removal.
+3. Connect a controller, launch through Steam and leave the controls at rest. Look for **Couch Co-op Ready** on the main menu. If prompted, select **Controller** with Right and A.
 4. Load or start a Classic world. Once P1 can move, press **Start** on each guest controller. Press **D-pad Up** for your backpack.
 
 **Pair a phone.** Connect the phone and PC to the same trusted home network. On P2's controller, hold **Select (View/Back) + Start for 3 seconds**, then press **A** to start sharing. Press **Y** for the Android download, or select a player and scan their QR code to use a browser. [Pairing and permissions](companion/README.md)
 
+Download SHA-256 for Alpha 20 is `3bc95e0ce18ab3ca66be078bc44c75fd5bd8f662877681306b5e8f2348f27baf`.
+
 [Install, upgrade or remove](COUCH.md#install-or-remove) · [Save and exit](START.md#save-or-go-back) · [Build from source](COUCH.md#rebuild)
 
-## What changed in Alpha 19
+## What changed in Alpha 20
 
-- **Phone interruptions.** After a connection drops or your phone wakes, it checks what happened to your last action. If the result is unavailable, check the TV before confirming another order.
-- **Safer guest saves.** When a profile is temporarily locked, press Start again after it becomes available. The mod also protects guest progress when it recognizes a rolled-back world.
-- **Fights and rooms.** Room changes clear leftover menu input. A native reward stops the rest of the attack, and an interrupted boss vote can no longer carry a button press into play.
-- **Cameras.** When players are too far apart to share a view, the game skips unnecessary camera layout checks.
+**Go straight to the main menu.** The mod skips both logo screens and chooses Controller when a pad is ready. You still choose Play and your save. Steam loading and first-run setup can take time.
+
+- Hold Shift while starting the game to choose an input method yourself.
+- If the wrong controller has the lead, press **Start** on yours at the main menu.
 
 ## What we tested
 
-On a level 65 island, P2 started two Coin runs, queued one Key and closed the Forge with **B**. The Key started automatically and the shared stack went from 13 to 14. [Queue controls](START.md#craft-and-build)
+**Alpha 20** passed 1,000 offline checks across 23 suites, plus the Windows phone-host checks and 22 companion tests. The startup checks used simulated game events. A cold Steam launch with physical controllers still needs playtesting. [Test results and limits](TESTS.md#alpha-20-verification)
 
-Four virtual controllers held about 60 fps at 1080p in both a shared view and four fixed views near the same buildings. The Android emulator upgraded from Alpha 18 and returned to the backpack after sleep. [Test results and limits](TESTS.md#alpha-19-verification)
+**Earlier Steam playtests.** On a level 65 island, P2 started two Coin runs, queued one Key and closed the Forge with **B**. The Key started automatically and the shared stack went from 13 to 14. [Queue controls](START.md#craft-and-build)
+
+Four virtual controllers held about 60 fps at 1080p in both a shared view and four fixed views near the same buildings. The Android emulator upgraded from Alpha 18 and returned to the backpack after sleep. [Alpha 19 results](TESTS.md#alpha-19-verification)
 
 Some interactions still need P1, including timed potions. Only P1 and P2 can open the original full-screen menu, which can pause the party. [What each player can do](START.md#what-each-player-can-do)
 
