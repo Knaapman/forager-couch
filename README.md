@@ -5,11 +5,11 @@
   One Steam copy, one controller each. Bring a phone if you want your own menu screen.
 </p>
 
-<h2 align="center"><a href="https://github.com/Knaapman/forager-couch/releases/download/v2.0.0-alpha.18/Forager-Couch.zip">Download Alpha 18 for Windows</a></h2>
+<h2 align="center"><a href="https://github.com/Knaapman/forager-couch/releases/download/v2.0.0-alpha.19/Forager-Couch.zip">Download Alpha 19 for Windows</a></h2>
 
 <p align="center">
   <strong>Playtest preview</strong> · One ZIP includes the mod and Android app<br>
-  <a href="#quick-start">Quick start</a> · <a href="START.md">Controller guide</a> · <a href="companion/README.md">Phone guide</a> · <a href="https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.18">Release notes and checksum</a>
+  <a href="#quick-start">Quick start</a> · <a href="START.md">Controller guide</a> · <a href="companion/README.md">Phone guide</a> · <a href="https://github.com/Knaapman/forager-couch/releases/tag/v2.0.0-alpha.19">Release notes and checksum</a>
 </p>
 
 [![Four players explore different corners of an island. Each view has its own hearts, stamina, tool belt and arrows pointing to teammates.](docs/screenshots/party-arrows.png)](docs/screenshots/party-arrows.png)
@@ -45,7 +45,7 @@ Look up an item or plan your next craft while everyone else keeps playing. Use t
 You'll need **Steam Forager 4.1.9** on Windows (build **6160665**) and **one XInput controller per player**.
 
 1. Close Forager. [Back up the world and co-op profiles together](tools/gametest/couch_save_test/README.md).
-2. Extract [Forager-Couch.zip](https://github.com/Knaapman/forager-couch/releases/download/v2.0.0-alpha.18/Forager-Couch.zip) into a new writable folder and run **Install.cmd**. Keep the folder for rollback or removal.
+2. Extract [Forager-Couch.zip](https://github.com/Knaapman/forager-couch/releases/download/v2.0.0-alpha.19/Forager-Couch.zip) into a new writable folder and run **Install.cmd**. Keep the folder for rollback or removal.
 3. Launch through Steam. Choose **Controller** if prompted and press **Start** at the title screen. Look for **Couch Co-op Ready**.
 4. Load or start a Classic world. Once P1 can move, press **Start** on each guest controller. Press **D-pad Up** for your backpack.
 
@@ -53,17 +53,18 @@ You'll need **Steam Forager 4.1.9** on Windows (build **6160665**) and **one XIn
 
 [Install, upgrade or remove](COUCH.md#install-or-remove) · [Save and exit](START.md#save-or-go-back) · [Build from source](COUCH.md#rebuild)
 
-## What changed in Alpha 18
+## What changed in Alpha 19
 
-A single press of **Start** could bring in an extra guest if the controller changed slots while joining. The game now checks which slot keeps reporting the press before it assigns a player. You can still press Start together. [Controller tests](TESTS.md#alpha-18-verification)
-
-A queued batch can keep waiting while you walk away. Press **B** to close the queued card. Reopen that station and press **X** to cancel. Your phone shows which order is waiting and which one is running. Materials are charged when the next batch starts, so other players can still use them in the meantime. The first player no longer gets a misleading “station free” alert when a teammate’s queued batch starts. [Queue controls](START.md) · [Verification](TESTS.md#alpha-17-verification)
-
-If you close the station with **B** while reviewing a craft on your phone, the phone cancels the unconfirmed action and returns to your previous tab. Already queued orders keep their place.
+- **Phone interruptions.** After a connection drops or your phone wakes, it checks what happened to your last action. If the result is unavailable, check the TV before confirming another order.
+- **Safer guest saves.** When a profile is temporarily locked, press Start again after it becomes available. The mod also protects guest progress when it recognizes a rolled-back world.
+- **Fights and rooms.** Room changes clear leftover menu input. A native reward stops the rest of the attack, and an interrupted boss vote can no longer carry a button press into play.
+- **Cameras.** When players are too far apart to share a view, the game skips unnecessary camera layout checks.
 
 ## What we tested
 
-Four virtual controllers joined a Steam session, separated into groups and reunited. P2 reconnected and P4 left and rejoined without losing the other seats. [Test results](TESTS.md#alpha-18-verification)
+On a level 65 island, P2 started two Coin runs, queued one Key and closed the Forge with **B**. The Key started automatically and the shared stack went from 13 to 14. [Queue controls](START.md#craft-and-build)
+
+Four virtual controllers held about 60 fps at 1080p in both a shared view and four fixed views near the same buildings. The Android emulator upgraded from Alpha 18 and returned to the backpack after sleep. [Test results and limits](TESTS.md#alpha-19-verification)
 
 Some interactions still need P1, including timed potions. Only P1 and P2 can open the original full-screen menu, which can pause the party. [What each player can do](START.md#what-each-player-can-do)
 
