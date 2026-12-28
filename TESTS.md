@@ -8,6 +8,12 @@ The Windows host fixture launched directly into a P2 invitation, verified view-o
 
 A live game on a real phone is still needed to check camera focus on a TV, permission denial and retry, interrupted scans, WebView pairing, a second phone joining another seat and controller-only play after dismissing the code. No camera hardware or emulator was used in this round.
 
+### Forge queue regression check
+
+The added fixture starts two Coins with exactly four Gold Ingots and four Iron Ingots in stock, then queues one Key at that Forge. It checks P1 and P2 separately with the panel open and closed. The Key must start once after the last Coin, using the remaining two Gold Ingots and four Iron Ingots. The fixture simulates the timer. Verify the actual payouts in a live world by checking the coin balance and Key count before and after production.
+
+All 23 offline suites passed with 1,004 group results, including 173 crafting groups. The 22 companion tests, native phone action, bridge and host fixtures, and Android address and pairing parser checks passed. A fresh live test of the queue on this build and a physical phone pairing test are still outstanding.
+
 ## Alpha 20 verification
 
 All 23 offline suites passed, reporting 1,000 groups across builds including 60 input and 52 installer groups.

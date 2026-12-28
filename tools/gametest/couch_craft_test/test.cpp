@@ -1685,6 +1685,35 @@ int main() {
     }
     std::puts("PASS each controller can close and walk away while the batch starts once at the same live station");
 
+    // Reproduce the Steam Forge route with exactly enough metal. The game,
+    // not the mod, decrements runs and delivers outputs. Simulate only its
+    // timer transitions and verify the mod never grants output or double pays.
+    for(int owner:{1,2}) for(bool detach:{false,true}) {
+        Reset();Ready();coop::party::game.online=coop::party::Mask()|3;
+        auto& target=owner==1?station:other;
+        exposeCatalog=true;structureType=110;rowSize=13;
+        stationOffers=stationOutputs={111,110};
+        labels={{111,"coin"},{110,"key"},{24,"iron ingot"},{25,"gold ingot"}};
+        prices={{111,{25,1}},{110,{24,4,25,2}}};
+        bag={{24,4},{25,4},{110,13}};
+        CHECK(Inspect(&p1,&target,owner));
+        Press(owner,Right);Press(owner,A);
+        CHECK(target.item==111 && target.runs==2 && bag.at(25)==2 && debits==1);
+        CHECK(Inspect(&p1,&target,owner));
+        Press(owner,A);Press(owner,XINPUT_GAMEPAD_DPAD_DOWN);Press(owner,A);
+        CHECK(Pending(owner).recipe.item==110 && Pending(owner).quantity==1);
+        if(detach) Press(owner,B);
+        auto tick=[&]{if(detach) Advance(owner);else if(Active(owner)) Press(owner,0);};
+        tick();target.runs=1;tick();
+        CHECK(target.item==111 && Reserved(target.id) && bag.at(24)==4 && bag.at(25)==2 && debits==1);
+        Finish(target);PollOrders(&p1);tick();tick();
+        CHECK(target.item==110 && target.runs==1 && !Reserved(target.id) && debits==3 && !gains);
+        CHECK(!bag.count(24) && !bag.count(25) && bag.at(110)==13);
+        Finish(target);tick();PollOrders(&p1);tick();
+        CHECK(!Active(owner) && !target.runs && debits==3 && !gains && bag.at(110)==13);
+    }
+    std::puts("PASS exact Forge handoff from two Coins to one Key with the panel open or closed on either seat");
+
     Teach();coop::party::game.online=coop::party::Mask()|3;
     CHECK(Inspect(&p1,&station,1));Press(1,A);
     CHECK(station.runs==1 && debits==4);

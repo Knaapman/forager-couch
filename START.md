@@ -165,6 +165,8 @@ If something looks wrong, note the player number, button or phone action, and wh
 
 After combat, P1 can open the pack with **D-pad Up**, release it and hold **Y alone for five seconds**. Use the bumpers to reach the flag, then choose **Save and exit to menu**. Wait for the title screen before quitting.
 
+**Before closing the window**, finish any queued work and collect the results. Closing the window during play can leave the shared world at its previous save even if a guest's health and stamina were recorded. After reloading, check the shared level, XP and inventory as well as each player's status.
+
 When an extra guest first saves progress, the mod writes a combined party profile. Earlier two-player builds cannot read later changes in that file. Keep the world and corresponding profile backups together. [Profile recovery](tools/gametest/couch_save_test/README.md)
 
 Close Forager and run **Rollback.cmd** from the extracted folder to restore a recognized previous mod after a direct upgrade. **Uninstall.cmd** removes the installed mod. Both leave saves in place.
